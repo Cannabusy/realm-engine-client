@@ -56,6 +56,7 @@ interface GameUpdaterState {
   status: string;
   build: string;
   lastChecked: string;
+  lastUpdated: string;
 }
 
 /** Proxy-parsed player state from the Rust backend (packet_parser::PlayerState). */
@@ -129,6 +130,7 @@ const DEFAULT_UPDATER: GameUpdaterState = {
   status: "Checking for updates…",
   build: "--",
   lastChecked: "never",
+  lastUpdated: "--",
 };
 
 /* ═══════════════════════════════════════════════════════════════════════════
@@ -194,12 +196,18 @@ function formatMapName(raw: string): string {
 }
 
 /** Check game version via Rust backend command. */
-async function fetchGameBuild(): Promise<{ buildId: string }> {
+async function fetchGameBuild(): Promise<{ buildId: string; lastUpdated: string }> {
   try {
-    const ver = await invoke<string>("check_game_version");
-    return { buildId: ver };
+    const result = await invoke<any>("check_game_version");
+    if (typeof result === "object" && result.version) {
+      const updated = result.lastModifiedMs
+        ? new Date(result.lastModifiedMs).toLocaleString()
+        : "--";
+      return { buildId: result.version, lastUpdated: updated };
+    }
+    return { buildId: String(result), lastUpdated: "--" };
   } catch {
-    return { buildId: "--" };
+    return { buildId: "--", lastUpdated: "--" };
   }
 }
 
@@ -375,28 +383,39 @@ function Toggle({ checked, onChange }: { checked: boolean; onChange: (v: boolean
    HOME TAB
    ═══════════════════════════════════════════════════════════════════════════ */
 
-/** Tabbed inventory panel — main bag + backpack tabs like the game. */
+/** Tabbed inventory panel — main bag + backpack tabs matching the game's layout. */
 function InventoryPanel({ player, gameData }: { player?: PlayerData; gameData: GameData | null }) {
   const [activeTab, setActiveTab] = useState(0);
   const bp = (player as any)?.backpack as number[] | undefined;
   const hasBp = !!(player as any)?.hasBackpack;
   const bpTier = (player as any)?.backpackTier ?? 0;
 
-  // Show tabs based on backpackTier: 0=no backpack, 1=1 backpack (8 slots), 2+=2 backpacks (16 slots)
-  // If hasBackpack is true but tier is 0, still show at least 1 backpack tab
-  const bpTabCount = hasBp ? (bpTier >= 2 ? 2 : 1) : 0;
-  const tabCount = 1 + bpTabCount;
+  // Reset active tab when character changes (e.g. switching from 3-tab to 2-tab char)
+  const charId = (player as any)?.objectId ?? -1;
+  useEffect(() => { setActiveTab(0); }, [charId]);
 
-  // Bag/backpack tab icons
-  const bagIcon = <svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor"><path d="M4 3h8v1H4zM3 5h10v9H3z"/><rect x="6" y="1" width="4" height="3" rx="1" fill="none" stroke="currentColor" strokeWidth="1"/></svg>;
-  const bpIcon = <svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor"><path d="M2 5h12v9H2z"/><path d="M5 3h6v3H5z" fill="none" stroke="currentColor" strokeWidth="1"/><rect x="6" y="7" width="4" height="2" rx="0.5" fill="var(--panel-1)"/></svg>;
+  // Also detect backpacks from slot data — if any bp slot has an item, we have a backpack
+  const bpSlotsExist = bp && bp.some((id: number) => id !== -1 && id !== 0);
+  const bp2SlotsExist = bp && bp.length > 8 && bp.slice(8).some((id: number) => id !== -1 && id !== 0);
+  const showBp1 = hasBp || bpSlotsExist || bpTier >= 1;
+  const showBp2 = bp2SlotsExist || bpTier >= 2;
+
+  // Clamp activeTab if the selected tab is no longer available
+  useEffect(() => {
+    if (activeTab === 2 && !showBp2) setActiveTab(showBp1 ? 1 : 0);
+    else if (activeTab === 1 && !showBp1) setActiveTab(0);
+  }, [activeTab, showBp1, showBp2]);
+
+  // Bag/backpack tab icons (matching game's tab style)
+  const bagIcon = <svg viewBox="0 0 16 16" width="12" height="12" fill="currentColor"><path d="M4 4h8v1H4zM3 6h10v8H3z"/><rect x="6" y="2" width="4" height="3" rx="1" fill="none" stroke="currentColor" strokeWidth="1"/></svg>;
+  const bpIcon = <svg viewBox="0 0 16 16" width="12" height="12" fill="currentColor"><path d="M2 5h12v9H2z"/><path d="M5 3h6v3H5z" fill="none" stroke="currentColor" strokeWidth="1"/><rect x="6" y="7" width="4" height="2" rx="0.5" fill="var(--panel-1)"/></svg>;
 
   return (
     <>
       <div className="inv-tabs">
         <button className={`inv-tab${activeTab === 0 ? " active" : ""}`} onClick={() => setActiveTab(0)} title="Inventory">{bagIcon}</button>
-        {bpTabCount >= 1 && <button className={`inv-tab${activeTab === 1 ? " active" : ""}`} onClick={() => setActiveTab(1)} title="Backpack">{bpIcon}</button>}
-        {bpTabCount >= 2 && <button className={`inv-tab${activeTab === 2 ? " active" : ""}`} onClick={() => setActiveTab(2)} title="Backpack 2">{bpIcon}</button>}
+        {showBp1 && <button className={`inv-tab${activeTab === 1 ? " active" : ""}`} onClick={() => setActiveTab(1)} title="Backpack">{bpIcon}</button>}
+        {showBp2 && <button className={`inv-tab${activeTab === 2 ? " active" : ""}`} onClick={() => setActiveTab(2)} title="Backpack 2">{bpIcon}</button>}
       </div>
       <div className="equip-grid inv">
         {activeTab === 0 && [0,1,2,3,4,5,6,7].map((i) => (
@@ -423,11 +442,12 @@ function GameUpdaterCard({ updater }: { updater: GameUpdaterState }) {
   const handleCheck = async () => {
     setChecking(true);
     setLocalUpdater((u) => ({ ...u, status: "Checking…" }));
-    const { buildId } = await fetchGameBuild();
+    const { buildId, lastUpdated } = await fetchGameBuild();
     setLocalUpdater({
       status: buildId === "error" ? "Check failed" : "Up to date",
       build: buildId,
       lastChecked: new Date().toLocaleTimeString(),
+      lastUpdated,
     });
     setChecking(false);
   };
@@ -439,6 +459,10 @@ function GameUpdaterCard({ updater }: { updater: GameUpdaterState }) {
       <div className="stats-grid">
         <div className="stat-cell"><span className="stat-label">GAME BUILD</span><span className="stat-value">{localUpdater.build}</span></div>
         <div className="stat-cell"><span className="stat-label">LAST CHECKED</span><span className="stat-value">{localUpdater.lastChecked}</span></div>
+      </div>
+      <div style={{ fontSize: "0.75rem", color: "var(--mute)", marginTop: 6 }}>
+        <span style={{ fontWeight: 600, letterSpacing: "0.08em" }}>LAST UPDATED</span>{" "}
+        <span>{localUpdater.lastUpdated}</span>
       </div>
       <div className="script-btns" style={{ marginTop: 8 }}>
         <button className="btn-ghost-dank btn-sm" onClick={handleCheck} disabled={checking}>
@@ -599,10 +623,13 @@ function PluginsTab() {
 
   const setValue = useCallback((pluginId: string, key: string, val: any) => {
     setValues((prev) => ({ ...prev, [`${pluginId}.${key}`]: val }));
-    // Forward setting change to DLL through the IPC bridge
-    invoke("set_plugin_setting", { plugin: pluginId, key, value: val }).catch(() => {
-      // Bridge not connected — setting saved locally, will apply when connected
-    });
+    // Forward setting change to DLL through the IPC bridge.
+    // Keys prefixed with _ui_ are local-only and not sent to DLL.
+    if (!key.startsWith("_ui_")) {
+      invoke("set_plugin_setting", { plugin: pluginId, key, value: val }).catch(() => {
+        // Bridge not connected — setting saved locally, will apply when connected
+      });
+    }
   }, []);
 
   const toggleFav = useCallback((id: string) => {
@@ -898,11 +925,12 @@ export default function App() {
   useEffect(() => {
     const check = async () => {
       setUpdater((u) => ({ ...u, status: "Checking for updates…" }));
-      const { buildId } = await fetchGameBuild();
+      const { buildId, lastUpdated } = await fetchGameBuild();
       setUpdater({
         status: buildId === "error" ? "Check failed" : "Up to date",
         build: buildId,
         lastChecked: new Date().toLocaleTimeString(),
+        lastUpdated,
       });
     };
     check();

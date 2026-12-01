@@ -40,6 +40,28 @@ impl BridgeHandle {
         self.send_raw(json.as_bytes())
     }
 
+    /// Send a setFeature with any value type (bool, number, or string).
+    /// Matches the DLL's FeatureCommandRegistry format: valueType = "b"|"n"|"s".
+    pub fn send_feature_value(&self, key: &str, value: &serde_json::Value) -> io::Result<()> {
+        let json = match value {
+            serde_json::Value::Bool(b) => format!(
+                r#"{{"type":"setFeature","key":"{}","valueType":"b","value":{}}}"#,
+                key, b
+            ),
+            serde_json::Value::Number(n) => format!(
+                r#"{{"type":"setFeature","key":"{}","valueType":"n","value":{}}}"#,
+                key, n
+            ),
+            serde_json::Value::String(s) => format!(
+                r#"{{"type":"setFeature","key":"{}","valueType":"s","value":"{}"}}"#,
+                key, s.replace('\\', "\\\\").replace('"', "\\\"")
+            ),
+            _ => return Ok(()), // ignore null/array/object
+        };
+        eprintln!("[bridge] >> {}", json);
+        self.send_raw(json.as_bytes())
+    }
+
     pub fn send_raw(&self, payload: &[u8]) -> io::Result<()> {
         let guard = self.tx.lock().unwrap();
         if let Some(tx) = guard.as_ref() {

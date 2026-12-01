@@ -44,6 +44,8 @@ pub struct Inner {
     pub proxy_player: Option<packet_parser::PlayerState>,
     /// Whether the DLL bridge is connected.
     pub dll_connected: bool,
+    /// Proxy-side plugin config (glow, anti-debuffs) — read by the proxy, written by UI.
+    pub proxy_plugin_config: packet_parser::ProxyPluginConfig,
 }
 
 impl Default for Inner {
@@ -57,6 +59,7 @@ impl Default for Inner {
             player_data: None,
             proxy_player: None,
             dll_connected: false,
+            proxy_plugin_config: packet_parser::ProxyPluginConfig::default(),
         }
     }
 }
@@ -206,34 +209,89 @@ async fn set_feature(
 }
 
 /// Send a plugin setting value to the DLL through the IPC bridge.
-/// Supports any JSON-serializable value (bool, number, string, etc.).
+/// Uses the DLL's native setFeature format with valueType "b"|"n"|"s".
+/// The `key` parameter is the DLL feature key (e.g. "autoAimEnabled").
 #[tauri::command]
 async fn set_plugin_setting(
-    plugin: String,
+    _plugin: String,
     key: String,
     value: serde_json::Value,
     state: State<'_, AppState>,
 ) -> Result<(), String> {
     let s = state.inner.lock().unwrap();
     if let Some(bridge) = &s.bridge {
-        let msg = serde_json::json!({
-            "type": "setPluginSetting",
-            "plugin": plugin,
-            "key": key,
-            "value": value,
-        });
-        let payload = serde_json::to_vec(&msg).map_err(|e| e.to_string())?;
-        bridge.send_raw(&payload).map_err(|e| e.to_string())
+        bridge.send_feature_value(&key, &value).map_err(|e| e.to_string())
     } else {
         Err("Bridge not connected".into())
     }
 }
 
-/// Read the local game build version.
-/// Checks gameVersion.txt in the project data dir first, then game dir's
-/// globalsettings.xml.
+/// Update a proxy-side plugin setting (glow, anti-debuffs, etc.).
+/// These settings modify packets in-flight through the Rust proxy, NOT the DLL.
 #[tauri::command]
-fn check_game_version(state: State<'_, AppState>) -> Result<String, String> {
+fn set_proxy_plugin(key: String, value: serde_json::Value, state: State<'_, AppState>) -> Result<(), String> {
+    let mut s = state.inner.lock().unwrap();
+    let config = &mut s.proxy_plugin_config;
+    match key.as_str() {
+        // Glow
+        "_ui_enableGlow" => {
+            let red = value.as_bool().unwrap_or(false);
+            if red {
+                config.glow_mode = packet_parser::GlowMode::Red;
+            } else if config.glow_mode == packet_parser::GlowMode::Red {
+                config.glow_mode = packet_parser::GlowMode::Off;
+            }
+        }
+        "_ui_purpleGlow" => {
+            let purple = value.as_bool().unwrap_or(false);
+            if purple {
+                config.glow_mode = packet_parser::GlowMode::Purple;
+            } else if config.glow_mode == packet_parser::GlowMode::Purple {
+                config.glow_mode = packet_parser::GlowMode::Off;
+            }
+        }
+        // Anti-debuff flags: each maps to a bitmask bit
+        // Effects (stat 29) bitmasks
+        "_ui_ignoreQuiet"       => toggle_mask(&mut config.anti_debuff_effects1_mask, 0x0000_0002, &value),
+        "_ui_ignoreWeak"        => toggle_mask(&mut config.anti_debuff_effects1_mask, 0x0000_0004, &value),
+        "_ui_ignoreSlowed"      => toggle_mask(&mut config.anti_debuff_effects1_mask, 0x0000_0008, &value),
+        "_ui_ignoreSick"        => toggle_mask(&mut config.anti_debuff_effects1_mask, 0x0000_0010, &value),
+        "_ui_ignoreDazed"       => toggle_mask(&mut config.anti_debuff_effects1_mask, 0x0000_0020, &value),
+        "_ui_ignoreStunned"     => toggle_mask(&mut config.anti_debuff_effects1_mask, 0x0000_0040, &value),
+        "_ui_ignoreBlind"       => toggle_mask(&mut config.anti_debuff_effects1_mask, 0x0000_0080, &value),
+        "_ui_ignoreHallucinating"=> toggle_mask(&mut config.anti_debuff_effects1_mask, 0x0000_0100, &value),
+        "_ui_ignoreDrunk"       => toggle_mask(&mut config.anti_debuff_effects1_mask, 0x0000_0200, &value),
+        "_ui_ignoreConfused"    => toggle_mask(&mut config.anti_debuff_effects1_mask, 0x0000_0400, &value),
+        "_ui_ignoreParalyzed"   => toggle_mask(&mut config.anti_debuff_effects1_mask, 0x0000_2000, &value),
+        "_ui_ignoreBleeding"    => toggle_mask(&mut config.anti_debuff_effects1_mask, 0x0000_8000, &value),
+        "_ui_ignorePetStasis"   => toggle_mask(&mut config.anti_debuff_effects1_mask, 0x0020_0000, &value),
+        "_ui_ignoreArmorBreak"  => toggle_mask(&mut config.anti_debuff_effects1_mask, 0x0400_0000, &value),
+        "_ui_ignoreUnstable"    => toggle_mask(&mut config.anti_debuff_effects1_mask, 0x2000_0000, &value),
+        "_ui_ignoreDarkness"    => toggle_mask(&mut config.anti_debuff_effects1_mask, 0x4000_0000, &value),
+        // Effects2 (stat 95) bitmasks
+        "_ui_ignorePetrified"   => toggle_mask(&mut config.anti_debuff_effects2_mask, 0x0000_0008, &value),
+        "_ui_ignoreSilence"     => toggle_mask(&mut config.anti_debuff_effects2_mask, 0x0001_0000, &value),
+        _ => {
+            eprintln!("[proxy-plugin] unknown key: {key}");
+        }
+    }
+    eprintln!("[proxy-plugin] {key} = {value} → glow={:?}, debuff1=0x{:08X}, debuff2=0x{:08X}",
+        config.glow_mode, config.anti_debuff_effects1_mask, config.anti_debuff_effects2_mask);
+    Ok(())
+}
+
+fn toggle_mask(mask: &mut u32, bit: u32, value: &serde_json::Value) {
+    if value.as_bool().unwrap_or(false) {
+        *mask |= bit;
+    } else {
+        *mask &= !bit;
+    }
+}
+
+/// Read the local game build version and its file modification time.
+/// Returns JSON: { "version": "6.9.0.1.0", "lastModified": "2026-12-01T05:00:00" }
+#[tauri::command]
+fn check_game_version(state: State<'_, AppState>) -> Result<serde_json::Value, String> {
     // Primary: read gameVersion.txt from project root/client/data/
     let project_root = std::env::current_exe()
         .ok()
@@ -244,22 +302,75 @@ fn check_game_version(state: State<'_, AppState>) -> Result<String, String> {
         if let Ok(ver) = std::fs::read_to_string(&ver_file) {
             let ver = ver.trim().to_string();
             if !ver.is_empty() {
-                return Ok(ver);
+                // Get file modification time
+                let mtime = std::fs::metadata(&ver_file)
+                    .ok()
+                    .and_then(|m| m.modified().ok())
+                    .map(|t| {
+                        let dur = t.duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+                        dur.as_millis() as u64
+                    });
+                return Ok(serde_json::json!({
+                    "version": ver,
+                    "lastModifiedMs": mtime,
+                }));
             }
         }
     }
 
-    // Fallback: try reading from the game directory's version marker
+    // Fallback: try reading from the game directory
     let s = state.inner.lock().unwrap();
     if let Some(ref game_dir) = s.game_dir {
-        // Check for globalsettings.xml which contains build info
         let settings = game_dir.join("RotMG Exalt_Data").join("globalgamemanagers");
         if settings.exists() {
-            return Ok("installed".to_string());
+            let mtime = std::fs::metadata(&settings)
+                .ok()
+                .and_then(|m| m.modified().ok())
+                .map(|t| {
+                    let dur = t.duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+                    dur.as_millis() as u64
+                });
+            return Ok(serde_json::json!({
+                "version": "installed",
+                "lastModifiedMs": mtime,
+            }));
         }
     }
 
     Err("Could not determine game version".into())
+}
+
+/// Get the config directory (%APPDATA%/DankRealm/).
+fn config_dir() -> std::io::Result<PathBuf> {
+    let appdata = std::env::var("APPDATA")
+        .map(PathBuf::from)
+        .map_err(|e| std::io::Error::new(std::io::ErrorKind::NotFound, e))?;
+    let dir = appdata.join("DankRealm");
+    std::fs::create_dir_all(&dir)?;
+    Ok(dir)
+}
+
+/// Save plugin settings to %APPDATA%/DankRealm/plugin-config.json.
+#[tauri::command]
+fn save_plugin_config(config: serde_json::Value) -> Result<(), String> {
+    let dir = config_dir().map_err(|e| e.to_string())?;
+    let path = dir.join("plugin-config.json");
+    let json = serde_json::to_string_pretty(&config).map_err(|e| e.to_string())?;
+    std::fs::write(&path, json).map_err(|e| e.to_string())?;
+    eprintln!("[config] Saved plugin config to {}", path.display());
+    Ok(())
+}
+
+/// Load plugin settings from %APPDATA%/DankRealm/plugin-config.json.
+#[tauri::command]
+fn load_plugin_config() -> Result<serde_json::Value, String> {
+    let dir = config_dir().map_err(|e| e.to_string())?;
+    let path = dir.join("plugin-config.json");
+    if !path.exists() {
+        return Ok(serde_json::json!({}));
+    }
+    let json = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
+    serde_json::from_str(&json).map_err(|e| e.to_string())
 }
 
 /// Get the DLL connection state from the IPC bridge.
@@ -470,8 +581,11 @@ fn main() {
             inject_dll,
             set_feature,
             set_plugin_setting,
+            set_proxy_plugin,
             get_dll_state,
             check_game_version,
+            save_plugin_config,
+            load_plugin_config,
         ])
         .run(tauri::generate_context!())
         .expect("error while running DankRealm");

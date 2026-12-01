@@ -8,7 +8,7 @@
 //! The DLL writes the original server IP to a temp file
 //! (`rotmg_proxy_target_{PID}.txt`), which we read when a connection arrives.
 
-use crate::packet_parser::{ParsedEvent, ProxySession};
+use crate::packet_parser::{ParsedEvent, ProxySession, ReconnectTarget};
 use crate::AppState;
 use std::io;
 use std::panic;
@@ -16,6 +16,11 @@ use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Manager};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
+
+/// Shared state for pending RECONNECT targets — persists across connections.
+/// When RECONNECT rewrites the packet to point back to 127.0.0.1:2050, the
+/// real target is stored here so the next connection uses it.
+static PENDING_RECONNECT: Mutex<Option<ReconnectTarget>> = Mutex::new(None);
 
 /// Default game server when no DLL target file is found.
 const DEFAULT_SERVER: &str = "54.241.208.233";
@@ -47,10 +52,19 @@ pub async fn run_proxy(app: AppHandle) -> io::Result<()> {
 /// Relay a single client connection to the real game server, parsing packets
 /// along the way.
 async fn handle_connection(client: TcpStream, app: AppHandle) -> io::Result<()> {
-    let target_ip = read_target_ip().unwrap_or_else(|| DEFAULT_SERVER.to_string());
-    eprintln!("[proxy] relaying to {target_ip}:{GAME_PORT}");
+    // Check for a pending RECONNECT target first (realm/dungeon transition).
+    let reconnect_target = PENDING_RECONNECT.lock().unwrap().take();
 
-    let server = TcpStream::connect((target_ip.as_str(), GAME_PORT)).await?;
+    let (target_ip, target_port) = if let Some(ref target) = reconnect_target {
+        eprintln!("[proxy] RECONNECT target: {}:{}", target.host, target.port);
+        (target.host.clone(), target.port)
+    } else {
+        let ip = read_target_ip().unwrap_or_else(|| DEFAULT_SERVER.to_string());
+        (ip, GAME_PORT)
+    };
+    eprintln!("[proxy] relaying to {target_ip}:{target_port}");
+
+    let server = TcpStream::connect((target_ip.as_str(), target_port)).await?;
 
     let (mut client_read, mut client_write) = client.into_split();
     let (mut server_read, mut server_write) = server.into_split();
@@ -71,17 +85,24 @@ async fn handle_connection(client: TcpStream, app: AppHandle) -> io::Result<()> 
                 Ok(n) => n,
             };
 
-            // Try to parse — wrapped in catch_unwind so a panic can never
-            // kill the relay.
+            // Sync proxy-side plugin config from AppState before processing.
+            if let Some(state) = app_s2c.try_state::<AppState>() {
+                let s = state.inner.lock().unwrap();
+                let mut sess = session_s2c.lock().unwrap_or_else(|e| e.into_inner());
+                sess.plugin_config = s.proxy_plugin_config.clone();
+                drop(sess);
+                drop(s);
+            }
+
+            // Parse packets for game state extraction (passthrough — no rewriting).
             let raw_copy = buf[..n].to_vec();
             let events = safe_on_server_data(&session_s2c, &raw_copy);
 
-            // Process parsed events → store in AppState.
             if !events.is_empty() {
                 process_events(&app_s2c, &events, &session_s2c);
             }
 
-            // Forward the ORIGINAL encrypted bytes to the client untouched.
+            // Forward raw bytes to client UNTOUCHED — zero buffering delay.
             if client_write.write_all(&buf[..n]).await.is_err() {
                 break;
             }
@@ -132,7 +153,7 @@ async fn handle_connection(client: TcpStream, app: AppHandle) -> io::Result<()> 
 // ═══════════════════════════════════════════════════════════════════════════
 
 /// Lock the session mutex (recovering from poison) and parse server data.
-/// Returns an empty vec if anything goes wrong.
+/// Returns parsed events only. Raw bytes are forwarded by the caller.
 fn safe_on_server_data(
     session: &Arc<Mutex<ProxySession>>,
     raw: &[u8],
@@ -177,6 +198,19 @@ fn process_events(
                 if let Some(state) = app.try_state::<AppState>() {
                     let mut s = state.inner.lock().unwrap();
                     s.proxy_player = Some(player.clone());
+
+                    // Push server-authoritative stats to DLL (like Electron auto-aim does).
+                    // The DLL needs defense, classType, and speed for combat calculations.
+                    if let Some(bridge) = &s.bridge {
+                        let def = player.def; // total defense
+                        let cls = player.object_type as i32;
+                        let spd = player.spd;
+                        let _ = bridge.send_feature_value("clientDefense", &serde_json::json!(def));
+                        let _ = bridge.send_feature_value("clientClassType", &serde_json::json!(cls));
+                        if spd >= 0 && spd <= 200 {
+                            let _ = bridge.send_feature_value("clientSpeed", &serde_json::json!(spd));
+                        }
+                    }
                 }
             }
             ParsedEvent::MapInfo { name, display_name } => {
@@ -193,9 +227,16 @@ fn process_events(
                 eprintln!(
                     "[proxy] Reconnect: host={host}, port={port}, gameId={game_id}"
                 );
-                // Reset server ciphers for the new connection.
-                let mut sess = session.lock().unwrap();
-                sess.reset_ciphers();
+                // Store the pending reconnect target so the next incoming connection
+                // goes to the real server. The RECONNECT packet has already been
+                // rewritten to 127.0.0.1:2050 by the packet rewriter.
+                {
+                    let sess = session.lock().unwrap();
+                    if let Some(target) = &sess.pending_reconnect {
+                        *PENDING_RECONNECT.lock().unwrap() = Some(target.clone());
+                        eprintln!("[proxy] Stored pending reconnect → {}:{}", target.host, target.port);
+                    }
+                }
             }
             ParsedEvent::Death { killed_by } => {
                 eprintln!("[proxy] Death: killed by {killed_by}");

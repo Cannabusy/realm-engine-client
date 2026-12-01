@@ -228,6 +228,116 @@ impl<'a> PacketReader<'a> {
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
+// PACKET WRITER — big-endian binary writer (for packet re-serialization)
+// ═══════════════════════════════════════════════════════════════════════════
+
+#[allow(dead_code)]
+struct PacketWriter {
+    buf: Vec<u8>,
+}
+
+#[allow(dead_code)]
+impl PacketWriter {
+    fn new() -> Self {
+        PacketWriter { buf: Vec::with_capacity(256) }
+    }
+
+    fn write_byte(&mut self, v: u8) {
+        self.buf.push(v);
+    }
+
+    fn write_i16(&mut self, v: i16) {
+        self.buf.extend_from_slice(&v.to_be_bytes());
+    }
+
+    fn write_u16(&mut self, v: u16) {
+        self.buf.extend_from_slice(&v.to_be_bytes());
+    }
+
+    fn write_i32(&mut self, v: i32) {
+        self.buf.extend_from_slice(&v.to_be_bytes());
+    }
+
+    fn write_u32(&mut self, v: u32) {
+        self.buf.extend_from_slice(&v.to_be_bytes());
+    }
+
+    fn write_float(&mut self, v: f32) {
+        self.buf.extend_from_slice(&v.to_be_bytes());
+    }
+
+    fn write_string(&mut self, s: &str) {
+        let bytes = s.as_bytes();
+        self.write_i16(bytes.len() as i16);
+        self.buf.extend_from_slice(bytes);
+    }
+
+    fn write_compressed_int(&mut self, value: i32) {
+        let negative = value < 0;
+        let mut val = if negative { -value } else { value } as u32;
+        let mut first = (val & 0x3F) as u8;
+        if negative { first |= 0x40; }
+        val >>= 6;
+        if val > 0 { first |= 0x80; }
+        self.buf.push(first);
+        while val > 0 {
+            let mut b = (val & 0x7F) as u8;
+            val >>= 7;
+            if val > 0 { b |= 0x80; }
+            self.buf.push(b);
+        }
+    }
+
+    fn write_raw(&mut self, data: &[u8]) {
+        self.buf.extend_from_slice(data);
+    }
+
+    fn finish(self) -> Vec<u8> {
+        self.buf
+    }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// PROXY-SIDE PLUGIN CONFIG — controls packet rewriting
+// ═══════════════════════════════════════════════════════════════════════════
+
+/// Glow mode for the player glow proxy-side plugin.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum GlowMode {
+    Off,
+    Red,
+    Purple,
+}
+
+/// Configuration for proxy-side plugins that modify packets in-flight.
+/// Updated by the UI via Tauri commands; read by the packet parser during rewriting.
+#[derive(Debug, Clone)]
+pub struct ProxyPluginConfig {
+    pub glow_mode: GlowMode,
+    // Anti-debuff flags (each bit = one debuff type to block)
+    pub anti_debuff_effects1_mask: u32,  // mask for STAT_EFFECTS (29)
+    pub anti_debuff_effects2_mask: u32,  // mask for STAT_EFFECTS2 (95)
+}
+
+impl Default for ProxyPluginConfig {
+    fn default() -> Self {
+        ProxyPluginConfig {
+            glow_mode: GlowMode::Red,
+            anti_debuff_effects1_mask: 0,
+            anti_debuff_effects2_mask: 0,
+        }
+    }
+}
+
+// Glow stat IDs (used by rewrite engine — currently disabled)
+#[allow(dead_code)] const STAT_GLOWING: u8 = 59;
+#[allow(dead_code)] const STAT_SUPPORTER: u8 = 99;
+#[allow(dead_code)] const RED_GLOW_VALUE: i32 = 100;
+#[allow(dead_code)] const PURPLE_GLOW_VALUE: i32 = 1;
+#[allow(dead_code)] const STAT_EFFECTS: u8 = 29;
+#[allow(dead_code)] const STAT_EFFECTS2: u8 = 95;
+
+// ═══════════════════════════════════════════════════════════════════════════
 // STAT TYPES
 // ═══════════════════════════════════════════════════════════════════════════
 
@@ -403,9 +513,15 @@ impl PlayerState {
             // object type. Class type comes from the Entity objectType in UPDATE.
             // We store it separately for cosmetics but do NOT overwrite object_type.
             STAT_TEXTURE => { /* skin texture — not class type */ }
-            STAT_HAS_BACKPACK => self.has_backpack = int_val != 0,
+            STAT_HAS_BACKPACK => {
+                self.has_backpack = int_val != 0;
+                eprintln!("[parser] HasBackpack = {} (raw={})", self.has_backpack, int_val);
+            }
             STAT_SKIN => self.skin = int_val,
-            STAT_BACKPACK_TIER => self.backpack_tier = int_val,
+            STAT_BACKPACK_TIER => {
+                self.backpack_tier = int_val;
+                eprintln!("[parser] BackpackTier = {}", int_val);
+            }
             // Equipment slots 0-3 (stats 8-11)
             s if s >= STAT_INV0 && s <= STAT_INV0 + 3 => {
                 self.equipment[(s - STAT_INV0) as usize] = int_val;
@@ -415,8 +531,19 @@ impl PlayerState {
                 self.inventory[(s - STAT_INV0 - 4) as usize] = int_val;
             }
             // Backpack slots 0-15 (stats 131-146)
+            // Receiving ANY backpack stat means the character has a backpack.
             s if s >= STAT_BACKPACK0 && s <= STAT_BACKPACK0 + 15 => {
                 self.backpack[(s - STAT_BACKPACK0) as usize] = int_val;
+                if !self.has_backpack {
+                    self.has_backpack = true;
+                    eprintln!("[parser] Backpack detected from slot stat {}", s);
+                }
+                // Determine tier from which slots are populated
+                if s >= STAT_BACKPACK0 + 8 {
+                    self.backpack_tier = self.backpack_tier.max(2);
+                } else {
+                    self.backpack_tier = self.backpack_tier.max(1);
+                }
             }
             _ => {} // Ignore other stats
         }
@@ -456,6 +583,21 @@ pub enum ParsedEvent {
     },
 }
 
+/// Upsert an integer stat in a stats list. Returns true if modified.
+#[allow(dead_code)]
+fn upsert_int_stat(stats: &mut Vec<(u8, i32, String)>, stat_id: u8, value: i32) -> bool {
+    if let Some(entry) = stats.iter_mut().find(|(id, _, _)| *id == stat_id) {
+        if entry.1 != value {
+            entry.1 = value;
+            return true;
+        }
+        return false;
+    }
+    // Stat not present — append it.
+    stats.push((stat_id, value, String::new()));
+    true
+}
+
 // ═══════════════════════════════════════════════════════════════════════════
 // PROXY SESSION — packet accumulator + parser
 // ═══════════════════════════════════════════════════════════════════════════
@@ -465,7 +607,7 @@ pub enum ParsedEvent {
 pub struct ProxySession {
     /// Decrypt data FROM the game client.
     client_recv_cipher: RC4Cipher,
-    /// Encrypt data TO the game client.
+    /// Encrypt data TO the game client (used for packet rewriting — future).
     #[allow(dead_code)]
     client_send_cipher: RC4Cipher,
     /// Decrypt data FROM the game server.
@@ -481,6 +623,23 @@ pub struct ProxySession {
 
     /// Accumulated player state.
     pub player: PlayerState,
+
+    /// Proxy-side plugin config — controls glow, anti-debuffs, etc.
+    pub plugin_config: ProxyPluginConfig,
+
+    /// Pending reconnect target — set when a RECONNECT packet is rewritten.
+    /// The proxy reads this to know where to connect the next incoming session.
+    pub pending_reconnect: Option<ReconnectTarget>,
+}
+
+/// Target server for a pending RECONNECT.
+#[derive(Debug, Clone)]
+pub struct ReconnectTarget {
+    pub host: String,
+    pub port: u16,
+    pub game_id: i32,
+    pub key_time: i32,
+    pub key: Vec<u8>,
 }
 
 impl ProxySession {
@@ -498,87 +657,307 @@ impl ProxySession {
             server_buf: Vec::with_capacity(65536),
             client_buf: Vec::with_capacity(65536),
             player: PlayerState::default(),
+            plugin_config: ProxyPluginConfig::default(),
+            pending_reconnect: None,
         }
     }
 
     /// Feed raw TCP bytes received FROM THE GAME SERVER.
-    /// Returns parsed events (player updates, map info, etc.).
-    /// The raw bytes are decrypted in-place for parsing but the caller
-    /// should forward the ORIGINAL (still-encrypted) bytes to the client.
+    /// Returns parsed events only. The caller forwards the original raw bytes
+    /// to the client UNTOUCHED — this is the passthrough architecture.
+    /// No buffering delay: every byte from the server reaches the client immediately.
     pub fn on_server_data(&mut self, raw: &[u8]) -> Vec<ParsedEvent> {
         self.server_buf.extend_from_slice(raw);
         let mut events = Vec::new();
-        self.drain_packets(Direction::Server, &mut events);
+        self.drain_server_packets(&mut events);
         events
     }
 
     /// Feed raw TCP bytes received FROM THE GAME CLIENT.
-    /// Currently only advances the cipher state (keeps ciphers in sync).
     pub fn on_client_data(&mut self, raw: &[u8]) -> Vec<ParsedEvent> {
         self.client_buf.extend_from_slice(raw);
         let mut events = Vec::new();
-        self.drain_packets(Direction::Client, &mut events);
+        self.drain_client_packets(&mut events);
         events
     }
 
-    /// Extract complete packets from the buffer and dispatch them.
-    fn drain_packets(&mut self, dir: Direction, events: &mut Vec<ParsedEvent>) {
+    /// Parse complete server→client packets for game state extraction.
+    /// Parsing only — raw bytes are forwarded by the caller untouched.
+    fn drain_server_packets(&mut self, events: &mut Vec<ParsedEvent>) {
         loop {
-            let buf = match dir {
-                Direction::Server => &self.server_buf,
-                Direction::Client => &self.client_buf,
-            };
-
-            // Need at least 4 bytes for the length header.
-            if buf.len() < 4 {
-                break;
-            }
-
-            let pkt_len =
-                u32::from_be_bytes([buf[0], buf[1], buf[2], buf[3]]) as usize;
-
-            // Sanity: length includes the 4-byte header itself.
+            if self.server_buf.len() < 4 { break; }
+            let pkt_len = u32::from_be_bytes([
+                self.server_buf[0], self.server_buf[1],
+                self.server_buf[2], self.server_buf[3],
+            ]) as usize;
             if pkt_len < 5 || pkt_len > 1_000_000 {
-                // Corrupted stream — clear buffer.
-                match dir {
-                    Direction::Server => self.server_buf.clear(),
-                    Direction::Client => self.client_buf.clear(),
-                };
+                self.server_buf.clear();
                 break;
             }
+            if self.server_buf.len() < pkt_len { break; }
 
-            if buf.len() < pkt_len {
-                break; // Wait for more data.
-            }
+            let mut pkt = self.server_buf[..pkt_len].to_vec();
+            self.server_buf.drain(..pkt_len);
 
-            // Extract the complete packet.
-            let mut pkt = match dir {
-                Direction::Server => {
-                    let p = self.server_buf[..pkt_len].to_vec();
-                    self.server_buf.drain(..pkt_len);
-                    p
-                }
-                Direction::Client => {
-                    let p = self.client_buf[..pkt_len].to_vec();
-                    self.client_buf.drain(..pkt_len);
-                    p
-                }
-            };
-
-            // Decrypt body in-place (offset 5 = after length + id).
-            match dir {
-                Direction::Server => self.server_recv_cipher.cipher(&mut pkt, 5),
-                Direction::Client => self.client_recv_cipher.cipher(&mut pkt, 5),
-            };
+            // Decrypt body for parsing.
+            self.server_recv_cipher.cipher(&mut pkt, 5);
 
             let pkt_id = pkt[4];
+            self.dispatch_server_packet(pkt_id, &pkt[5..], events);
+        }
+    }
 
-            // Only parse server packets for game state.
-            if matches!(dir, Direction::Server) {
-                let body = &pkt[5..];
-                self.dispatch_server_packet(pkt_id, body, events);
+    /// Parse complete client→server packets (cipher sync / future use).
+    fn drain_client_packets(&mut self, events: &mut Vec<ParsedEvent>) {
+        let _ = events;
+        loop {
+            if self.client_buf.len() < 4 { break; }
+            let pkt_len = u32::from_be_bytes([
+                self.client_buf[0], self.client_buf[1],
+                self.client_buf[2], self.client_buf[3],
+            ]) as usize;
+            if pkt_len < 5 || pkt_len > 1_000_000 { self.client_buf.clear(); break; }
+            if self.client_buf.len() < pkt_len { break; }
+
+            let mut pkt = self.client_buf[..pkt_len].to_vec();
+            self.client_buf.drain(..pkt_len);
+            self.client_recv_cipher.cipher(&mut pkt, 5);
+        }
+    }
+
+    // ═══════════════════════════════════════════════════════════════════════
+    // PROXY-SIDE PACKET REWRITING
+    // ═══════════════════════════════════════════════════════════════════════
+
+    /// Attempt to rewrite a server packet body for proxy-side plugins.
+    /// Returns Some(new_body) if modified, None to use original.
+    /// NOTE: Currently unused (passthrough mode). Will be re-enabled when
+    /// the rewrite architecture is finalized.
+    #[allow(dead_code)]
+    fn rewrite_server_packet(&mut self, pkt_id: u8, body: &[u8]) -> Option<Vec<u8>> {
+        match pkt_id {
+            PKT_RECONNECT => self.rewrite_reconnect(body),
+            PKT_UPDATE => self.rewrite_update(body),
+            PKT_NEWTICK => self.rewrite_newtick(body),
+            _ => None,
+        }
+    }
+
+    /// Rewrite RECONNECT: store real target, redirect game client back to proxy.
+    /// Format: [string name][string host][u16 port][i32 gameId][i32 keyTime][byteArray16 key][trailing...]
+    #[allow(dead_code)]
+    fn rewrite_reconnect(&mut self, body: &[u8]) -> Option<Vec<u8>> {
+        let mut r = PacketReader::new(body);
+        let name = r.read_string();
+        let host = r.read_string();
+        let port = r.read_u16();
+        let game_id = r.read_i32();
+        let key_time = r.read_i32();
+        let key = r.read_byte_array16();
+
+        // Store the real target — the proxy will use this for the next connection.
+        eprintln!("[parser] RECONNECT: storing target {}:{} (gameId={}, keyTime={}, keyLen={})",
+            host, port, game_id, key_time, key.len());
+        self.pending_reconnect = Some(ReconnectTarget {
+            host: host.clone(),
+            port,
+            game_id,
+            key_time,
+            key: key.clone(),
+        });
+
+        // Rewrite: redirect to our proxy at 127.0.0.1:2050
+        let mut w = PacketWriter::new();
+        w.write_string(&name);
+        w.write_string("127.0.0.1");
+        w.write_u16(2050);
+        w.write_i32(game_id);
+        w.write_i32(key_time);
+        // Replace key with a marker (the proxy will restore the real key on the HELLO)
+        w.write_i16(key.len() as i16);
+        w.write_raw(&key);
+        // Copy any trailing bytes
+        if r.pos < r.buf.len() {
+            w.write_raw(&r.buf[r.pos..]);
+        }
+
+        eprintln!("[parser] RECONNECT: rewritten to 127.0.0.1:2050");
+        Some(w.finish())
+    }
+
+    /// Rewrite UPDATE packet: modify player's stats in newObjs.
+    #[allow(dead_code)]
+    fn rewrite_update(&self, body: &[u8]) -> Option<Vec<u8>> {
+        let mut r = PacketReader::new(body);
+        let mut w = PacketWriter::new();
+
+        // position (Location = 2 floats)
+        w.write_float(r.read_float());
+        w.write_float(r.read_float());
+        // levelType
+        w.write_byte(r.read_byte());
+
+        // tiles
+        let tile_count = r.read_compressed_int().clamp(0, 10_000);
+        w.write_compressed_int(tile_count);
+        for _ in 0..tile_count {
+            // x:i16, y:i16, type:u16
+            w.write_i16(r.read_i16());
+            w.write_i16(r.read_i16());
+            w.write_u16(r.read_u16());
+        }
+
+        // newObjs: entities
+        let obj_count = r.read_compressed_int().clamp(0, 5_000);
+        w.write_compressed_int(obj_count);
+        let mut modified = false;
+        for _ in 0..obj_count {
+            let obj_type = r.read_u16();
+            w.write_u16(obj_type);
+            let did_modify = self.read_and_rewrite_status(&mut r, &mut w);
+            if did_modify { modified = true; }
+        }
+
+        // drops
+        let drop_count = r.read_compressed_int().clamp(0, 5_000);
+        w.write_compressed_int(drop_count);
+        for _ in 0..drop_count {
+            w.write_compressed_int(r.read_compressed_int());
+        }
+
+        // Copy any remaining bytes (future fields we don't parse)
+        if r.pos < r.buf.len() {
+            w.write_raw(&r.buf[r.pos..]);
+        }
+
+        if modified { Some(w.finish()) } else { None }
+    }
+
+    /// Rewrite NEWTICK packet: modify player's stats in statuses.
+    #[allow(dead_code)]
+    fn rewrite_newtick(&self, body: &[u8]) -> Option<Vec<u8>> {
+        let mut r = PacketReader::new(body);
+        let mut w = PacketWriter::new();
+
+        // tickId:i32, tickTime:i32, serverRealTimeMs:u32, serverLastRttMs:u16
+        w.write_i32(r.read_i32());
+        w.write_i32(r.read_i32());
+        w.write_u32(r.read_u32());
+        w.write_i16(r.read_i16()); // u16 but read as i16
+
+        // statuses — NEWTICK uses int16 for count!
+        let status_count = r.read_i16().max(0).min(5_000);
+        w.write_i16(status_count);
+        let mut modified = false;
+        for _ in 0..status_count {
+            let did_modify = self.read_and_rewrite_status(&mut r, &mut w);
+            if did_modify { modified = true; }
+        }
+
+        // Copy remaining
+        if r.pos < r.buf.len() {
+            w.write_raw(&r.buf[r.pos..]);
+        }
+
+        if modified { Some(w.finish()) } else { None }
+    }
+
+    /// Read a Status from `r`, write it (possibly modified) to `w`.
+    /// Returns true if any modifications were applied.
+    #[allow(dead_code)]
+    fn read_and_rewrite_status(&self, r: &mut PacketReader, w: &mut PacketWriter) -> bool {
+        let obj_id = r.read_compressed_int();
+        let x = r.read_float();
+        let y = r.read_float();
+        let stat_count = r.read_compressed_int().clamp(0, 500);
+
+        // Read all stats for this entity.
+        let mut stats: Vec<(u8, i32, String)> = Vec::with_capacity(stat_count as usize);
+        for _ in 0..stat_count {
+            let stat_id = r.read_byte();
+            let (int_val, str_val) = if is_string_stat(stat_id) {
+                (0, r.read_string())
+            } else {
+                (r.read_compressed_int(), String::new())
+            };
+            let stack_count = r.read_compressed_int();
+            stats.push((stat_id, int_val, str_val));
+            // Note: we drop stack_count in rewrite but that's fine — stack_count
+            // is always 0 for the stats we care about. For non-modified entities
+            // we won't reach here (see below).
+            let _ = stack_count;
+        }
+
+        let is_player = obj_id == self.player.object_id && self.player.object_id > 0;
+        let mut modified = false;
+
+        if is_player {
+            // ── Glow rewriting ──
+            if self.plugin_config.glow_mode != GlowMode::Off {
+                modified |= self.apply_glow_rewrite(&mut stats);
+            }
+
+            // ── Anti-debuff bit clearing ──
+            if self.plugin_config.anti_debuff_effects1_mask != 0 {
+                modified |= Self::apply_debuff_clear(&mut stats, STAT_EFFECTS, self.plugin_config.anti_debuff_effects1_mask);
+            }
+            if self.plugin_config.anti_debuff_effects2_mask != 0 {
+                modified |= Self::apply_debuff_clear(&mut stats, STAT_EFFECTS2, self.plugin_config.anti_debuff_effects2_mask);
             }
         }
+
+        // Write the status entry.
+        w.write_compressed_int(obj_id);
+        w.write_float(x);
+        w.write_float(y);
+        w.write_compressed_int(stats.len() as i32);
+        for (sid, ival, sval) in &stats {
+            w.write_byte(*sid);
+            if is_string_stat(*sid) {
+                w.write_string(sval);
+            } else {
+                w.write_compressed_int(*ival);
+            }
+            w.write_compressed_int(0); // stackCount — always 0
+        }
+
+        modified
+    }
+
+    /// Apply glow stat rewriting: upsert STAT_GLOWING and STAT_SUPPORTER.
+    #[allow(dead_code)]
+    fn apply_glow_rewrite(&self, stats: &mut Vec<(u8, i32, String)>) -> bool {
+        let mode = self.plugin_config.glow_mode;
+        let mut changed = false;
+
+        match mode {
+            GlowMode::Red => {
+                changed |= upsert_int_stat(stats, STAT_GLOWING, RED_GLOW_VALUE);
+            }
+            GlowMode::Purple => {
+                // Purple: set supporter flag, keep original glow
+                let current_supporter = stats.iter()
+                    .find(|(id, _, _)| *id == STAT_SUPPORTER)
+                    .map(|(_, v, _)| *v)
+                    .unwrap_or(0);
+                let val = if current_supporter > 0 { current_supporter } else { PURPLE_GLOW_VALUE };
+                changed |= upsert_int_stat(stats, STAT_SUPPORTER, val);
+            }
+            GlowMode::Off => {}
+        }
+
+        changed
+    }
+
+    /// Clear debuff bits from an effects stat.
+    #[allow(dead_code)]
+    fn apply_debuff_clear(stats: &mut Vec<(u8, i32, String)>, stat_id: u8, clear_mask: u32) -> bool {
+        if let Some(entry) = stats.iter_mut().find(|(id, _, _)| *id == stat_id) {
+            let old = entry.1;
+            entry.1 = old & !(clear_mask as i32);
+            return entry.1 != old;
+        }
+        false
     }
 
     fn dispatch_server_packet(
@@ -603,6 +982,13 @@ impl ProxySession {
     // ── Packet parsers ───────────────────────────────────────────────────
 
     /// CREATESUCCESS (101): objectId:i32, charId:i32, stats:string
+    ///
+    /// This fires when the player enters a map with a character.  Switching
+    /// characters goes through the char-select screen which triggers a new
+    /// CREATESUCCESS, so we **fully reset** the player state here — otherwise
+    /// stale backpack / inventory / stat data from the previous character bleeds
+    /// through (the original Electron client creates a brand-new PlayerData per
+    /// connection for the same reason).
     fn parse_create_success(&mut self, body: &[u8], events: &mut Vec<ParsedEvent>) {
         let mut r = PacketReader::new(body);
         let object_id = r.read_i32();
@@ -610,9 +996,19 @@ impl ProxySession {
         // `stats` is a string but we don't need it — the UPDATE that follows
         // has the full stat dump.
 
+        // Keep server + map name across character switches (MapInfo arrives before CREATESUCCESS).
+        let server = std::mem::take(&mut self.player.server);
+        let map_name = std::mem::take(&mut self.player.map_name);
+
+        // Full reset — prevents stale backpack/inventory/stats from prior char
+        self.player = PlayerState::default();
         self.player.object_id = object_id;
         self.player.char_id = char_id;
         self.player.alive = true;
+        self.player.server = server;
+        self.player.map_name = map_name;
+
+        eprintln!("[parser] CREATESUCCESS: objectId={}, charId={} — player state reset", object_id, char_id);
         events.push(ParsedEvent::PlayerUpdate(self.player.clone()));
     }
 
@@ -800,6 +1196,7 @@ impl ProxySession {
     /// Reset ciphers for a new connection (e.g. after RECONNECT).
     pub fn reset_ciphers(&mut self) {
         self.server_recv_cipher = RC4Cipher::new(SERVER_KEY);
+        self.client_send_cipher = RC4Cipher::new(SERVER_KEY);
         self.server_send_cipher = RC4Cipher::new(CLIENT_KEY);
         self.server_buf.clear();
         // Note: client ciphers are NOT reset on reconnect — the client socket
