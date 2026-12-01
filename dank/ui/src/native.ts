@@ -7,6 +7,35 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
 /* ── Status ─────────────────────────────────────────────────────────────── */
 
+export interface ProxyPlayer {
+  objectId: number;
+  charId: number;
+  name: string;
+  className: string;
+  level: number;
+  hp: number;
+  maxHp: number;
+  mp: number;
+  maxMp: number;
+  atk: number;
+  def: number;
+  spd: number;
+  dex: number;
+  vit: number;
+  wis: number;
+  fame: number;
+  stars: number;
+  guild: string;
+  mapName: string;
+  x: number;
+  y: number;
+  equipment: number[];
+  inventory: number[];
+  alive: boolean;
+  objectType: number;
+  server: string;
+}
+
 export interface AppStatus {
   gameRunning: boolean;
   gamePid?: number;
@@ -14,6 +43,7 @@ export interface AppStatus {
   dllConnected: boolean;
   gameDir?: string;
   playerData?: Record<string, unknown>;
+  proxyPlayer?: ProxyPlayer;
 }
 
 export async function getStatus(): Promise<AppStatus> {

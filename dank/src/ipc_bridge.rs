@@ -40,7 +40,7 @@ impl BridgeHandle {
         self.send_raw(json.as_bytes())
     }
 
-    fn send_raw(&self, payload: &[u8]) -> io::Result<()> {
+    pub fn send_raw(&self, payload: &[u8]) -> io::Result<()> {
         let guard = self.tx.lock().unwrap();
         if let Some(tx) = guard.as_ref() {
             let len = payload.len() as u32;
@@ -255,12 +255,23 @@ fn accept_one_blocking(app: &AppHandle, handle: &BridgeHandle) -> io::Result<()>
             continue;
         }
 
-        // MINIMAL: only respond to heartbeats to keep the connection alive.
-        // Everything else is silently discarded for crash isolation.
-        if msg_type == "heartbeat" {
-            let _ = handle.send_heartbeat_resp();
+        // Handle messages — store in AppState, NO app.emit() from this thread.
+        match msg_type {
+            "heartbeat" => {
+                let _ = handle.send_heartbeat_resp();
+            }
+            "player" => {
+                // Store player data for UI polling via get_status.
+                let state = app.state::<crate::AppState>();
+                let mut s = state.inner.lock().unwrap();
+                s.player_data = Some(msg);
+            }
+            "unresolvedClasses" | "hotkeyEvent" | "navStatus" => {
+                eprintln!("[bridge] recv: {msg_type}");
+            }
+            // threats + aim are high-frequency — silently discard for now.
+            _ => {}
         }
-        // Don't touch AppState, don't emit, don't log high-freq messages.
     };
 
     // Cleanup.

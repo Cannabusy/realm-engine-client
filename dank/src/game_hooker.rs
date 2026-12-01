@@ -1,11 +1,8 @@
 //! GameHooker — install the winhttp.dll proxy shim into the game directory.
 //!
-//! Ports `client/src/hooker/GameHooker.ts`. The shim DLL redirects the game's
-//! outbound connections through 127.0.0.1:2050 (our proxy), then loads the
-//! real winhttp.dll from System32.
-//!
-//! The original winhttp.dll (if present) is backed up to winhttp_orig.dll.
-//! SHA-256 comparison skips the copy when the installed shim is already current.
+//! The shim DLL redirects the game's winhttp calls through our proxy, then
+//! loads the real winhttp.dll from System32. It also triggers early loading
+//! of realm-engine.dll so the bridge connects before the game reaches servers.
 
 use sha2::{Digest, Sha256};
 use std::fs;
@@ -20,9 +17,13 @@ const BACKUP_NAME: &str = "winhttp_orig.dll";
 
 /// Install the hook DLL into `game_dir`.
 ///
-/// Looks for the prebuilt shim DLL next to the running executable under `data/`.
-pub fn install_hook(game_dir: &Path) -> io::Result<()> {
-    let shim_source = resolve_shim_source()?;
+/// `dll_dir` is a hint — the directory containing realm-engine.dll, where the
+/// shim also lives during development. In a bundled release, the shim is next
+/// to the exe as a Tauri resource.
+pub fn install_hook(game_dir: &Path, dll_dir: Option<&Path>) -> io::Result<()> {
+    let shim_source = resolve_shim_source(dll_dir)?;
+    eprintln!("[hooker] Found shim at {}", shim_source.display());
+
     let target = game_dir.join(SHIM_NAME);
     let backup = game_dir.join(BACKUP_NAME);
 
@@ -44,6 +45,7 @@ pub fn install_hook(game_dir: &Path) -> io::Result<()> {
 
     // Copy our shim into place.
     fs::copy(&shim_source, &target)?;
+    eprintln!("[hooker] Shim installed to {}", target.display());
     Ok(())
 }
 
@@ -65,16 +67,24 @@ pub fn uninstall_hook(game_dir: &Path) -> io::Result<()> {
 
 // ── Helpers ──────────────────────────────────────────────────────────────
 
-fn resolve_shim_source() -> io::Result<std::path::PathBuf> {
+fn resolve_shim_source(dll_dir: Option<&Path>) -> io::Result<std::path::PathBuf> {
     let exe_dir = std::env::current_exe()
         .map(|p| p.parent().unwrap_or(Path::new(".")).to_path_buf())
         .unwrap_or_else(|_| std::path::PathBuf::from("."));
 
-    let candidates = [
-        exe_dir.join("data").join(SHIM_NAME),
-        exe_dir.join("assets").join(SHIM_NAME),
+    let mut candidates: Vec<std::path::PathBuf> = vec![
+        // 1. Tauri bundled resource (next to exe)
         exe_dir.join(SHIM_NAME),
+        // 2. data/ subfolder
+        exe_dir.join("data").join(SHIM_NAME),
+        // 3. assets/ subfolder
+        exe_dir.join("assets").join(SHIM_NAME),
     ];
+
+    // 4. Same directory as realm-engine.dll (dev: client/assets/)
+    if let Some(dir) = dll_dir {
+        candidates.push(dir.join(SHIM_NAME));
+    }
 
     for c in &candidates {
         if c.exists() {

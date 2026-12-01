@@ -9,6 +9,7 @@ mod exalt_finder;
 mod game_hooker;
 mod injector;
 mod ipc_bridge;
+pub mod packet_parser;
 mod process;
 mod proxy;
 mod resolver;
@@ -39,6 +40,8 @@ pub struct Inner {
     pub bridge: Option<BridgeHandle>,
     /// Last known player data received from the DLL.
     pub player_data: Option<serde_json::Value>,
+    /// Player state parsed from proxy packet traffic (full character data).
+    pub proxy_player: Option<packet_parser::PlayerState>,
     /// Whether the DLL bridge is connected.
     pub dll_connected: bool,
 }
@@ -52,6 +55,7 @@ impl Default for Inner {
             dll_path: None,
             bridge: None,
             player_data: None,
+            proxy_player: None,
             dll_connected: false,
         }
     }
@@ -68,6 +72,8 @@ pub struct StatusPayload {
     pub dll_connected: bool,
     pub game_dir: Option<String>,
     pub player_data: Option<serde_json::Value>,
+    /// Full player state parsed from proxy packet traffic.
+    pub proxy_player: Option<packet_parser::PlayerState>,
 }
 
 // ── Tauri commands ─────────────────────────────────────────────────────────
@@ -83,6 +89,7 @@ fn get_status(state: State<'_, AppState>) -> StatusPayload {
         dll_connected: s.dll_connected,
         game_dir: s.game_dir.as_ref().map(|p| p.display().to_string()),
         player_data: s.player_data.clone(),
+        proxy_player: s.proxy_player.clone(),
     }
 }
 
@@ -119,7 +126,11 @@ async fn launch_game(
 
     // 2. Install winhttp.dll hook
     let _ = app.emit("launch-progress", "Installing hook DLL…");
-    game_hooker::install_hook(&game_dir).map_err(|e| format!("Hook install failed: {e}"))?;
+    let dll_dir = {
+        let s = state.inner.lock().unwrap();
+        s.dll_path.as_ref().and_then(|p| p.parent().map(|d| d.to_path_buf()))
+    };
+    game_hooker::install_hook(&game_dir, dll_dir.as_deref()).map_err(|e| format!("Hook install failed: {e}"))?;
 
     // 3. Launch the game executable
     let exe = game_dir.join("RotMG Exalt.exe");
@@ -192,6 +203,63 @@ async fn set_feature(
     } else {
         Err("Bridge not connected".into())
     }
+}
+
+/// Send a plugin setting value to the DLL through the IPC bridge.
+/// Supports any JSON-serializable value (bool, number, string, etc.).
+#[tauri::command]
+async fn set_plugin_setting(
+    plugin: String,
+    key: String,
+    value: serde_json::Value,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    let s = state.inner.lock().unwrap();
+    if let Some(bridge) = &s.bridge {
+        let msg = serde_json::json!({
+            "type": "setPluginSetting",
+            "plugin": plugin,
+            "key": key,
+            "value": value,
+        });
+        let payload = serde_json::to_vec(&msg).map_err(|e| e.to_string())?;
+        bridge.send_raw(&payload).map_err(|e| e.to_string())
+    } else {
+        Err("Bridge not connected".into())
+    }
+}
+
+/// Read the local game build version.
+/// Checks gameVersion.txt in the project data dir first, then game dir's
+/// globalsettings.xml.
+#[tauri::command]
+fn check_game_version(state: State<'_, AppState>) -> Result<String, String> {
+    // Primary: read gameVersion.txt from project root/client/data/
+    let project_root = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent()?.parent()?.parent()?.parent().map(|p| p.to_path_buf()));
+
+    if let Some(ref root) = project_root {
+        let ver_file = root.join("client").join("data").join("gameVersion.txt");
+        if let Ok(ver) = std::fs::read_to_string(&ver_file) {
+            let ver = ver.trim().to_string();
+            if !ver.is_empty() {
+                return Ok(ver);
+            }
+        }
+    }
+
+    // Fallback: try reading from the game directory's version marker
+    let s = state.inner.lock().unwrap();
+    if let Some(ref game_dir) = s.game_dir {
+        // Check for globalsettings.xml which contains build info
+        let settings = game_dir.join("RotMG Exalt_Data").join("globalgamemanagers");
+        if settings.exists() {
+            return Ok("installed".to_string());
+        }
+    }
+
+    Err("Could not determine game version".into())
 }
 
 /// Get the DLL connection state from the IPC bridge.
@@ -312,6 +380,7 @@ fn spawn_game_watcher(app: AppHandle) {
                         s.dll_injected = false;
                         s.dll_connected = false;
                         s.player_data = None;
+                        s.proxy_player = None;
                         last_pid = None;
                         injection_attempted = false;
                         // State stored — UI polls.
@@ -349,10 +418,12 @@ fn main() {
                 // Resolve DLL path
                 s.dll_path = resolve_dll_path();
 
-                // Install winhttp.dll hook shim if game dir found
+                // Install winhttp.dll hook shim if game dir found.
+                // Pass the DLL directory as a hint — the shim lives next to the DLL.
+                let dll_dir = s.dll_path.as_ref().and_then(|p| p.parent().map(|d| d.to_path_buf()));
                 if let Some(ref game_dir) = s.game_dir {
-                    match game_hooker::install_hook(game_dir) {
-                        Ok(()) => eprintln!("[startup] Hook shim verified in game dir"),
+                    match game_hooker::install_hook(game_dir, dll_dir.as_deref()) {
+                        Ok(()) => eprintln!("[startup] Hook shim installed/verified in game dir"),
                         Err(e) => eprintln!("[startup] Hook install skipped: {e}"),
                     }
                 }
@@ -398,7 +469,9 @@ fn main() {
             launch_game,
             inject_dll,
             set_feature,
+            set_plugin_setting,
             get_dll_state,
+            check_game_version,
         ])
         .run(tauri::generate_context!())
         .expect("error while running DankRealm");

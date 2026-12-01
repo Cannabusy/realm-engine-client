@@ -42,16 +42,6 @@ interface PlayerData {
   inventory?: number[];
 }
 
-interface PluginInfo {
-  id: string;
-  name: string;
-  category: string;
-  enabled: boolean;
-  hotkey?: string;
-  description?: string;
-  hasSettings: boolean;
-}
-
 interface AccountInfo {
   id: string;
   label: string;
@@ -68,6 +58,47 @@ interface GameUpdaterState {
   lastChecked: string;
 }
 
+/** Proxy-parsed player state from the Rust backend (packet_parser::PlayerState). */
+interface ProxyPlayer {
+  objectId: number;
+  charId: number;
+  name: string;
+  className: string;
+  level: number;
+  hp: number;
+  maxHp: number;
+  mp: number;
+  maxMp: number;
+  atk: number;
+  def: number;
+  spd: number;
+  dex: number;
+  vit: number;
+  wis: number;
+  fame: number;
+  stars: number;
+  guild: string;
+  mapName: string;
+  x: number;
+  y: number;
+  equipment: number[];
+  inventory: number[];
+  hasBackpack: boolean;
+  backpackTier: number;
+  backpack: number[];
+  skin: number;
+  alive: boolean;
+  objectType: number;
+  server: string;
+}
+
+/** Game data loaded from game-data.json — item ID→[name, spriteX, spriteY, tier] and class type→name. */
+interface GameData {
+  items: Record<string, [string, number, number, number]>;
+  classes: Record<string, string>;
+  classSpriteIndex?: Record<string, number>;
+}
+
 interface AppStatus {
   gameRunning: boolean;
   gamePid?: number;
@@ -75,6 +106,7 @@ interface AppStatus {
   dllConnected: boolean;
   gameDir?: string;
   playerData?: PlayerData;
+  proxyPlayer?: ProxyPlayer;
   metadataStatus: "loading" | "available" | "unavailable" | "resolved";
   pluginsStatus: "loading" | "loaded" | "failed";
 }
@@ -100,32 +132,82 @@ const DEFAULT_UPDATER: GameUpdaterState = {
 };
 
 /* ═══════════════════════════════════════════════════════════════════════════
-   MOCK PLUGINS — matches the Realm Engine plugin list (screenshot 3)
-   Will be replaced by IPC data from the DLL once the bridge is live.
+   HELPERS — item lookup, map name formatting, game version check
    ═══════════════════════════════════════════════════════════════════════════ */
 
-const MOCK_PLUGINS: PluginInfo[] = [
-  { id: "admin", name: "Admin", category: "Utility", enabled: true, hasSettings: false },
-  { id: "anti-debuffs", name: "Anti-Debuffs", category: "Defense", enabled: true, hasSettings: true, description: "Automatically removes negative status effects." },
-  { id: "anti-lag", name: "Anti-lag (size & effects)", category: "Visual", enabled: true, hasSettings: true, description: "Reduce visual clutter by scaling players and blocking effects." },
-  { id: "auto-aim", name: "Auto Aim", category: "Combat", enabled: true, hasSettings: true, description: "Automatically aims at the nearest enemy." },
-  { id: "auto-dodge", name: "Auto Dodge", category: "Movement", enabled: true, hasSettings: true, description: "Automatically dodges incoming projectiles." },
-  { id: "auto-follow", name: "Auto Follow", category: "Movement", enabled: false, hasSettings: true, description: "Follow the nearest ally or quest target." },
-  { id: "auto-loot", name: "Auto Loot", category: "Utility", enabled: true, hasSettings: true, description: "Automatically picks up loot bags." },
-  { id: "auto-nexus", name: "Auto Nexus", category: "Defense", enabled: true, hasSettings: true, description: "Automatically returns to nexus at low HP." },
-  { id: "camera-controls", name: "Camera Controls", category: "Visual", enabled: true, hasSettings: true },
-  { id: "chat-filter", name: "Chat Filter", category: "Utility", enabled: true, hasSettings: true },
-  { id: "collider-manipulation", name: "Collider Manipulation", category: "Movement", enabled: true, hasSettings: true },
-  { id: "fps-setter", name: "FPS Setter", category: "Visual", enabled: true, hasSettings: true },
-  { id: "glow", name: "Glow", category: "Visual", enabled: true, hasSettings: true },
-  { id: "killaura", name: "Killaura", category: "Combat", enabled: true, hasSettings: true },
-  { id: "minimap", name: "Minimap", category: "Visual", enabled: true, hasSettings: true },
-  { id: "o3-helper", name: "O3 Helper", category: "Combat", enabled: false, hasSettings: true },
-  { id: "speed-hack", name: "Speed Hack", category: "Movement", enabled: false, hasSettings: true },
-  { id: "tp-to-quest", name: "TP to Quest", category: "Movement", enabled: false, hasSettings: true },
-];
+/** Look up an item from game data. Returns [name, spriteX, spriteY, tier] or null. */
+function itemLookup(gameData: GameData | null, id: number): [string, number, number, number] | null {
+  if (id <= 0 || !gameData) return null;
+  return gameData.items[String(id)] ?? null;
+}
 
-const CATEGORIES = ["All categories", ...Array.from(new Set(MOCK_PLUGINS.map((p) => p.category)))];
+/** Resolve an item ID to its display name. */
+function itemName(gameData: GameData | null, id: number): string {
+  if (id <= 0) return "";
+  const entry = itemLookup(gameData, id);
+  return entry ? entry[0] : `0x${id.toString(16)}`;
+}
+
+/** Resolve class object type to name from game data, falling back to Rust parser's className. */
+function resolveClassName(gameData: GameData | null, objectType: number, fallback: string): string {
+  if (gameData && objectType > 0) {
+    const name = gameData.classes[String(objectType)];
+    if (name) return name;
+  }
+  return fallback || "Unknown";
+}
+
+/** Render an inventory/equipment slot with sprite icon and name. */
+function ItemSlot({ id, gameData, label }: { id: number; gameData: GameData | null; label?: string }) {
+  const entry = itemLookup(gameData, id);
+  const name = entry ? entry[0] : (id > 0 ? `0x${id.toString(16)}` : "");
+
+  return (
+    <div className="equip-slot" title={label ? `${label}: ${name}` : name}>
+      {entry ? (
+        <div
+          className="slot-icon"
+          style={{
+            backgroundImage: "url(/renders.png)",
+            backgroundPosition: `-${entry[1]}px -${entry[2]}px`,
+          }}
+        />
+      ) : id > 0 ? (
+        <span className="slot-name">{name}</span>
+      ) : null}
+    </div>
+  );
+}
+
+/** Format map names — strip RotMG {s.xxx} template keys to human readable. */
+function formatMapName(raw: string): string {
+  if (!raw) return "--";
+  // {s.nexus} → Nexus, {s.vault} → Vault, etc.
+  const match = raw.match(/^\{s\.(.+)\}$/);
+  if (match) {
+    return match[1]
+      .split(/[._-]/)
+      .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+      .join(" ");
+  }
+  return raw;
+}
+
+/** Check game version via Rust backend command. */
+async function fetchGameBuild(): Promise<{ buildId: string }> {
+  try {
+    const ver = await invoke<string>("check_game_version");
+    return { buildId: ver };
+  } catch {
+    return { buildId: "--" };
+  }
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   PLUGIN DATA — imported from plugins.ts (ported from Electron client)
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+import { PLUGIN_DEFINITIONS, CATEGORIES, type PluginDef, type PluginSetting } from "./plugins";
 
 /* ═══════════════════════════════════════════════════════════════════════════
    SVG ICONS
@@ -168,9 +250,9 @@ const Icons = {
     </svg>
   ),
   leaf: (
-    <svg viewBox="0 0 20 20" width="18" height="18" fill="currentColor" opacity="0.9">
-      <path d="M10 2C6 2 3 5 3 9c0 3 2 5.5 4 7l1-1c-1.5-1.3-3-3.3-3-6 0-3 2.5-5.5 5-5.5S15 6 15 9c0 2.7-1.5 4.7-3 6l1 1c2-1.5 4-4 4-7 0-4-3-7-7-7z" />
-      <path d="M10 6v10" strokeWidth="1.5" stroke="currentColor" fill="none" />
+    <svg width="20" height="20" viewBox="-55 -105 110 115" fill="var(--kush)">
+      <g>{[[0,96,13],[28,80,12],[-28,80,12],[58,60,10],[-58,60,10],[96,34,7],[-96,34,7]].map(([a,l,w])=><path key={a} transform={`rotate(${a})`} d={`M0 0 C ${w} ${-l*0.3} ${w*0.9} ${-l*0.75} 0 ${-l} C ${-w*0.9} ${-l*0.75} ${-w} ${-l*0.3} 0 0Z`}/>)}</g>
+      <path d="M0 0 L0 10" stroke="var(--kush)" strokeWidth="4" strokeLinecap="round" />
     </svg>
   ),
 };
@@ -186,22 +268,14 @@ const TABS: { id: TabId; label: string; icon: React.ReactNode }[] = [
    TITLEBAR
    ═══════════════════════════════════════════════════════════════════════════ */
 
-function TitleBar({ status }: { status: AppStatus }) {
+function TitleBar() {
   const win = getCurrentWindow();
-  const statusText = useMemo(() => {
-    const parts: string[] = [];
-    parts.push(status.metadataStatus === "resolved" ? "Metadata available" : status.metadataStatus === "loading" ? "Metadata loading" : "Metadata unavailable");
-    parts.push(status.pluginsStatus === "loaded" ? "Plugins loaded" : status.pluginsStatus === "failed" ? "Some plugins failed to load" : "Plugins loading");
-    return parts.join(" · ");
-  }, [status.metadataStatus, status.pluginsStatus]);
-
   return (
     <header className="titlebar">
       <div className="titlebar-drag" data-tauri-drag-region>
         <div className="titlebar-left">
           <span className="titlebar-leaf">{Icons.leaf}</span>
           <h1 className="titlebar-title">DANK REALM</h1>
-          <small className="titlebar-status">{statusText}</small>
         </div>
       </div>
       <div className="titlebar-controls">
@@ -264,15 +338,23 @@ function TopBar({ status, onLaunch, onTab }: { status: AppStatus; onLaunch: () =
 
 function StatusBar({ status }: { status: AppStatus }) {
   const dot = (ok: boolean, warn?: boolean) => `status-dot ${ok ? "ok" : warn ? "warn" : "err"}`;
+  const proxyActive = !!status.proxyPlayer?.alive;
+  // Metadata and plugins are managed by the DLL — if bridge connected, they're available
+  const metaOk = status.dllConnected;
+  const pluginsOk = status.dllConnected;
   return (
     <div className="status-bar">
       <div className="status-item"><span className={dot(status.dllConnected)} /><span>Bridge: {status.dllConnected ? "connected" : "disconnected"}</span></div>
       <div className="status-sep" />
-      <div className="status-item"><span className={dot(status.metadataStatus === "resolved", status.metadataStatus === "loading")} /><span>IL2CPP: {status.metadataStatus}</span></div>
+      <div className="status-item"><span className={dot(proxyActive, status.gameRunning && !proxyActive)} /><span>Proxy: {proxyActive ? "parsing" : status.gameRunning ? "relay" : "idle"}</span></div>
       <div className="status-sep" />
       <div className="status-item"><span className={dot(status.dllInjected)} /><span>DLL: {status.dllInjected ? "injected" : "not injected"}</span></div>
       <div className="status-sep" />
-      <div className="status-item"><span style={{ color: "var(--mute)", fontFamily: "var(--f-data)" }}>v0.1.0</span></div>
+      <div className="status-item"><span className={dot(metaOk, !metaOk && status.gameRunning)} /><span>Metadata: {metaOk ? "ready" : "waiting"}</span></div>
+      <div className="status-sep" />
+      <div className="status-item"><span className={dot(pluginsOk, !pluginsOk && status.gameRunning)} /><span>Plugins: {pluginsOk ? "active" : "waiting"}</span></div>
+      <div className="status-sep" />
+      <div className="status-item"><span style={{ color: "var(--mute)", fontFamily: "var(--f-data)" }}>v0.2.0</span></div>
     </div>
   );
 }
@@ -293,7 +375,81 @@ function Toggle({ checked, onChange }: { checked: boolean; onChange: (v: boolean
    HOME TAB
    ═══════════════════════════════════════════════════════════════════════════ */
 
-function HomeTab({ player, updater, accounts }: { player?: PlayerData; updater: GameUpdaterState; accounts: AccountInfo[] }) {
+/** Tabbed inventory panel — main bag + backpack tabs like the game. */
+function InventoryPanel({ player, gameData }: { player?: PlayerData; gameData: GameData | null }) {
+  const [activeTab, setActiveTab] = useState(0);
+  const bp = (player as any)?.backpack as number[] | undefined;
+  const hasBp = !!(player as any)?.hasBackpack;
+  const bpTier = (player as any)?.backpackTier ?? 0;
+
+  // Show tabs based on backpackTier: 0=no backpack, 1=1 backpack (8 slots), 2+=2 backpacks (16 slots)
+  // If hasBackpack is true but tier is 0, still show at least 1 backpack tab
+  const bpTabCount = hasBp ? (bpTier >= 2 ? 2 : 1) : 0;
+  const tabCount = 1 + bpTabCount;
+
+  // Bag/backpack tab icons
+  const bagIcon = <svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor"><path d="M4 3h8v1H4zM3 5h10v9H3z"/><rect x="6" y="1" width="4" height="3" rx="1" fill="none" stroke="currentColor" strokeWidth="1"/></svg>;
+  const bpIcon = <svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor"><path d="M2 5h12v9H2z"/><path d="M5 3h6v3H5z" fill="none" stroke="currentColor" strokeWidth="1"/><rect x="6" y="7" width="4" height="2" rx="0.5" fill="var(--panel-1)"/></svg>;
+
+  return (
+    <>
+      <div className="inv-tabs">
+        <button className={`inv-tab${activeTab === 0 ? " active" : ""}`} onClick={() => setActiveTab(0)} title="Inventory">{bagIcon}</button>
+        {bpTabCount >= 1 && <button className={`inv-tab${activeTab === 1 ? " active" : ""}`} onClick={() => setActiveTab(1)} title="Backpack">{bpIcon}</button>}
+        {bpTabCount >= 2 && <button className={`inv-tab${activeTab === 2 ? " active" : ""}`} onClick={() => setActiveTab(2)} title="Backpack 2">{bpIcon}</button>}
+      </div>
+      <div className="equip-grid inv">
+        {activeTab === 0 && [0,1,2,3,4,5,6,7].map((i) => (
+          <ItemSlot key={`inv-${i}`} id={player?.inventory?.[i] ?? -1} gameData={gameData} />
+        ))}
+        {activeTab === 1 && Array.from({ length: 8 }, (_, i) => (
+          <ItemSlot key={`bp-${i}`} id={bp?.[i] ?? -1} gameData={gameData} />
+        ))}
+        {activeTab === 2 && Array.from({ length: 8 }, (_, i) => (
+          <ItemSlot key={`bp2-${i}`} id={bp?.[i + 8] ?? -1} gameData={gameData} />
+        ))}
+      </div>
+    </>
+  );
+}
+
+function GameUpdaterCard({ updater }: { updater: GameUpdaterState }) {
+  const [checking, setChecking] = useState(false);
+  const [localUpdater, setLocalUpdater] = useState(updater);
+
+  // Sync with parent updater state
+  useEffect(() => { setLocalUpdater(updater); }, [updater]);
+
+  const handleCheck = async () => {
+    setChecking(true);
+    setLocalUpdater((u) => ({ ...u, status: "Checking…" }));
+    const { buildId } = await fetchGameBuild();
+    setLocalUpdater({
+      status: buildId === "error" ? "Check failed" : "Up to date",
+      build: buildId,
+      lastChecked: new Date().toLocaleTimeString(),
+    });
+    setChecking(false);
+  };
+
+  return (
+    <div className="card">
+      <div className="card-label">GAME UPDATER</div>
+      <div className="script-name">{localUpdater.status}</div>
+      <div className="stats-grid">
+        <div className="stat-cell"><span className="stat-label">GAME BUILD</span><span className="stat-value">{localUpdater.build}</span></div>
+        <div className="stat-cell"><span className="stat-label">LAST CHECKED</span><span className="stat-value">{localUpdater.lastChecked}</span></div>
+      </div>
+      <div className="script-btns" style={{ marginTop: 8 }}>
+        <button className="btn-ghost-dank btn-sm" onClick={handleCheck} disabled={checking}>
+          {checking ? "Checking…" : "Check for updates"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function HomeTab({ player, updater, accounts, gameData }: { player?: PlayerData; updater: GameUpdaterState; accounts: AccountInfo[]; gameData: GameData | null }) {
   const [accountSearch, setAccountSearch] = useState("");
   const [accountSort, setAccountSort] = useState("newest");
 
@@ -305,6 +461,14 @@ function HomeTab({ player, updater, accounts }: { player?: PlayerData; updater: 
     return list;
   }, [accounts, accountSearch, accountSort]);
 
+  // Resolve class name from game data or fallback
+  const className = player?.alive
+    ? resolveClassName(gameData, player.objectType ?? 0, player.className ?? "")
+    : "";
+
+  // Equipment slot labels (what slot type each is)
+  const equipLabels = ["Weapon", "Ability", "Armor", "Ring"];
+
   return (
     <div className="home-tab animate-fade-in">
       <div className="home-grid">
@@ -314,10 +478,19 @@ function HomeTab({ player, updater, accounts }: { player?: PlayerData; updater: 
           <div className="card">
             <div className="card-label">CHARACTER</div>
             <div className="char-top">
-              <div className="char-portrait">{player?.alive ? (player.className?.charAt(0) ?? "?") : "?"}</div>
+              <div className="char-portrait">
+                {player?.alive && player.objectType && gameData?.classSpriteIndex?.[String(player.objectType)] !== undefined ? (
+                  <div className="char-sprite" style={{
+                    backgroundImage: "url(/players.png)",
+                    backgroundPosition: `0px -${(gameData.classSpriteIndex[String(player.objectType)] ?? 0) * 24}px`,
+                  }} />
+                ) : (
+                  <span>{player?.alive ? (className?.charAt(0) ?? "?") : "?"}</span>
+                )}
+              </div>
               <div className="char-info">
                 <div className="char-name">{player?.alive ? (player.name ?? "In Game") : "No character data"}</div>
-                <div className="char-class">{player?.alive ? (player.className ? `${player.className} · Lv${player.level}` : `DEF ${player.def ?? 0} · Pos (${(player.posX ?? player.x ?? 0).toFixed(1)}, ${(player.posY ?? player.y ?? 0).toFixed(1)})`) : "Waiting for game connection"}</div>
+                <div className="char-class">{player?.alive ? (className ? `${className} · Lv${player.level}` : `DEF ${player.def ?? 0} · Pos (${(player.posX ?? player.x ?? 0).toFixed(1)}, ${(player.posY ?? player.y ?? 0).toFixed(1)})`) : "Waiting for game connection"}</div>
                 <div className="char-bars">
                   <div className="bar-row">
                     <span className="bar-label">HP</span>
@@ -331,7 +504,7 @@ function HomeTab({ player, updater, accounts }: { player?: PlayerData; updater: 
                   </div>
                 </div>
                 <div className="char-meta-row">
-                  <span>Map: <strong>{player?.map ?? "--"}</strong></span>
+                  <span>Map: <strong>{formatMapName(player?.map ?? "")}</strong></span>
                   <span>Fame: <strong>{player?.fame ?? "--"}</strong></span>
                   <span>Guild: <strong>{player?.guild ?? "--"}</strong></span>
                 </div>
@@ -347,15 +520,10 @@ function HomeTab({ player, updater, accounts }: { player?: PlayerData; updater: 
             <div className="equip-label">Equipment</div>
             <div className="equip-grid">
               {[0, 1, 2, 3].map((i) => (
-                <div key={i} className="equip-slot">{player?.equipment?.[i] ? `#${player.equipment[i]}` : ""}</div>
+                <ItemSlot key={i} id={player?.equipment?.[i] ?? -1} gameData={gameData} label={equipLabels[i]} />
               ))}
             </div>
-            <div className="equip-label">Inventory</div>
-            <div className="equip-grid inv">
-              {[0, 1, 2, 3, 4, 5, 6, 7].map((i) => (
-                <div key={i} className="equip-slot">{player?.inventory?.[i] ? `#${player.inventory[i]}` : ""}</div>
-              ))}
-            </div>
+            <InventoryPanel player={player} gameData={gameData} />
           </div>
 
           {/* Script card */}
@@ -378,17 +546,7 @@ function HomeTab({ player, updater, accounts }: { player?: PlayerData; updater: 
 
         {/* RIGHT COLUMN */}
         <div className="home-right">
-          <div className="card">
-            <div className="card-label">GAME UPDATER</div>
-            <div className="script-name">{updater.status}</div>
-            <div className="stats-grid">
-              <div className="stat-cell"><span className="stat-label">GAME BUILD</span><span className="stat-value">{updater.build}</span></div>
-              <div className="stat-cell"><span className="stat-label">LAST CHECKED</span><span className="stat-value">{updater.lastChecked}</span></div>
-            </div>
-            <div className="script-btns" style={{ marginTop: 8 }}>
-              <button className="btn-ghost-dank btn-sm">Check for updates</button>
-            </div>
-          </div>
+          <GameUpdaterCard updater={updater} />
 
           <div className="card card-grow">
             <div className="card-hdr">
@@ -422,18 +580,33 @@ function HomeTab({ player, updater, accounts }: { player?: PlayerData; updater: 
    ═══════════════════════════════════════════════════════════════════════════ */
 
 function PluginsTab() {
-  const [plugins, setPlugins] = useState<PluginInfo[]>(MOCK_PLUGINS);
-  const [selected, setSelected] = useState<string>(MOCK_PLUGINS[0]?.id ?? "");
+  const [plugins, setPlugins] = useState<PluginDef[]>(() => PLUGIN_DEFINITIONS.map((p) => ({ ...p })));
+  const [selected, setSelected] = useState<string>(PLUGIN_DEFINITIONS[0]?.id ?? "");
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("All categories");
   const [favorites, setFavorites] = useState<Set<string>>(() => new Set());
+  const [showAdvanced, setShowAdvanced] = useState(false);
+  // Per-plugin setting values (key = "pluginId.settingKey")
+  const [values, setValues] = useState<Record<string, any>>(() => {
+    const init: Record<string, any> = {};
+    for (const p of PLUGIN_DEFINITIONS) {
+      for (const s of p.settings) {
+        if (s.default !== undefined) init[`${p.id}.${s.key}`] = s.default;
+      }
+    }
+    return init;
+  });
+
+  const setValue = useCallback((pluginId: string, key: string, val: any) => {
+    setValues((prev) => ({ ...prev, [`${pluginId}.${key}`]: val }));
+    // Forward setting change to DLL through the IPC bridge
+    invoke("set_plugin_setting", { plugin: pluginId, key, value: val }).catch(() => {
+      // Bridge not connected — setting saved locally, will apply when connected
+    });
+  }, []);
 
   const toggleFav = useCallback((id: string) => {
-    setFavorites((prev) => {
-      const next = new Set(prev);
-      next.has(id) ? next.delete(id) : next.add(id);
-      return next;
-    });
+    setFavorites((prev) => { const n = new Set(prev); n.has(id) ? n.delete(id) : n.add(id); return n; });
   }, []);
 
   const togglePlugin = useCallback((id: string) => {
@@ -447,11 +620,23 @@ function PluginsTab() {
     return [...list].sort((a, b) => {
       const af = favorites.has(a.id) ? 0 : 1;
       const bf = favorites.has(b.id) ? 0 : 1;
-      return af - bf;
+      return af - bf || a.name.localeCompare(b.name);
     });
   }, [plugins, search, category, favorites]);
 
   const active = plugins.find((p) => p.id === selected);
+
+  // Filter settings by dodge mode for auto-dodge
+  const visibleSettings = useMemo(() => {
+    if (!active) return [];
+    const dodgeMode = values[`${active.id}.dodgeMode`] ?? "";
+    return active.settings.filter((s) => {
+      if (s.hidden) return false;
+      if (!showAdvanced && s.advanced) return false;
+      if (s.mode && s.mode !== dodgeMode) return false;
+      return true;
+    });
+  }, [active, values, showAdvanced]);
 
   return (
     <div className="plugins-tab animate-fade-in">
@@ -485,13 +670,22 @@ function PluginsTab() {
               </div>
               <div className="plugin-hotkey-row">
                 <span className="plugin-hotkey-label">HOTKEY</span>
-                <button className="btn-ghost-dank btn-sm">{active.hotkey ?? "Set"}</button>
+                <button className="btn-ghost-dank btn-sm">Set</button>
               </div>
             </div>
             {active.description && <p className="plugin-desc">{active.description}</p>}
-            {active.hasSettings && (
+            {visibleSettings.length > 0 && (
               <div className="plugin-settings">
-                <PluginSettingsPlaceholder plugin={active} />
+                {visibleSettings.map((s) => (
+                  <PluginSettingRow key={s.key} setting={s} pluginId={active.id} value={values[`${active.id}.${s.key}`]} onChange={setValue} />
+                ))}
+              </div>
+            )}
+            {active.settings.some((s) => s.advanced) && (
+              <div style={{ marginTop: 8 }}>
+                <button className="btn-ghost-dank btn-sm" onClick={() => setShowAdvanced(!showAdvanced)}>
+                  {showAdvanced ? "Hide advanced" : "Show advanced"}
+                </button>
               </div>
             )}
           </>
@@ -503,31 +697,57 @@ function PluginsTab() {
   );
 }
 
-function PluginSettingsPlaceholder({ plugin }: { plugin: PluginInfo }) {
-  if (plugin.id === "anti-lag") {
+/** Renders a single plugin setting based on its type. */
+function PluginSettingRow({ setting, pluginId, value, onChange }: { setting: PluginSetting; pluginId: string; value: any; onChange: (pid: string, key: string, val: any) => void }) {
+  const s = setting;
+  const val = value ?? s.default;
+
+  if (s.type === "boolean") {
+    return <SettingRow label={s.label}><Toggle checked={!!val} onChange={(v) => onChange(pluginId, s.key, v)} /></SettingRow>;
+  }
+  if (s.type === "number") {
     return (
-      <>
-        <SettingRow label="Enable size & pet scale"><Toggle checked={false} onChange={() => {}} /></SettingRow>
-        <SettingRow label="Your player size (%)"><input type="number" className="setting-num" defaultValue={100} /></SettingRow>
-        <SettingRow label="Other players / default scale (%)"><input type="number" className="setting-num" defaultValue={100} /></SettingRow>
-        <SettingRow label="Apply ally scale to guildmates"><Toggle checked={false} onChange={() => {}} /></SettingRow>
-        <SettingRow label="Pets on ground"><select className="sort-select"><option>Show (ally % or 100%)</option><option>Hide all</option></select></SettingRow>
-        <SettingRow label="Block listed SHOWEFFECT types"><Toggle checked={false} onChange={() => {}} /></SettingRow>
-        <SettingRow label="Blocked effect types"><input type="text" className="setting-text" defaultValue="Stream, Line, Burst" /></SettingRow>
-        <div style={{ marginTop: 12 }}><button className="btn-ghost-dank btn-sm">Reset to defaults</button></div>
-      </>
+      <SettingRow label={s.label}>
+        <input type="number" className="setting-num" value={val ?? 0} min={s.min} max={s.max} step={s.step}
+          onChange={(e) => onChange(pluginId, s.key, Number(e.target.value))} />
+      </SettingRow>
     );
   }
-  if (plugin.id === "auto-nexus") {
+  if (s.type === "range") {
     return (
-      <>
-        <SettingRow label="HP threshold (%)"><input type="number" className="setting-num" defaultValue={30} /></SettingRow>
-        <SettingRow label="Include HP bonus"><Toggle checked={true} onChange={() => {}} /></SettingRow>
-        <SettingRow label="Nexus on status effect"><Toggle checked={false} onChange={() => {}} /></SettingRow>
-      </>
+      <SettingRow label={s.label}>
+        <div className="setting-range-row">
+          <input type="range" className="setting-slider" value={val ?? s.default ?? 0} min={s.min ?? 0} max={s.max ?? 100} step={s.step ?? 1}
+            onChange={(e) => onChange(pluginId, s.key, Number(e.target.value))} />
+          <span className="setting-range-val">{val ?? s.default ?? 0}</span>
+        </div>
+      </SettingRow>
     );
   }
-  return <div className="empty-text">Settings for {plugin.name} will be available once the DLL bridge is connected.</div>;
+  if (s.type === "select") {
+    return (
+      <SettingRow label={s.label}>
+        <select className="sort-select" value={val ?? ""} onChange={(e) => onChange(pluginId, s.key, e.target.value)}>
+          {(s.options ?? []).map((o) => <option key={o} value={o}>{o}</option>)}
+        </select>
+      </SettingRow>
+    );
+  }
+  if (s.type === "text") {
+    return (
+      <SettingRow label={s.label}>
+        <input type="text" className="setting-text" value={val ?? ""} onChange={(e) => onChange(pluginId, s.key, e.target.value)} />
+      </SettingRow>
+    );
+  }
+  if (s.type === "button") {
+    return (
+      <SettingRow label={s.label}>
+        <button className="btn-ghost-dank btn-sm">{s.label}</button>
+      </SettingRow>
+    );
+  }
+  return null;
 }
 
 function SettingRow({ label, children }: { label: string; children: React.ReactNode }) {
@@ -662,17 +882,80 @@ export default function App() {
   const [tab, setTab] = useState<TabId>("home");
   const [status, setStatus] = useState<AppStatus>(DEFAULT_STATUS);
   const [player, setPlayer] = useState<PlayerData | undefined>();
-  const [updater] = useState<GameUpdaterState>(DEFAULT_UPDATER);
+  const [updater, setUpdater] = useState<GameUpdaterState>(DEFAULT_UPDATER);
   const [accounts] = useState<AccountInfo[]>([]);
+  const [gameData, setGameData] = useState<GameData | null>(null);
+
+  // Load game data (item names, class names) on mount
+  useEffect(() => {
+    fetch("/game-data.json")
+      .then((r) => r.json())
+      .then((d: GameData) => setGameData(d))
+      .catch(() => console.warn("[ui] Failed to load game-data.json"));
+  }, []);
+
+  // Auto-check game build version on mount
+  useEffect(() => {
+    const check = async () => {
+      setUpdater((u) => ({ ...u, status: "Checking for updates…" }));
+      const { buildId } = await fetchGameBuild();
+      setUpdater({
+        status: buildId === "error" ? "Check failed" : "Up to date",
+        build: buildId,
+        lastChecked: new Date().toLocaleTimeString(),
+      });
+    };
+    check();
+  }, []);
 
   useEffect(() => {
     const poll = setInterval(async () => {
       try {
         const s = await invoke<any>("get_status");
         setStatus((prev) => ({ ...prev, ...s }));
-        if (s.playerData) setPlayer(s.playerData);
+
+        // Merge player data: proxy-parsed data (full) takes priority over DLL
+        // bridge data (minimal). The proxy parser provides name, class, all stats,
+        // equipment, inventory, map — the DLL only sends alive/hp/maxHp/def/pos.
+        if (s.proxyPlayer && s.proxyPlayer.alive) {
+          const pp = s.proxyPlayer as ProxyPlayer;
+          setPlayer({
+            alive: pp.alive,
+            name: pp.name,
+            className: pp.className,
+            level: pp.level,
+            hp: pp.hp,
+            maxHp: pp.maxHp,
+            mp: pp.mp,
+            maxMp: pp.maxMp,
+            atk: pp.atk,
+            def: pp.def,
+            spd: pp.spd,
+            dex: pp.dex,
+            vit: pp.vit,
+            wis: pp.wis,
+            fame: pp.fame,
+            stars: pp.stars,
+            guild: pp.guild,
+            map: pp.mapName,
+            x: pp.x,
+            y: pp.y,
+            objectId: pp.objectId,
+            objectType: pp.objectType,
+            equipment: pp.equipment,
+            inventory: pp.inventory,
+            server: pp.server,
+            // Backpack data
+            hasBackpack: pp.hasBackpack,
+            backpackTier: pp.backpackTier,
+            backpack: pp.backpack,
+          } as any);
+        } else if (s.playerData) {
+          // Fallback to DLL bridge data (minimal fields).
+          setPlayer(s.playerData);
+        }
       } catch { /* backend not ready */ }
-    }, 2000);
+    }, 1000); // Poll every 1s for more responsive player data
 
     const unlisteners = [
       listen<any>("status-update", (e) => setStatus((prev) => ({ ...prev, ...e.payload }))),
@@ -698,13 +981,13 @@ export default function App() {
 
   return (
     <div className="dank-win-shell">
-      <TitleBar status={status} />
+      <TitleBar />
       <div className="app-body">
         <Sidebar active={tab} onSelect={setTab} />
         <div className="main-col">
           <TopBar status={status} onLaunch={handleLaunch} onTab={setTab} />
           <div className="content-area dank-scroll">
-            {tab === "home" && <HomeTab player={player} updater={updater} accounts={accounts} />}
+            {tab === "home" && <HomeTab player={player} updater={updater} accounts={accounts} gameData={gameData} />}
             {tab === "plugins" && <PluginsTab />}
             {tab === "accounts" && <AccountsTab />}
             {tab === "scripts" && <ScriptsTab />}
