@@ -139,6 +139,19 @@ async fn launch_game(
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<StatusPayload, String> {
+    // 0. Guard against re-launching or re-injecting while the game is already running
+    {
+        let s = state.inner.lock().unwrap();
+        if s.dll_injected || s.dll_connected {
+            return Err("Game is already running with DLL loaded.".to_string());
+        }
+        if let Some(pid) = s.game_pid {
+            if process::list_processes().unwrap_or_default().iter().any(|p| p.pid == pid) {
+                return Err("Game is already running.".to_string());
+            }
+        }
+    }
+
     // 1. Find game directory (auto-detect if not set)
     let game_dir = {
         let mut s = state.inner.lock().unwrap();
@@ -197,6 +210,12 @@ async fn inject_dll(
     dll_path: String,
     state: State<'_, AppState>,
 ) -> Result<(), String> {
+    {
+        let s = state.inner.lock().unwrap();
+        if s.dll_injected || s.dll_connected {
+            return Err("DLL is already loaded.".to_string());
+        }
+    }
     let path = PathBuf::from(&dll_path);
     injector::inject(pid, &path).map_err(|e| e.to_string())?;
     let mut s = state.inner.lock().unwrap();
@@ -254,6 +273,10 @@ async fn set_plugin_setting(
             s.proxy_plugin_config.auto_nexus_proj_predict = value.as_bool().unwrap_or(false);
         } else if key == "autoNexusPredictedTimeMs" {
             s.proxy_plugin_config.auto_nexus_pred_time_ms = value.as_i64().unwrap_or(250) as i32;
+        } else if key == "autoAbilityEnabled" {
+            s.proxy_plugin_config.auto_ability_enabled = value.as_bool().unwrap_or(false);
+        } else if key == "autoAbilityMpPct" {
+            s.proxy_plugin_config.auto_ability_mp_pct = value.as_i64().unwrap_or(25) as i32;
         }
         s.last_sent_features.insert(key.clone(), value.clone());
     }
@@ -336,6 +359,19 @@ fn set_proxy_plugin(key: String, value: serde_json::Value, state: State<'_, AppS
         // Auto-Nexus
         "_ui_forceAutoNexusHealth" => config.auto_nexus_hp_pct = value.as_i64().unwrap_or(30) as i32,
         "_ui_burstGuard"        => config.auto_nexus_burst_guard = value.as_bool().unwrap_or(true),
+        // Auto-Eat
+        "_ui_autoEatEnabled"    => config.auto_eat_enabled = value.as_bool().unwrap_or(false),
+        "_ui_autoEatHpEnabled"  => config.auto_eat_hp_enabled = value.as_bool().unwrap_or(true),
+        "_ui_autoEatHpPct"      => config.auto_eat_hp_pct = value.as_i64().unwrap_or(40) as i32,
+        "_ui_autoEatMpEnabled"  => config.auto_eat_mp_enabled = value.as_bool().unwrap_or(false),
+        "_ui_autoEatMpPct"      => config.auto_eat_mp_pct = value.as_i64().unwrap_or(25) as i32,
+        "_ui_autoEatCooldownMs" => config.auto_eat_cooldown_ms = value.as_i64().unwrap_or(400) as i32,
+        "_ui_autoEatFromInventory" => config.auto_eat_from_inventory = value.as_bool().unwrap_or(true),
+        "_ui_autoEatFromQuickSlots" => config.auto_eat_from_quickslots = value.as_bool().unwrap_or(true),
+        "_ui_qs1Key"            => config.qs_keys[0] = value.as_str().unwrap_or("F").to_string(),
+        "_ui_qs2Key"            => config.qs_keys[1] = value.as_str().unwrap_or("V").to_string(),
+        "_ui_qs3Key"            => config.qs_keys[2] = value.as_str().unwrap_or("C").to_string(),
+        "_ui_autoEatSafeZonePause" => config.auto_eat_safe_zone_pause = value.as_bool().unwrap_or(true),
         // Killaura outbound origin rewrite
         "_ui_rewriteOutbound"    => config.killaura_rewrite_outbound = value.as_bool().unwrap_or(false),
         "_ui_spoofPlayerPosition"=> config.killaura_spoof_player_pos = value.as_bool().unwrap_or(true),
@@ -347,9 +383,15 @@ fn set_proxy_plugin(key: String, value: serde_json::Value, state: State<'_, AppS
         "_ui_logHits"           => config.log_hits = value.as_bool().unwrap_or(false),
         "_ui_dpsWindow"         => {}
         "_ui_capFps60"          => {}
-        "_ui_selfNeedsTarget" | "_ui_safeZonePause" | "_ui_skipScenery"
-        | "_ui_minEnemyHpPct" | "_ui_minAutohealHpPct" | "_ui_minEnemyGroupSize"
-        | "_ui_abilityTargetMode" | "_ui_customAbilityCooldownMs"
+        "_ui_selfNeedsTarget"       => config.auto_ability_self_needs_target = value.as_bool().unwrap_or(true),
+        "_ui_safeZonePause"         => config.auto_ability_safe_zone_pause = value.as_bool().unwrap_or(true),
+        "_ui_minAutohealHpPct"      => config.auto_ability_min_heal_hp_pct = value.as_i64().unwrap_or(80) as i32,
+        "_ui_minEnemyHpPct"         => config.auto_ability_min_enemy_hp_pct = value.as_i64().unwrap_or(0) as i32,
+        "_ui_customAbilityCooldownMs" => config.auto_ability_cooldown_ms = value.as_i64().unwrap_or(1000) as i32,
+        "_ui_abilityTargetMode"     => config.auto_ability_target_mode = value.as_str().and_then(|s| s.parse().ok()).or_else(|| value.as_i64().map(|v| v as i32)).unwrap_or(2),
+        "_ui_healAllies"            => config.auto_ability_heal_allies = value.as_bool().unwrap_or(true),
+        "_ui_abilityKey"            => config.auto_ability_key = value.as_str().unwrap_or("RMB").to_string(),
+        "_ui_skipScenery" | "_ui_minEnemyGroupSize"
         | "_ui_offsetPenetratingBlast" | "_ui_mysticOrbTargetSelf"
         | "_ui_autoDrinkMpAfterQuiet" | "_ui_showAutoAbilityNotifs" => {}
         // Auto-Loot
@@ -364,10 +406,13 @@ fn set_proxy_plugin(key: String, value: serde_json::Value, state: State<'_, AppS
         "_ui_lootUts"           => config.loot_uts = value.as_bool().unwrap_or(true),
         "_ui_lootMarks"         => config.loot_marks = value.as_bool().unwrap_or(false),
         "_ui_lootEggs"          => config.loot_eggs = value.as_bool().unwrap_or(false),
-        "_ui_minWeaponTier" | "_ui_minAbilityTier" | "_ui_minArmorTier" | "_ui_minRingTier"
-        | "_ui_showQuests" | "_ui_disableWhenAfk"
-        | "_ui_overfillHpPots" | "_ui_overfillMpPots"
-        | "_ui_stackConsumables" => {}
+        "_ui_minWeaponTier"     => config.min_weapon_tier = value.as_i64().unwrap_or(14) as i32,
+        "_ui_minAbilityTier"    => config.min_ability_tier = value.as_i64().unwrap_or(7) as i32,
+        "_ui_minArmorTier"      => config.min_armor_tier = value.as_i64().unwrap_or(14) as i32,
+        "_ui_minRingTier"       => config.min_ring_tier = value.as_i64().unwrap_or(7) as i32,
+        "_ui_stackConsumables"  => config.stack_consumables = value.as_bool().unwrap_or(true),
+        "_ui_showQuests" | "_ui_disableWhenAfk"
+        | "_ui_overfillHpPots" | "_ui_overfillMpPots" => {}
         _ => {
             eprintln!("[proxy-plugin] unknown key: {key}");
         }
@@ -489,6 +534,25 @@ pub struct DllState {
 
 // ── Helpers ───────────────────────────────────────────────────────────────
 
+/// Extract an embedded binary resource to `%LOCALAPPDATA%\DankRealm\bin\<name>` if needed.
+#[cfg(not(debug_assertions))]
+fn extract_embedded_dll(name: &str, bytes: &[u8]) -> Option<PathBuf> {
+    let base = std::env::var_os("LOCALAPPDATA")
+        .map(PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir);
+    let dir = base.join("DankRealm").join("bin");
+    std::fs::create_dir_all(&dir).ok()?;
+    let dest = dir.join(name);
+    let needs_write = match std::fs::read(&dest) {
+        Ok(existing) => existing != bytes,
+        Err(_) => true,
+    };
+    if needs_write {
+        std::fs::write(&dest, bytes).ok()?;
+    }
+    Some(dest)
+}
+
 /// Resolve the DLL path relative to this executable.
 fn resolve_dll_path() -> Option<PathBuf> {
     let exe_dir = std::env::current_exe()
@@ -496,16 +560,16 @@ fn resolve_dll_path() -> Option<PathBuf> {
         .parent()?
         .to_path_buf();
 
-    // Check common locations for the realm-engine DLL
+    // Check common locations for the dank-realm DLL
     let candidates = [
-        exe_dir.join("data").join("realm-engine.dll"),
-        exe_dir.join("realm-engine.dll"),
-        exe_dir.join("assets").join("realm-engine.dll"),
+        exe_dir.join("data").join("dank-realm.dll"),
+        exe_dir.join("dank-realm.dll"),
+        exe_dir.join("assets").join("dank-realm.dll"),
         // The Electron project's build output (vcxproj OutDir = client/assets/)
-        exe_dir.join("..").join("..").join("client").join("assets").join("realm-engine.dll"),
-        exe_dir.join("..").join("..").join("..").join("client").join("assets").join("realm-engine.dll"),
-        // Absolute fallback for dev — the known location in Austin's workspace
-        PathBuf::from(r"C:\Users\canna\Desktop\Workspace\realm-engine-client\client\assets\realm-engine.dll"),
+        exe_dir.join("..").join("..").join("client").join("assets").join("dank-realm.dll"),
+        exe_dir.join("..").join("..").join("..").join("client").join("assets").join("dank-realm.dll"),
+        #[cfg(debug_assertions)]
+        PathBuf::from(r"C:\Users\canna\Desktop\Workspace\realm-engine-client\client\assets\dank-realm.dll"),
     ];
 
     for c in &candidates {
@@ -515,8 +579,8 @@ fn resolve_dll_path() -> Option<PathBuf> {
         }
     }
 
-    // Also check REALM_ENGINE_DLL env var
-    if let Ok(p) = std::env::var("REALM_ENGINE_DLL") {
+    // Also check DANK_REALM_DLL / REALM_ENGINE_DLL env var
+    if let Ok(p) = std::env::var("DANK_REALM_DLL").or_else(|_| std::env::var("REALM_ENGINE_DLL")) {
         let path = PathBuf::from(&p);
         if path.exists() {
             eprintln!("[startup] Found DLL via env at {}", path.display());
@@ -524,7 +588,16 @@ fn resolve_dll_path() -> Option<PathBuf> {
         }
     }
 
-    eprintln!("[startup] realm-engine.dll not found in any search path");
+    #[cfg(not(debug_assertions))]
+    {
+        static EMBEDDED_DLL: &[u8] = include_bytes!("../../client/assets/dank-realm.dll");
+        if let Some(path) = extract_embedded_dll("dank-realm.dll", EMBEDDED_DLL) {
+            eprintln!("[startup] Extracted embedded DLL to {}", path.display());
+            return Some(path);
+        }
+    }
+
+    eprintln!("[startup] dank-realm.dll not found in any search path");
     None
 }
 

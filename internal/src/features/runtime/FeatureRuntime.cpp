@@ -19,6 +19,7 @@
 #include "CosmeticOverrides.h"
 #include "FloatingTextService.h"
 #include "GameState.h"
+#include "game/actions/ItemUse.h"
 #include "features/combat/autoaim/modes/AutoAim.h"
 #include "features/combat/autoaim/shoot/ProjNoclip.h"
 #include "Noclip.h"
@@ -317,4 +318,11 @@ void FeatureRuntime::ApplyOverrides()
     if (GameState::GetWorldMgr() == nullptr) return;
     ApplyAutoAimFeatureState(); ApplyProjectileNoclipFeatureState(); ApplyAutoDodgeFeatureState(); ApplyAutoAbilityFeatureState();
     ApplyWalkTargetFeatureState(); ApplyCameraFeatureState(); FloatingTextService::ApplyPendingPluginText();
+    {
+        int slot = -1;
+        float x = 0.f, y = 0.f;
+        if (FeatureState::ConsumePendingUseSlot(slot, x, y)) {
+            Game::ItemUse::UseTargeted(slot, x, y);
+        }
+    }
 }

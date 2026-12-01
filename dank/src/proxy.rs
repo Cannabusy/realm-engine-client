@@ -106,7 +106,7 @@ async fn handle_connection(client: TcpStream, app: AppHandle) -> io::Result<()> 
             }
 
             if !events.is_empty() {
-                let (should_escape, loot_swaps) = process_server_events(
+                let (should_escape, loot_swaps, ability_uses) = process_server_events(
                     &app_s2c,
                     &events,
                     &session,
@@ -118,13 +118,19 @@ async fn handle_connection(client: TcpStream, app: AppHandle) -> io::Result<()> 
                     let pkt = guard.1.build_escape_packet();
                     let _ = guard.0.write_all(&pkt).await;
                 }
-                if !loot_swaps.is_empty() {
+                if !loot_swaps.is_empty() || !ability_uses.is_empty() {
                     let player_id = session.player.object_id;
                     if player_id > 0 {
                         let mut guard = c2s_for_escape.lock().await;
                         for req in &loot_swaps {
-                            let pkt = guard.1.build_inventory_swap_packet(req, player_id);
-                            let _ = guard.0.write_all(&pkt).await;
+                            if let Some(pkt) = guard.1.build_inventory_swap_packet(req, player_id) {
+                                let _ = guard.0.write_all(&pkt).await;
+                            }
+                        }
+                        for req in &ability_uses {
+                            if let Some(pkt) = guard.1.build_use_item_packet(req, player_id) {
+                                let _ = guard.0.write_all(&pkt).await;
+                            }
                         }
                     }
                 }
@@ -241,9 +247,10 @@ fn process_server_events(
     events: &[ParsedEvent],
     session: &ProxySession,
     escaped_this_map: &mut bool,
-) -> (bool, Vec<crate::packet_parser::LootSwapRequest>) {
+) -> (bool, Vec<crate::packet_parser::LootSwapRequest>, Vec<crate::packet_parser::UseAbilityRequest>) {
     let mut trigger_escape = false;
     let mut loot_swaps = Vec::new();
+    let mut ability_uses = Vec::new();
 
     for event in events {
         match event {
@@ -410,6 +417,23 @@ fn process_server_events(
             ParsedEvent::LootSwap(req) => {
                 loot_swaps.push(req.clone());
             }
+            ParsedEvent::UseAbility(req) => {
+                if req.slot == 1 {
+                    ability_uses.push(req.clone());
+                } else if let Some(state) = app.try_state::<AppState>() {
+                    let s = state.inner.lock().unwrap();
+                    if s.dll_connected {
+                        if let Some(bridge) = &s.bridge {
+                            let spec = format!("{},{:.3},{:.3}", req.slot, req.x, req.y);
+                            let _ = bridge.send_feature_value("useSlotTargeted", &serde_json::json!(spec));
+                        }
+                    }
+                }
+            }
+            ParsedEvent::TriggerKeybind(key) => {
+                let resolved = resolve_dynamic_keybind(key);
+                send_game_keybind(&resolved);
+            }
             ParsedEvent::IncomingDamage { source, damage, kill } => {
                 let _ = app.emit("damage-sniffer-hit", serde_json::json!({
                     "source": source,
@@ -422,7 +446,7 @@ fn process_server_events(
         }
     }
 
-    (trigger_escape, loot_swaps)
+    (trigger_escape, loot_swaps, ability_uses)
 }
 
 fn chrono_or_unix_ms() -> u64 {
@@ -431,6 +455,154 @@ fn chrono_or_unix_ms() -> u64 {
         .map(|d| d.as_millis() as u64)
         .unwrap_or(0)
 }
+
+#[cfg(windows)]
+fn resolve_dynamic_keybind(key: &str) -> String {
+    use winreg::enums::HKEY_CURRENT_USER;
+    use winreg::RegKey;
+
+    // Map logical/default keys to Exalt Unity PlayerPrefs Key.* prefixes if rebound
+    let prefixes: &[&str] = match key.trim().to_ascii_uppercase().as_str() {
+        "F" => &["Key.QuickSlot1", "Key.UseQuickSlot1", "Key.HealthPotion"],
+        "V" => &["Key.QuickSlot2", "Key.UseQuickSlot2", "Key.MagicPotion"],
+        "C" => &["Key.QuickSlot3", "Key.UseQuickSlot3"],
+        "RMB" => &["Key.UseSpecial", "Key.Special", "Key.Ability"],
+        _ => return key.to_string(),
+    };
+
+    if let Ok(hkcu) = RegKey::predef(HKEY_CURRENT_USER)
+        .open_subkey(r"Software\DECA Live Operations GmbH\RotMGExalt")
+    {
+        for (name, val) in hkcu.enum_values().flatten() {
+            if prefixes.iter().any(|p| name.starts_with(p)) {
+                if let winreg::RegValue { bytes, .. } = val {
+                    if bytes.len() >= 4 {
+                        let code = u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
+                        if let Some(mapped) = unity_keycode_to_key(code) {
+                            return mapped;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    key.to_string()
+}
+
+#[cfg(windows)]
+fn unity_keycode_to_key(code: u32) -> Option<String> {
+    match code {
+        32 => Some("SPACE".to_string()),
+        48..=57 => Some(((code as u8) as char).to_string()),
+        97..=122 => Some((((code - 32) as u8) as char).to_string()),
+        324 => Some("RMB".to_string()),
+        _ => None,
+    }
+}
+
+#[cfg(not(windows))]
+fn resolve_dynamic_keybind(key: &str) -> String {
+    key.to_string()
+}
+
+#[cfg(windows)]
+fn send_game_keybind(key: &str) {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+        SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYEVENTF_KEYUP,
+        MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP, MOUSEINPUT, VK_SPACE,
+    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowTextW};
+
+    unsafe {
+        let hwnd = GetForegroundWindow();
+        if hwnd == 0 {
+            return;
+        }
+        let mut title = [0u16; 128];
+        let len = GetWindowTextW(hwnd, title.as_mut_ptr(), title.len() as i32);
+        if len <= 0 {
+            return;
+        }
+        let title_str = String::from_utf16_lossy(&title[..len as usize]);
+        if !title_str.contains("RotMG") && !title_str.contains("Realm of the Mad God") {
+            return;
+        }
+
+        let k = key.trim().to_ascii_uppercase();
+        if k == "RMB" || k == "RIGHT" || k == "RBUTTON" {
+            let mut inputs = [
+                INPUT {
+                    r#type: INPUT_MOUSE,
+                    Anonymous: INPUT_0 {
+                        mi: MOUSEINPUT {
+                            dx: 0,
+                            dy: 0,
+                            mouseData: 0,
+                            dwFlags: MOUSEEVENTF_RIGHTDOWN,
+                            time: 0,
+                            dwExtraInfo: 0,
+                        },
+                    },
+                },
+                INPUT {
+                    r#type: INPUT_MOUSE,
+                    Anonymous: INPUT_0 {
+                        mi: MOUSEINPUT {
+                            dx: 0,
+                            dy: 0,
+                            mouseData: 0,
+                            dwFlags: MOUSEEVENTF_RIGHTUP,
+                            time: 0,
+                            dwExtraInfo: 0,
+                        },
+                    },
+                },
+            ];
+            SendInput(2, inputs.as_mut_ptr(), std::mem::size_of::<INPUT>() as i32);
+            return;
+        }
+
+        let vk: u16 = if k == "SPACE" {
+            VK_SPACE
+        } else if k.len() == 1 {
+            let b = k.as_bytes()[0];
+            if b.is_ascii_alphanumeric() { b as u16 } else { return; }
+        } else {
+            return;
+        };
+
+        let mut inputs = [
+            INPUT {
+                r#type: INPUT_KEYBOARD,
+                Anonymous: INPUT_0 {
+                    ki: KEYBDINPUT {
+                        wVk: vk,
+                        wScan: 0,
+                        dwFlags: 0,
+                        time: 0,
+                        dwExtraInfo: 0,
+                    },
+                },
+            },
+            INPUT {
+                r#type: INPUT_KEYBOARD,
+                Anonymous: INPUT_0 {
+                    ki: KEYBDINPUT {
+                        wVk: vk,
+                        wScan: 0,
+                        dwFlags: KEYEVENTF_KEYUP,
+                        time: 0,
+                        dwExtraInfo: 0,
+                    },
+                },
+            },
+        ];
+        SendInput(2, inputs.as_mut_ptr(), std::mem::size_of::<INPUT>() as i32);
+    }
+}
+
+#[cfg(not(windows))]
+fn send_game_keybind(_key: &str) {}
 
 /// Read the original server IP from a per-PID target file in the temp dir.
 fn read_target_ip() -> Option<String> {

@@ -34,6 +34,7 @@ windows-sys = { version = "0.52", features = [
     "Win32_Security",
     "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
+    "Win32_UI_Input_KeyboardAndMouse",
 ] }
 winreg = "0.52"
 

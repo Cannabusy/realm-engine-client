@@ -126,6 +126,7 @@ namespace {
             FH_FLOAT("autoAimMouseBoundingRange", AutoAim::SetMouseBoundingRange),
             FH_FLOAT("autoAimRangeLeadBias", AutoAim::SetRangeLeadBias),
             FH_BOOL("inSafeZone", FeatureState::SetInSafeZone),
+            FH_TEXT("useSlotTargeted", FeatureState::SetPendingUseSlot),
             FH_BOOL("bagLooterEnabled", BagLooter::SetEnabled),
             FH_FLOAT("bagLooterMaxDist", BagLooter::SetMaxWalkDistance),
             FH("killauraEnabled",        KillAura::SetEnabled(f.Bool())),

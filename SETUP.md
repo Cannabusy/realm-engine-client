@@ -7,7 +7,7 @@ not committed (they're in `.gitignore`):
 |---|---|---|
 | `internal/src/game/generated/il2cpp-*.h` | ~94 MB | Dump from your game (step 1) |
 | `client/data/objects.xml`, `client/data/tiles.xml`, `internal/data/objects.xml` | ~85 MB | `npm run download-game-xml` (step 2) |
-| `client/assets/realm-engine.dll`, `winhttp.dll`, `injector.exe` | ~2.7 MB | `build-all.bat` (step 3) |
+| `client/assets/dank-realm.dll`, `winhttp.dll`, `injector.exe` | ~2.7 MB | `build-all.bat` (step 3) |
 
 The first two regenerate per RotMG build — the game's IL2CPP offsets and
 obfuscated names change on every update, so you re-run these after each patch.

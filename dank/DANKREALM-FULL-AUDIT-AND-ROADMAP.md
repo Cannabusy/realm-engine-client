@@ -6,8 +6,13 @@
 > - **Phase 0 (NEWTICK DLL injection):** Complete (`resolved 143 / fallback 0 / suspect 0 / pending 0`).
 > - **Phase 1 (Bridge & UI wiring):** Complete (`last_sent_features` replay on `hello`, 5s `heartbeat`, `select` enum indices, `BackpackTier >= 8 / >= 16`, `parse_reconnect`, `load_plugin_config` / `save_plugin_config` + favorites persistence).
 > - **Phase 2 & 3 (Proxy rewriting & feeds):** Complete (`TCP_NODELAY`, Glow, Spoofing, Anti-Debuffs grouped Client Side No-DC vs Server Side DC-possible, Chat Filter, Anti-Lag with player/guild/pet size & hiding, Auto-Nexus `ESCAPE` + burst/prediction, `navMapInfo`/`udodgePacketShot`/`udodgeAoePacket` feeds, Auto-Follow via `walkTarget`, async `dankrealm.log`).
-> - **Combat, Dodge, Loot & Safe-Zone Fixes:** Fixed `ShootRuntime::ResolveSWA()` and `CallShootWithAngle()` (`MethodInfo*` + `AutoFire` support for both `AutoAim` and `KillAura`), fixed `FH_INT_BOOL` (`f.Bool()`) unlocking all dodge/overlay debug toggles, fixed `KillAura` overlay live camera anchoring, gated combat/dodge/follow in safe zones (`inSafeZone`), implemented proxy-side `Auto Loot` (`INVENTORYSWAP` + `Big Loot Bags` + `Scale Bag Types` + `game-data.json` catalog), added `Damage Sniffer` live scroll log, and removed non-working `speed-hack` and `noclip`.
-> - **Remaining / Stubbed:** `auto-ability` UI configs are wired/persisted, while execution remains stubbed in `CombatTAB.cpp`.
+> - **Combat, Dodge, Loot, Auto-Eat & Auto-Ability (Completed & Tested):**
+>   - Fixed `ShootRuntime::ResolveSWA()` and `CallShootWithAngle()` (`MethodInfo*` + `AutoFire` support for both `AutoAim` and `KillAura`), `FH_INT_BOOL` (`f.Bool()`) dodge/overlay debug toggles, `KillAura` live camera anchoring, and safe-zone gating (`inSafeZone`, including `Guild Hall *`).
+>   - **Auto-Loot & Consumable Stacking:** Proxy-side `INVENTORYSWAP`, `Big Loot Bags` + `Scale Bag Types`, `game-data.json` catalog, quickslot stacking (`1_000_000..1_000_002`) without duplicate-slot rejects, and destination-aware slot scanning so full HP/inventory doesn't block MP/later slots.
+>   - **Auto-Eat:** Keybind-independent native IL2CPP execution via `useSlotTargeted` IPC (`EquipmentManager.UseQuickslotItem` for quickslots `1_000_000..1_000_002`, `EquipmentManager.UseInventoryItem` with `LocalPlayer*` + item `objType` for inventory/backpack `4..27`).
+>   - **Auto-Ability:** Keybind-independent `PKT_USEITEM (13)` with `useType = 1` for slot `1` (Priest/Paladin/Necro self & ally heal + enemy targeting).
+>   - **UI & Packaging:** Renamed `realm-engine.dll` → `dank-realm.dll`, synced Home equipment/inventory/backpack/quickslots UI to game layout, removed duplicate inner `Enable` toggles, disabled re-launch/re-inject when game/DLL is already loaded, and embedded `dank-realm.dll` + `winhttp.dll` in release builds for standalone `DankRealm.exe` distribution.
+> - **Next Phases (Upcoming):** Replace the in-game C++ ImGui overlay with Rust `egui` (`dank-egui-template`), add bidirectional DLL → standalone app toggle sync, and verify `BagLooter` walk-to-bag in-game.
 
 ---
 
@@ -278,3 +283,32 @@ msbuild C:\Users\canna\Desktop\Workspace\realm-engine-client\internal\il2cpp-dll
 | `hotkeyEvent` | DLL → Client | `{pluginId, action, value}` |
 | `unresolvedClasses` | DLL → Client | `{classes:"..."}` diagnostic alert only (no reply) |
 | `setFeature` | Client → DLL | `{key, valueType:"b"\|"n"\|"s", value}` — **sole Client→DLL command message** |
+
+---
+
+## 9. Next Phases: Migrating In-Game ImGui DLL to Rust `egui`
+
+> **Goal:** Eliminate C++ ImGui (`internal/vendor/imgui` + `internal/src/gui/*`) from `dank-realm.dll` and render all in-game overlays, debug visualizations, and optional quick-toggle HUD in Rust (`egui`), while keeping `dank-realm.dll` lean and focused on IL2CPP hooks/reads.
+
+### Phase A: Overlay & Shared-State Transport (DLL → Rust)
+1. **Define compact telemetry/draw stream over IPC (or shared memory ring buffer):**
+   - Extend `IpcBridge` (`dank-realm.dll` → `DankRealm.exe`) with camera view/projection parameters (`worldToScreen` matrix or `camX, camY, camAngle, zoom, viewportW, viewportH`) + active debug primitives (dodge path points, projectile predictions, KillAura circle, BagLooter target, AutoNexus threshold ring).
+   - Keep `dank-realm.dll` purely headless for UI — remove `ImGui_ImplDX11_*`, `ImGui_ImplWin32_*`, and `WndProc` input hooking once Phase B/C are live.
+2. **Bidirectional toggle sync:**
+   - Forward hotkey toggles (`hotkeyEvent`) and any in-overlay `egui` changes back into `AppState` (`last_sent_features` + `plugin-config.json` + React UI `emit`).
+
+### Phase B: Rust `egui` Overlay Host (`dank-egui-template`)
+1. **Create transparent click-through DX11/wgpu `egui` overlay crate** (e.g. `dank-overlay` or `egui-overlay` workspace member) anchored to the `RotMG Exalt` HWND (`GetWindowRect` / `GetClientRect` tracking, `WS_EX_TRANSPARENT | WS_EX_LAYERED | WS_EX_TOPMOST`).
+2. **Hotkey-gated interactive mode:**
+   - Default to click-through (`WS_EX_TRANSPARENT`) during gameplay so mouse/keyboard never snag.
+   - Toggle interactive `egui` HUD on `Insert` / configurable hotkey to adjust live combat/dodge/visuals without alt-tabbing to `DankRealm.exe`.
+
+### Phase C: Port ImGui Tabs & World Overlays to `egui`
+1. **World-space overlays (Painter API):**
+   - Port `AutoDodge` (`xDodge`, `uDodge`, `zDodge`, `RE++`) path + predicted projectile vectors, `AutoNexus` danger indicators, `KillAura` range ring, and `BagLooter` target marker to `egui::Painter` using the synced camera transform.
+2. **Diagnostic & Tuning Panels:**
+   - Port `PlayerTAB` (live stats/equipment/conditions), `OffsetsTAB` (`OFFSET HEALTH` / unresolved classes), and `CombatTAB` / `CameraTAB` live sliders to `egui` windows, reading/writing the single source of truth in `AppState`.
+
+### Phase D: Decommission C++ ImGui & Final Footprint Cleanup
+1. Remove `internal/vendor/imgui`, `internal/src/gui/*`, and `Present`/`WndProc` ImGui hooks from `il2cpp-dll-injection.vcxproj`.
+2. Rebuild `dank-realm.dll` (smaller binary, faster compile, zero D3D11/ImGui state conflicts with Unity) and re-bundle into standalone `DankRealm.exe`.

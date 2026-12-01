@@ -61,8 +61,7 @@ void Tick()
 
         Game::ItemUse::UseTargeted(hk, target.x, target.y);
     } else {
-        // Hotkey-only path (lean default).
-        Game::ItemUse::UseByHotkey(hk);
+        Game::ItemUse::UseTargeted(hk, LocalPlayer::GetX(), LocalPlayer::GetY());
     }
     s_lastFireMs = now;
 }

@@ -40,6 +40,7 @@ interface PlayerData {
   objectType?: number;
   equipment?: number[];
   inventory?: number[];
+  quickSlots?: [number, number][];
 }
 
 interface AccountInfo {
@@ -87,6 +88,7 @@ interface ProxyPlayer {
   hasBackpack: boolean;
   backpackTier: number;
   backpack: number[];
+  quickSlots?: [number, number][];
   skin: number;
   alive: boolean;
   objectType: number;
@@ -162,7 +164,7 @@ function resolveClassName(gameData: GameData | null, objectType: number, fallbac
 }
 
 /** Render an inventory/equipment slot with sprite icon and name. */
-function ItemSlot({ id, gameData, label }: { id: number; gameData: GameData | null; label?: string }) {
+function ItemSlot({ id, gameData, label, slotNum }: { id: number; gameData: GameData | null; label?: string; slotNum?: number }) {
   const entry = itemLookup(gameData, id);
   const name = entry ? entry[0] : (id > 0 ? `0x${id.toString(16)}` : "");
 
@@ -178,6 +180,10 @@ function ItemSlot({ id, gameData, label }: { id: number; gameData: GameData | nu
         />
       ) : id > 0 ? (
         <span className="slot-name">{name}</span>
+      ) : slotNum !== undefined ? (
+        <span style={{ fontSize: 12, fontWeight: 700, color: "rgba(255,255,255,0.14)", userSelect: "none", pointerEvents: "none" }}>
+          {slotNum}
+        </span>
       ) : null}
     </div>
   );
@@ -328,11 +334,17 @@ function Sidebar({ active, onSelect }: { active: TabId; onSelect: (id: TabId) =>
    ═══════════════════════════════════════════════════════════════════════════ */
 
 function TopBar({ status, onLaunch, onTab }: { status: AppStatus; onLaunch: () => void; onTab: (t: TabId) => void }) {
-  const label = status.gameRunning ? (status.dllInjected ? "Connected" : "Injecting…") : "No accounts yet";
+  const label = status.gameRunning ? (status.dllInjected ? "Connected" : "Injecting…") : "Launch Exalt";
   return (
     <div className="topbar">
       <div className="topbar-left">
-        <button className="launch-split-main btn-kush" onClick={onLaunch}>
+        <button
+          className="launch-split-main btn-kush"
+          onClick={onLaunch}
+          disabled={status.gameRunning}
+          style={status.gameRunning ? { opacity: 0.75, cursor: "not-allowed" } : undefined}
+          title={status.gameRunning ? "Game is already running" : "Launch RotMG Exalt"}
+        >
           <span className="launch-glyph">&#9654;</span>
           <span className="launch-text">{label}</span>
         </button>
@@ -425,14 +437,51 @@ function InventoryPanel({ player, gameData }: { player?: PlayerData; gameData: G
       </div>
       <div className="equip-grid inv">
         {activeTab === 0 && [0,1,2,3,4,5,6,7].map((i) => (
-          <ItemSlot key={`inv-${i}`} id={player?.inventory?.[i] ?? -1} gameData={gameData} />
+          <ItemSlot key={`inv-${i}`} id={player?.inventory?.[i] ?? -1} gameData={gameData} slotNum={i + 1} />
         ))}
         {activeTab === 1 && Array.from({ length: 8 }, (_, i) => (
-          <ItemSlot key={`bp-${i}`} id={bp?.[i] ?? -1} gameData={gameData} />
+          <ItemSlot key={`bp-${i}`} id={bp?.[i] ?? -1} gameData={gameData} slotNum={i + 1} />
         ))}
         {activeTab === 2 && Array.from({ length: 8 }, (_, i) => (
-          <ItemSlot key={`bp2-${i}`} id={bp?.[i + 8] ?? -1} gameData={gameData} />
+          <ItemSlot key={`bp2-${i}`} id={bp?.[i + 8] ?? -1} gameData={gameData} slotNum={i + 9} />
         ))}
+      </div>
+      <div className="quickslots-grid">
+        {[0, 1, 2].map((qi) => {
+          const qs = player?.quickSlots?.[qi];
+          const qid = qs?.[0] ?? -1;
+          const qty = qs?.[1] ?? 0;
+          const entry = itemLookup(gameData, qid);
+          const qname = entry ? entry[0] : (qid > 0 ? `0x${qid.toString(16)}` : "Empty Quickslot");
+          return (
+            <div
+              key={`qs-${qi}`}
+              className="quickslot-cell"
+              title={`Quickslot ${qi + 1}: ${qname}${qty > 0 ? ` (${qty}/6)` : ""}`}
+            >
+              {entry ? (
+                <>
+                  <div
+                    className="slot-icon"
+                    style={{
+                      width: 40,
+                      height: 40,
+                      margin: "-9px",
+                      backgroundImage: "url(/renders.png)",
+                      backgroundPosition: `-${entry[1]}px -${entry[2]}px`,
+                      transform: "scale(0.55)",
+                      transformOrigin: "center",
+                      flexShrink: 0,
+                    }}
+                  />
+                  <span style={{ fontSize: 11, fontWeight: 700, fontFamily: "var(--f-data)", color: qty >= 6 ? "#22c55e" : "#e5e7eb" }}>
+                    {qty}<span style={{ color: "#9ca3af", fontWeight: 500 }}>/6</span>
+                  </span>
+                </>
+              ) : null}
+            </div>
+          );
+        })}
       </div>
     </>
   );
@@ -931,7 +980,7 @@ function SettingsTab() {
       <div className="card" style={{ maxWidth: 600, marginTop: 12 }}>
         <div className="card-label">PATHS</div>
         <SettingRow label="Game directory"><span className="setting-text-ro">Auto-detected</span></SettingRow>
-        <SettingRow label="DLL path"><span className="setting-text-ro">realm-engine.dll</span></SettingRow>
+        <SettingRow label="DLL path"><span className="setting-text-ro">dank-realm.dll</span></SettingRow>
         <SettingRow label="BeeByte map"><span className="setting-text-ro">%LOCALAPPDATA%/DankRealm/il2cpp-meta/</span></SettingRow>
       </div>
       <div className="card" style={{ maxWidth: 600, marginTop: 12 }}>
@@ -985,6 +1034,18 @@ function syncPluginToBackend(plugin: PluginDef, vals: Record<string, any>) {
     for (const s of plugin.settings) {
       if (s.key.startsWith("_ui_ignore")) {
         sendProxySetting(s.key, on ? !!v(s.key, false) : false);
+      }
+    }
+    return;
+  }
+  if (plugin.id === "auto-eat") {
+    sendProxySetting("_ui_autoEatEnabled", on);
+    if (on) {
+      for (const s of plugin.settings) {
+        if (s.key.startsWith("_ui_")) {
+          const sv = v(s.key, s.default);
+          if (sv !== undefined) sendProxySetting(s.key, sv);
+        }
       }
     }
     return;
@@ -1323,10 +1384,11 @@ export default function App() {
             equipment: pp.equipment,
             inventory: pp.inventory,
             server: pp.server,
-            // Backpack data
+            // Backpack & quickslot data
             hasBackpack: pp.hasBackpack,
             backpackTier: pp.backpackTier,
             backpack: pp.backpack,
+            quickSlots: pp.quickSlots,
           } as any);
         } else if (s.playerData) {
           // Fallback to DLL bridge data (minimal fields).
@@ -1349,13 +1411,14 @@ export default function App() {
   }, []);
 
   const handleLaunch = useCallback(async () => {
+    if (status.gameRunning) return;
     try {
       await invoke("find_game");
       await invoke("launch_game");
     } catch (e) {
       console.error("Launch failed:", e);
     }
-  }, []);
+  }, [status.gameRunning]);
 
   return (
     <div className="dank-win-shell">

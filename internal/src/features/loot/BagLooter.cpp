@@ -51,7 +51,7 @@ std::atomic<bool>  s_enabled       { false };
 // basket, old Blue the light-blue bag, and old White held the dark-blue, white,
 // gold, orange and red Boost bags. Brown, pink and purple stay off.
 std::atomic<bool>  s_tierEnabled[BagLooter::TierCount_] = {
-    {false}, {false}, {false},           // Brown, Pink, Purple
+    {false}, {true},  {true},            // Brown, Pink, Purple
     {true},  {true},  {true},  {true},   // Egg, LightBlue, DarkBlue, White
     {true},  {true},  {true},  {true}    // Gold, Orange, Red, Soulbound
 };
@@ -243,6 +243,7 @@ void Reset()
 void SetEnabled(bool on)
 {
     const bool prev = s_enabled.exchange(on, std::memory_order_acq_rel);
+    if (on) DangerPlanner::TryInstall();
     if (prev && !on) Reset();
 }
 bool IsEnabled() { return s_enabled.load(std::memory_order_relaxed); }

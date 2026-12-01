@@ -365,6 +365,33 @@ pub struct ProxyPluginConfig {
     pub loot_uts: bool,
     pub loot_marks: bool,
     pub loot_eggs: bool,
+    pub min_weapon_tier: i32,
+    pub min_ability_tier: i32,
+    pub min_armor_tier: i32,
+    pub min_ring_tier: i32,
+    pub stack_consumables: bool,
+    // Auto Ability
+    pub auto_ability_enabled: bool,
+    pub auto_ability_mp_pct: i32,
+    pub auto_ability_min_heal_hp_pct: i32,
+    pub auto_ability_min_enemy_hp_pct: i32,
+    pub auto_ability_cooldown_ms: i32,
+    pub auto_ability_target_mode: i32,
+    pub auto_ability_self_needs_target: bool,
+    pub auto_ability_safe_zone_pause: bool,
+    pub auto_ability_heal_allies: bool,
+    pub auto_ability_key: String,
+    // Auto Eat
+    pub auto_eat_enabled: bool,
+    pub auto_eat_hp_enabled: bool,
+    pub auto_eat_hp_pct: i32,
+    pub auto_eat_mp_enabled: bool,
+    pub auto_eat_mp_pct: i32,
+    pub auto_eat_cooldown_ms: i32,
+    pub auto_eat_from_inventory: bool,
+    pub auto_eat_from_quickslots: bool,
+    pub auto_eat_safe_zone_pause: bool,
+    pub qs_keys: [String; 3],
     // Diagnostics
     pub packet_logger_enabled: bool,
     pub log_server: bool,
@@ -418,6 +445,31 @@ impl Default for ProxyPluginConfig {
             loot_uts: true,
             loot_marks: false,
             loot_eggs: false,
+            min_weapon_tier: 14,
+            min_ability_tier: 7,
+            min_armor_tier: 14,
+            min_ring_tier: 7,
+            stack_consumables: true,
+            auto_ability_enabled: false,
+            auto_ability_mp_pct: 25,
+            auto_ability_min_heal_hp_pct: 80,
+            auto_ability_min_enemy_hp_pct: 0,
+            auto_ability_cooldown_ms: 1000,
+            auto_ability_target_mode: 2,
+            auto_ability_self_needs_target: true,
+            auto_ability_safe_zone_pause: true,
+            auto_ability_heal_allies: true,
+            auto_ability_key: "RMB".to_string(),
+            auto_eat_enabled: false,
+            auto_eat_hp_enabled: true,
+            auto_eat_hp_pct: 40,
+            auto_eat_mp_enabled: false,
+            auto_eat_mp_pct: 25,
+            auto_eat_cooldown_ms: 400,
+            auto_eat_from_inventory: true,
+            auto_eat_from_quickslots: true,
+            auto_eat_safe_zone_pause: true,
+            qs_keys: ["F".to_string(), "V".to_string(), "C".to_string()],
             packet_logger_enabled: false,
             log_server: true,
             log_client: false,
@@ -470,6 +522,7 @@ const STAT_HAS_BACKPACK: u8 = 75;
 const STAT_SKIN: u8 = 76;
 const STAT_BACKPACK_TIER: u8 = 130;
 const STAT_BACKPACK0: u8 = 131;
+const STAT_QUICKSLOT0: u8 = 116;
 
 // ═══════════════════════════════════════════════════════════════════════════
 // PACKET IDS
@@ -478,8 +531,10 @@ const STAT_BACKPACK0: u8 = 131;
 const PKT_FAILURE: u8 = 0;
 const PKT_NEWTICK: u8 = 10;
 const PKT_SHOWEFFECT: u8 = 11;
+const PKT_USEITEM: u8 = 13;
 const PKT_GOTO: u8 = 18;
 const PKT_PLAYERSHOOT: u8 = 30;
+const PKT_PONG: u8 = 31;
 const PKT_ENEMYSHOOT: u8 = 35;
 const PKT_UPDATE: u8 = 42;
 const PKT_TEXT: u8 = 44;
@@ -489,6 +544,7 @@ const PKT_ALLYSHOOT: u8 = 49;
 const PKT_INVENTORYSWAP: u8 = 55;
 const PKT_MOVE: u8 = 62;
 const PKT_AOE: u8 = 64;
+const PKT_GOTOACK: u8 = 65;
 const PKT_HELLO: u8 = 74;
 const PKT_DAMAGE: u8 = 75;
 const PKT_PLAYERHIT: u8 = 90;
@@ -559,6 +615,7 @@ pub struct PlayerState {
     pub has_backpack: bool,
     pub backpack_tier: i32,
     pub backpack: [i32; 16],
+    pub quick_slots: [(i32, i32); 3],
     pub skin: i32,
     pub alive: bool,
     pub object_type: u16,
@@ -594,6 +651,7 @@ impl Default for PlayerState {
             has_backpack: false,
             backpack_tier: 0,
             backpack: [-1; 16],
+            quick_slots: [(-1, 0); 3],
             skin: 0,
             alive: false,
             object_type: 0,
@@ -604,7 +662,7 @@ impl Default for PlayerState {
 
 impl PlayerState {
     /// Apply a single stat update.
-    fn apply_stat(&mut self, id: u8, int_val: i32, str_val: &str) {
+    fn apply_stat(&mut self, id: u8, int_val: i32, str_val: &str, stack_count: i32) {
         match id {
             STAT_MAX_HP => self.max_hp = int_val,
             STAT_HP => self.hp = int_val,
@@ -657,6 +715,10 @@ impl PlayerState {
                     self.backpack_tier = self.backpack_tier.max(8);
                 }
             }
+            // Quickslots 0-2 (stats 116-118): itemType=int_val, quantity=stack_count
+            s if s >= STAT_QUICKSLOT0 && s <= STAT_QUICKSLOT0 + 2 => {
+                self.quick_slots[(s - STAT_QUICKSLOT0) as usize] = (int_val, stack_count.max(0));
+            }
             _ => {} // Ignore other stats
         }
     }
@@ -677,6 +739,7 @@ pub struct TrackedEntity {
     pub name: String,
     pub bag_slots: [i32; 8],
     pub spawned_at: Instant,
+    pub is_player: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -689,6 +752,14 @@ pub struct LootSwapRequest {
     pub dest_slot: i32,
     pub dest_item: i32,
     pub tick_id: i32,
+}
+
+#[derive(Debug, Clone)]
+pub struct UseAbilityRequest {
+    pub slot: i32,
+    pub item_id: i32,
+    pub x: f32,
+    pub y: f32,
 }
 
 #[derive(Debug, Clone)]
@@ -762,12 +833,16 @@ pub enum ParsedEvent {
     },
     /// Auto-loot INVENTORYSWAP request to send C→S.
     LootSwap(LootSwapRequest),
+    /// Auto-ability USEITEM request to send C→S.
+    UseAbility(UseAbilityRequest),
     /// Incoming damage to the local player (for Damage Sniffer UI).
     IncomingDamage {
         source: String,
         damage: u16,
         kill: bool,
     },
+    /// Keybind/mouse trigger for Auto-Eat quickslots & Auto-Ability (safe, zero-DC).
+    TriggerKeybind(String),
 }
 
 /// Upsert an integer stat in a stats list. Returns true if modified.
@@ -837,6 +912,8 @@ pub struct ProxySession {
     /// Auto-loot state: last swap timestamp, cooldown map per (bag_id, bag_slot), and map safety.
     last_loot_swap_at: Option<Instant>,
     swapped_bag_slots: HashMap<(i32, i32), Instant>,
+    last_ability_at: Option<Instant>,
+    last_eat_at: Option<Instant>,
     last_tick_id: i32,
     in_safe_zone: bool,
 }
@@ -872,6 +949,8 @@ impl ProxySession {
             pending_reconnect: None,
             last_loot_swap_at: None,
             swapped_bag_slots: HashMap::new(),
+            last_ability_at: None,
+            last_eat_at: None,
             last_tick_id: 0,
             in_safe_zone: false,
         }
@@ -1399,8 +1478,8 @@ impl ProxySession {
                     self.player.object_type = obj_type;
                     self.player.class_name = class_name(obj_type).to_string();
                 }
-                for (sid, ival, sval) in &stats {
-                    self.player.apply_stat(*sid, *ival, sval);
+                for (sid, ival, sval, sc) in &stats {
+                    self.player.apply_stat(*sid, *ival, sval, *sc);
                 }
                 found_self = true;
             } else {
@@ -1414,12 +1493,14 @@ impl ProxySession {
                     name: String::new(),
                     bag_slots: [-1; 8],
                     spawned_at: Instant::now(),
+                    is_player: false,
                 };
-                for (sid, ival, sval) in &stats {
+                for (sid, ival, sval, _) in &stats {
                     match *sid {
                         STAT_HP => ent.hp = *ival,
                         STAT_MAX_HP => ent.max_hp = *ival,
                         STAT_NAME => ent.name = sval.clone(),
+                        STAT_STARS => ent.is_player = true,
                         s if s >= STAT_INV0 && s <= STAT_INV0 + 7 => {
                             ent.bag_slots[(s - STAT_INV0) as usize] = *ival;
                         }
@@ -1459,14 +1540,14 @@ impl ProxySession {
             if obj_id == self.player.object_id {
                 self.player.x = x;
                 self.player.y = y;
-                for (sid, ival, sval) in &stats {
-                    self.player.apply_stat(*sid, *ival, sval);
+                for (sid, ival, sval, sc) in &stats {
+                    self.player.apply_stat(*sid, *ival, sval, *sc);
                 }
                 found_self = true;
             } else if let Some(ent) = self.entities.get_mut(&obj_id) {
                 ent.x = x;
                 ent.y = y;
-                for (sid, ival, sval) in &stats {
+                for (sid, ival, sval, _) in &stats {
                     match *sid {
                         STAT_HP => ent.hp = *ival,
                         STAT_MAX_HP => ent.max_hp = *ival,
@@ -1491,10 +1572,188 @@ impl ProxySession {
         }
 
         self.maybe_queue_auto_loot(events);
+        self.maybe_queue_auto_ability(events);
+        self.maybe_queue_auto_eat(events);
+    }
+
+    fn maybe_queue_auto_eat(&mut self, events: &mut Vec<ParsedEvent>) {
+        if !self.plugin_config.auto_eat_enabled
+            || (self.plugin_config.auto_eat_safe_zone_pause && self.in_safe_zone)
+            || self.player.object_id <= 0
+            || self.player.max_hp <= 0
+            || self.player.max_mp <= 0
+        {
+            return;
+        }
+        let now = Instant::now();
+        let cd_ms = self.plugin_config.auto_eat_cooldown_ms.max(150) as u128;
+        if let Some(last) = self.last_eat_at {
+            if now.duration_since(last).as_millis() < cd_ms {
+                return;
+            }
+        }
+
+        let hp_pct = (self.player.hp * 100) / self.player.max_hp;
+        let mp_pct = (self.player.mp * 100) / self.player.max_mp;
+
+        let need_hp = self.plugin_config.auto_eat_hp_enabled && hp_pct < self.plugin_config.auto_eat_hp_pct;
+        let need_mp = self.plugin_config.auto_eat_mp_enabled && mp_pct < self.plugin_config.auto_eat_mp_pct;
+
+        let find_slot = |want_hp: bool| -> Option<(i32, i32)> {
+            let matches = |id: i32| if want_hp { is_hp_consumable(id) } else { is_mp_consumable(id) };
+            if self.plugin_config.auto_eat_from_quickslots {
+                for (idx, &(item_id, qty)) in self.player.quick_slots.iter().enumerate() {
+                    if item_id > 0 && qty > 0 && matches(item_id) {
+                        return Some((1_000_000 + idx as i32, item_id));
+                    }
+                }
+            }
+            if self.plugin_config.auto_eat_from_inventory {
+                for (idx, &item_id) in self.player.inventory.iter().enumerate() {
+                    if item_id > 0 && matches(item_id) {
+                        return Some((4 + idx as i32, item_id));
+                    }
+                }
+                if self.player.has_backpack {
+                    let bp_len = (self.player.backpack_tier.clamp(0, 16) as usize).max(8);
+                    for idx in 0..bp_len {
+                        let item_id = self.player.backpack[idx];
+                        if item_id > 0 && matches(item_id) {
+                            return Some((12 + idx as i32, item_id));
+                        }
+                    }
+                }
+            }
+            None
+        };
+
+        let chosen = if need_hp {
+            find_slot(true)
+        } else if need_mp {
+            find_slot(false)
+        } else {
+            None
+        };
+
+        if let Some((slot, item_id)) = chosen {
+            self.last_eat_at = Some(now);
+            crate::dlog!("[auto-eat] native UseTargeted slot={} item={} hp={}/{} mp={}/{}",
+                slot, item_id, self.player.hp, self.player.max_hp, self.player.mp, self.player.max_mp);
+            events.push(ParsedEvent::UseAbility(UseAbilityRequest {
+                slot,
+                item_id,
+                x: self.player.x,
+                y: self.player.y,
+            }));
+        }
+    }
+
+    fn maybe_queue_auto_ability(&mut self, events: &mut Vec<ParsedEvent>) {
+        if !self.plugin_config.auto_ability_enabled
+            || (self.plugin_config.auto_ability_safe_zone_pause && self.in_safe_zone)
+            || self.player.object_id <= 0
+            || self.player.equipment[1] <= 0
+            || self.player.max_mp <= 0
+            || self.player.max_hp <= 0
+        {
+            return;
+        }
+        let now = Instant::now();
+        let cd_ms = self.plugin_config.auto_ability_cooldown_ms.max(250) as u128;
+        if let Some(last) = self.last_ability_at {
+            if now.duration_since(last).as_millis() < cd_ms {
+                return;
+            }
+        }
+        let mp_pct = (self.player.mp * 100) / self.player.max_mp;
+        if mp_pct < self.plugin_config.auto_ability_mp_pct {
+            return;
+        }
+
+        let hp_pct = (self.player.hp * 100) / self.player.max_hp;
+        let is_healer = matches!(self.player.object_type, 784 | 799 | 800); // Priest, Paladin, Necromancer
+        let px = self.player.x;
+        let py = self.player.y;
+        let ally_needs_heal = is_healer && self.plugin_config.auto_ability_heal_allies && self.entities.values().any(|ent| {
+            if !ent.is_player || ent.max_hp <= 0 || ent.hp <= 0 {
+                return false;
+            }
+            let dx = ent.x - px;
+            let dy = ent.y - py;
+            if dx * dx + dy * dy > 36.0 { // within 6 tiles
+                return false;
+            }
+            ((ent.hp * 100) / ent.max_hp) < self.plugin_config.auto_ability_min_heal_hp_pct
+        });
+        if is_healer && (hp_pct < self.plugin_config.auto_ability_min_heal_hp_pct || ally_needs_heal) {
+            self.last_ability_at = Some(now);
+            crate::dlog!("[auto-ability] native heal hp={}/{} ({}%) ally_heal={}",
+                self.player.hp, self.player.max_hp, hp_pct, ally_needs_heal);
+            events.push(ParsedEvent::UseAbility(UseAbilityRequest {
+                slot: 1,
+                item_id: self.player.equipment[1],
+                x: px,
+                y: py,
+            }));
+            return;
+        }
+        // For Priest, only cast when below heal HP threshold (don't waste MP at full HP)
+        if self.player.object_type == 784 {
+            return;
+        }
+
+        // Find best enemy target within 10 tiles
+        let min_enemy_hp_pct = self.plugin_config.auto_ability_min_enemy_hp_pct;
+        let mode = self.plugin_config.auto_ability_target_mode;
+        let mut best: Option<(f32, i32, f32, f32)> = None;
+        for ent in self.entities.values() {
+            if ent.is_player || ent.hp <= 0 || ent.max_hp <= 0 || is_bag_type(ent.object_type) {
+                continue;
+            }
+            let e_hp_pct = (ent.hp * 100) / ent.max_hp;
+            if e_hp_pct < min_enemy_hp_pct {
+                continue;
+            }
+            let dx = ent.x - px;
+            let dy = ent.y - py;
+            let d2 = dx * dx + dy * dy;
+            if d2 > 100.0 {
+                continue;
+            }
+            let better = match best {
+                None => true,
+                Some((bd2, bhp, _, _)) => match mode {
+                    0 => ent.hp < bhp || (ent.hp == bhp && d2 < bd2),
+                    1 => ent.hp > bhp || (ent.hp == bhp && d2 < bd2),
+                    _ => d2 < bd2,
+                },
+            };
+            if better {
+                best = Some((d2, ent.hp, ent.x, ent.y));
+            }
+        }
+
+        let (tx, ty) = match best {
+            Some((_, _, ex, ey)) => (ex, ey),
+            None => {
+                if self.plugin_config.auto_ability_self_needs_target {
+                    return;
+                }
+                (px, py)
+            }
+        };
+
+        self.last_ability_at = Some(now);
+        events.push(ParsedEvent::UseAbility(UseAbilityRequest {
+            slot: 1,
+            item_id: self.player.equipment[1],
+            x: tx,
+            y: ty,
+        }));
     }
 
     fn maybe_queue_auto_loot(&mut self, events: &mut Vec<ParsedEvent>) {
-        if !self.plugin_config.auto_loot_enabled || self.in_safe_zone || self.player.object_id <= 0 {
+        if !self.plugin_config.auto_loot_enabled || self.player.object_id <= 0 {
             return;
         }
         let now = Instant::now();
@@ -1503,14 +1762,14 @@ impl ProxySession {
                 return;
             }
         }
-        self.swapped_bag_slots.retain(|_, t| now.duration_since(*t).as_millis() < 3000);
+        self.swapped_bag_slots.retain(|_, t| now.duration_since(*t).as_millis() < 1000);
 
         let px = self.player.x;
         let py = self.player.y;
         let public_delay = self.plugin_config.public_delay;
 
-        // Collect candidate bag & slot
-        let mut chosen: Option<(i32, i32, i32)> = None;
+        // Collect candidate bag & slot that also has a valid destination
+        let mut chosen: Option<(i32, i32, i32, i32, i32)> = None;
         let mut best_dist_sq = 1.1_f32 * 1.1_f32;
         for ent in self.entities.values() {
             if !is_bag_type(ent.object_type) {
@@ -1536,37 +1795,69 @@ impl ProxySession {
                 if !should_loot_item(item_id, &self.plugin_config) {
                     continue;
                 }
-                best_dist_sq = dist_sq;
-                chosen = Some((ent.object_id, slot as i32, item_id));
-                break;
-            }
-        }
-
-        let Some((bag_id, bag_slot, bag_item)) = chosen else {
-            return;
-        };
-
-        // Find first free inventory (4..11) or backpack (12..12+tier) slot.
-        let mut dest: Option<(i32, i32)> = None;
-        for i in 0..8 {
-            if self.player.inventory[i] <= 0 {
-                self.player.inventory[i] = bag_item;
-                dest = Some((4 + i as i32, -1));
-                break;
-            }
-        }
-        if dest.is_none() && self.player.has_backpack {
-            let bp_len = (self.player.backpack_tier.clamp(0, 16) as usize).max(8);
-            for i in 0..bp_len {
-                if self.player.backpack[i] <= 0 {
-                    self.player.backpack[i] = bag_item;
-                    dest = Some((12 + i as i32, -1));
+                if let Some((dest_slot, dest_item)) = self.find_loot_dest(item_id) {
+                    best_dist_sq = dist_sq;
+                    chosen = Some((ent.object_id, slot as i32, item_id, dest_slot, dest_item));
                     break;
                 }
             }
         }
 
-        let Some((dest_slot, dest_item)) = dest else {
+        let Some((bag_id, bag_slot, bag_item, dest_slot, dest_item)) = chosen else {
+            // If no nearby bag item, check if inventory/backpack consumables can stack into quickslots
+            if self.plugin_config.stack_consumables {
+                for i in 0..8 {
+                    let slot = 4 + i as i32;
+                    if self.swapped_bag_slots.contains_key(&(self.player.object_id, slot)) {
+                        continue;
+                    }
+                    let id = self.player.inventory[i];
+                    if id > 0 && (is_hp_consumable(id) || is_mp_consumable(id)) {
+                        if let Some((qslot, qitem)) = self.find_quickslot_dest(id) {
+                            self.swapped_bag_slots.insert((self.player.object_id, slot), now);
+                            self.last_loot_swap_at = Some(now);
+                            events.push(ParsedEvent::LootSwap(LootSwapRequest {
+                                x: px,
+                                y: py,
+                                bag_id: self.player.object_id,
+                                bag_slot: slot,
+                                bag_item: id,
+                                dest_slot: qslot,
+                                dest_item: qitem,
+                                tick_id: self.last_tick_id,
+                            }));
+                            return;
+                        }
+                    }
+                }
+                if self.player.has_backpack {
+                    let bp_len = (self.player.backpack_tier.clamp(0, 16) as usize).max(8);
+                    for i in 0..bp_len {
+                        let slot = 12 + i as i32;
+                        if self.swapped_bag_slots.contains_key(&(self.player.object_id, slot)) {
+                            continue;
+                        }
+                        let id = self.player.backpack[i];
+                        if id > 0 && (is_hp_consumable(id) || is_mp_consumable(id)) {
+                            if let Some((qslot, qitem)) = self.find_quickslot_dest(id) {
+                                self.swapped_bag_slots.insert((self.player.object_id, slot), now);
+                                self.last_loot_swap_at = Some(now);
+                                events.push(ParsedEvent::LootSwap(LootSwapRequest {
+                                    x: px,
+                                    y: py,
+                                    bag_id: self.player.object_id,
+                                    bag_slot: slot,
+                                    bag_item: id,
+                                    dest_slot: qslot,
+                                    dest_item: qitem,
+                                    tick_id: self.last_tick_id,
+                                }));
+                                return;
+                            }
+                        }
+                    }
+                }
+            }
             return;
         };
 
@@ -1585,6 +1876,49 @@ impl ProxySession {
         }));
     }
 
+    fn find_loot_dest(&self, bag_item: i32) -> Option<(i32, i32)> {
+        if self.plugin_config.stack_consumables && (is_hp_consumable(bag_item) || is_mp_consumable(bag_item)) {
+            if let Some(d) = self.find_quickslot_dest(bag_item) {
+                return Some(d);
+            }
+        }
+        for i in 0..8 {
+            if self.player.inventory[i] <= 0 {
+                return Some((4 + i as i32, -1));
+            }
+        }
+        if self.player.has_backpack {
+            let bp_len = (self.player.backpack_tier.clamp(0, 16) as usize).max(8);
+            for i in 0..bp_len {
+                if self.player.backpack[i] <= 0 {
+                    return Some((12 + i as i32, -1));
+                }
+            }
+        }
+        None
+    }
+
+    fn find_quickslot_dest(&self, item_id: i32) -> Option<(i32, i32)> {
+        // 1. If this item is already in a quickslot, ONLY stack onto that slot if qty < 6
+        // (RotMG rejects putting a duplicate item type into a second quickslot).
+        for (idx, &(qid, qty)) in self.player.quick_slots.iter().enumerate() {
+            if qid == item_id {
+                return if qty < 6 {
+                    Some((1_000_000 + idx as i32, qid))
+                } else {
+                    None
+                };
+            }
+        }
+        // 2. Otherwise use an empty quickslot
+        for (idx, &(qid, _qty)) in self.player.quick_slots.iter().enumerate() {
+            if qid <= 0 {
+                return Some((1_000_000 + idx as i32, -1));
+            }
+        }
+        None
+    }
+
     /// MAPINFO (92): width, height, name, displayName, ...
     fn parse_mapinfo(&mut self, body: &[u8], events: &mut Vec<ParsedEvent>) {
         let mut r = PacketReader::new(body);
@@ -1598,8 +1932,8 @@ impl ProxySession {
         self.swapped_bag_slots.clear();
         self.in_safe_zone = matches!(
             name.as_str(),
-            "Nexus" | "Vault" | "Guild Hall" | "Pet Yard" | "Daily Quest Room" | "Cloth Bazaar"
-        );
+            "Nexus" | "Vault" | "Pet Yard" | "Daily Quest Room" | "Cloth Bazaar"
+        ) || name.starts_with("Guild Hall");
 
         self.player.map_name = if display_name.is_empty() {
             name.clone()
@@ -1765,7 +2099,7 @@ impl ProxySession {
 
     /// Read an Entity: objectType:u16, Status
     /// Returns (objectType, objectId, x, y, stats).
-    fn read_entity(r: &mut PacketReader) -> (u16, i32, f32, f32, Vec<(u8, i32, String)>) {
+    fn read_entity(r: &mut PacketReader) -> (u16, i32, f32, f32, Vec<(u8, i32, String, i32)>) {
         let obj_type = r.read_u16();
         let (obj_id, x, y, stats) = Self::read_status(r);
         (obj_type, obj_id, x, y, stats)
@@ -1773,7 +2107,7 @@ impl ProxySession {
 
     /// Read a Status: objectId:compressedInt, position:Location, data:array of StatData
     /// Returns (objectId, x, y, stats).
-    fn read_status(r: &mut PacketReader) -> (i32, f32, f32, Vec<(u8, i32, String)>) {
+    fn read_status(r: &mut PacketReader) -> (i32, f32, f32, Vec<(u8, i32, String, i32)>) {
         let obj_id = r.read_compressed_int();
         let x = r.read_float();
         let y = r.read_float();
@@ -1781,24 +2115,24 @@ impl ProxySession {
         let stat_count = r.read_compressed_int().clamp(0, 500);
         let mut stats = Vec::with_capacity(stat_count as usize);
         for _ in 0..stat_count {
-            let (sid, ival, sval) = Self::read_stat_data(r);
-            stats.push((sid, ival, sval));
+            let (sid, ival, sval, sc) = Self::read_stat_data(r);
+            stats.push((sid, ival, sval, sc));
         }
 
         (obj_id, x, y, stats)
     }
 
     /// Read a StatData: id:byte, value:statValue, stackCount:compressedInt
-    /// Returns (statId, intValue, stringValue).
-    fn read_stat_data(r: &mut PacketReader) -> (u8, i32, String) {
+    /// Returns (statId, intValue, stringValue, stackCount).
+    fn read_stat_data(r: &mut PacketReader) -> (u8, i32, String, i32) {
         let stat_id = r.read_byte();
         let (int_val, str_val) = if is_string_stat(stat_id) {
             (0, r.read_string())
         } else {
             (r.read_compressed_int(), String::new())
         };
-        let _stack_count = r.read_compressed_int();
-        (stat_id, int_val, str_val)
+        let stack_count = r.read_compressed_int();
+        (stat_id, int_val, str_val, stack_count)
     }
 
     /// Reset ciphers for a new connection (e.g. after RECONNECT).
@@ -1829,6 +2163,7 @@ pub struct ClientPacketSession {
     server_send_cipher: RC4Cipher,
     client_buf: Vec<u8>,
     pub last_client_time: i32,
+    pub last_client_time_at: Option<Instant>,
 }
 
 impl ClientPacketSession {
@@ -1838,7 +2173,15 @@ impl ClientPacketSession {
             server_send_cipher: RC4Cipher::new(CLIENT_KEY),
             client_buf: Vec::with_capacity(65536),
             last_client_time: 0,
+            last_client_time_at: None,
         }
+    }
+
+    fn current_client_time(&self) -> Option<i32> {
+        let base = self.last_client_time;
+        let at = self.last_client_time_at?;
+        let elapsed = at.elapsed().as_millis() as i32;
+        Some(base.wrapping_add(elapsed))
     }
 
     /// Process raw client→server bytes: decrypt, inspect/rewrite, and re-encrypt.
@@ -1878,11 +2221,17 @@ impl ClientPacketSession {
 
             if pkt_id == PKT_HELLO {
                 events.push(ParsedEvent::ClientHello);
-            } else if pkt_id == PKT_MOVE && body.len() >= 8 {
+            } else if (pkt_id == PKT_PLAYERSHOOT || pkt_id == PKT_USEITEM || pkt_id == PKT_INVENTORYSWAP || pkt_id == PKT_GOTOACK) && body.len() >= 4 {
                 let mut r = PacketReader::new(body);
-                let _tid = r.read_i32();
                 self.last_client_time = r.read_i32();
-            } else if pkt_id == PKT_PLAYERHIT && body.len() >= 6 {
+                self.last_client_time_at = Some(Instant::now());
+            } else if pkt_id == PKT_PONG && body.len() >= 8 {
+                let mut r = PacketReader::new(body);
+                let _serial = r.read_i32();
+                self.last_client_time = r.read_i32();
+                self.last_client_time_at = Some(Instant::now());
+            }
+            if pkt_id == PKT_PLAYERHIT && body.len() >= 6 {
                 let mut r = PacketReader::new(body);
                 let bullet_id = r.read_u16();
                 let owner_id = r.read_i32();
@@ -1928,9 +2277,10 @@ impl ClientPacketSession {
     }
 
     /// Build an encrypted INVENTORYSWAP (55) packet for Auto-Loot.
-    pub fn build_inventory_swap_packet(&mut self, req: &LootSwapRequest, player_id: i32) -> Vec<u8> {
+    pub fn build_inventory_swap_packet(&mut self, req: &LootSwapRequest, player_id: i32) -> Option<Vec<u8>> {
+        let client_time = self.current_client_time()?;
         let mut w = PacketWriter::new();
-        w.write_i32(self.last_client_time);
+        w.write_i32(client_time);
         w.write_float(req.x);
         w.write_float(req.y);
         // slotObject1 (bag)
@@ -1941,8 +2291,6 @@ impl ClientPacketSession {
         w.write_i32(player_id);
         w.write_i32(req.dest_slot);
         w.write_i32(req.dest_item);
-        // tickId
-        w.write_i32(req.tick_id);
 
         let body = w.finish();
         let total_len = (5 + body.len()) as u32;
@@ -1951,7 +2299,33 @@ impl ClientPacketSession {
         pkt.push(PKT_INVENTORYSWAP);
         pkt.extend_from_slice(&body);
         self.server_send_cipher.cipher(&mut pkt, 5);
-        pkt
+        Some(pkt)
+    }
+
+    /// Build an encrypted USEITEM (13) packet for Auto-Ability.
+    pub fn build_use_item_packet(&mut self, req: &UseAbilityRequest, player_id: i32) -> Option<Vec<u8>> {
+        let client_time = self.current_client_time()?;
+        let mut w = PacketWriter::new();
+        w.write_i32(client_time);
+        // slotObject
+        w.write_i32(player_id);
+        w.write_i32(req.slot);
+        w.write_i32(req.item_id);
+        // itemUsePos
+        w.write_float(req.x);
+        w.write_float(req.y);
+        // useType (1 for ability slot 1, 0 for consumables) + unknownInt
+        w.write_byte(if req.slot == 1 { 1 } else { 0 });
+        w.write_i32(0);
+
+        let body = w.finish();
+        let total_len = (5 + body.len()) as u32;
+        let mut pkt = Vec::with_capacity(total_len as usize);
+        pkt.extend_from_slice(&total_len.to_be_bytes());
+        pkt.push(PKT_USEITEM);
+        pkt.extend_from_slice(&body);
+        self.server_send_cipher.cipher(&mut pkt, 5);
+        Some(pkt)
     }
 
     /// Build a 5-byte encrypted ESCAPE (105) packet (0 body bytes).
@@ -2012,6 +2386,42 @@ fn item_catalog() -> &'static HashMap<i32, (String, u8)> {
     })
 }
 
+fn is_hp_consumable(item_id: i32) -> bool {
+    if matches!(
+        item_id,
+        2594 | 2736 | 2795 // Health, Minor Health, Greater Health
+        | 1799 | 3090 | 2623 | 3105 // Healing Ichor, Coral Juice, Snake Oil, Holy Water
+        | 2836 | 2837 | 2838 | 2839 | 2632 | 2633 | 2689 // Elixir of Health 1..7
+        | 3171 | 3174 // Red Gumball, Green Gumball
+        | 3268 | 3269 | 3270 | 3271 | 3272 | 3273 | 3274 | 3275 // Food consumables
+    ) {
+        return true;
+    }
+    if let Some((name, _)) = item_catalog().get(&item_id) {
+        return name.contains("Health Potion")
+            || name.contains("Elixir of Health")
+            || name.contains("Healing Ichor")
+            || name.contains("Coral Juice");
+    }
+    false
+}
+
+fn is_mp_consumable(item_id: i32) -> bool {
+    if matches!(
+        item_id,
+        2595 | 2781 | 2796 // Magic, Minor Magic, Greater Magic
+        | 2640 | 3109 // Pirate Rum, Ghost Pirate Rum
+        | 2840 | 2841 | 2842 | 2843 | 2634 | 2797 | 2798 // Elixir of Magic 1..7
+        | 3172 | 3173 // Purple Gumball, Blue Gumball
+    ) {
+        return true;
+    }
+    if let Some((name, _)) = item_catalog().get(&item_id) {
+        return name.contains("Magic Potion") || name.contains("Elixir of Magic");
+    }
+    false
+}
+
 fn should_loot_item(item_id: i32, cfg: &ProxyPluginConfig) -> bool {
     // HP potions
     if matches!(item_id, 2594 | 2736) {
@@ -2041,6 +2451,19 @@ fn should_loot_item(item_id: i32, cfg: &ProxyPluginConfig) -> bool {
             return true;
         }
         if cfg.loot_uts && *bag_type >= 6 {
+            return true;
+        }
+        // Tiered gear heuristic from bag_type when user lowers min_*_tier thresholds:
+        // Pink=1 (low), Purple=2 (mid T7-9), Cyan=4 (T10-12), Red/Top=7
+        let min_gear = cfg.min_weapon_tier.min(cfg.min_armor_tier);
+        let min_acc = cfg.min_ability_tier.min(cfg.min_ring_tier);
+        if *bag_type >= 1 && (min_gear <= 5 || min_acc <= 3) {
+            return true;
+        }
+        if *bag_type >= 2 && (min_gear <= 9 || min_acc <= 4) {
+            return true;
+        }
+        if *bag_type >= 4 && (min_gear <= 12 || min_acc <= 6) {
             return true;
         }
     }

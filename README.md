@@ -63,7 +63,7 @@ Realm Engine is a modular platform with tools for combat, movement, loot, script
 RotMG Exalt proxy and automation dashboard. A Windows-targeted Electron app that talks to the game, runs the hacks, and hosts the UI. Built with `electron-builder` (`npm run dist`, `dist:installer`, `dist:portable`).
 
 ### [`internal/`](./internal): native engine (C++)
-Visual Studio 2022 solution (`il2cpp-dll-injection.sln`) that builds `realm-engine.dll`, which hooks IL2CPP methods and draws the in-game overlay. Output goes straight to `client/assets/`.
+Visual Studio 2022 solution (`il2cpp-dll-injection.sln`) that builds `dank-realm.dll`, which hooks IL2CPP methods and draws the in-game overlay. Output goes straight to `client/assets/`.
 
 ### [`client/packages/sdk`](./client/packages/sdk): TypeScript SDK (`@realmengine/sdk`)
 The typed surface that hack authors write against. See [`sdk/README.md`](./sdk/README.md) for how to write your first plugin.

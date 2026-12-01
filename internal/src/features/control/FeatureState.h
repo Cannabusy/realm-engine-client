@@ -98,4 +98,7 @@ void    SetSocketHotkeyVk(int vk);
 bool    GetInSafeZone();
 void    SetInSafeZone(bool safe);
 
+void    SetPendingUseSlot(const char* spec);
+bool    ConsumePendingUseSlot(int& outSlot, float& outX, float& outY);
+
 } // namespace FeatureState

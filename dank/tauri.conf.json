@@ -38,7 +38,7 @@
     ],
     "resources": {
       "../client/assets/winhttp.dll": "winhttp.dll",
-      "../client/assets/realm-engine.dll": "realm-engine.dll"
+      "../client/assets/dank-realm.dll": "dank-realm.dll"
     }
   }
 }

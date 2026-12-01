@@ -16,6 +16,7 @@
 #include "SkinChanger.h"
 #include <atomic>
 #include <cstdint>
+#include <cstdio>
 
 namespace {
     static int   ClampInt  (int   v, int   lo, int   hi) { return v < lo ? lo : (v > hi ? hi : v); }
@@ -26,6 +27,8 @@ static std::atomic<int> s_featAutoAimEnabled{0}, s_featAutoAimMode{0}, s_featPro
 static std::atomic<int> s_featDodgeMode{0}, s_featDodgeWallAvoid{1}, s_featAutoAbilityEnabled{0}, s_featAutoAbilityWizardMode{0};
 static std::atomic<int> s_featPlayerNoclipActive{0}, s_featPlayerNoclipEnabled{0}, s_featPlayerNoclipHotkeyVk{'N'}, s_pendingPlayerNoclipEnabled{-1};
 static std::atomic<int> s_featSocketHotkeyActive{0}, s_featSocketHotkeyVk{'L'}, s_featWalkTargetActive{0}, s_featInSafeZone{0};
+static std::atomic<int> s_pendingUseSlotPending{0}, s_pendingUseSlotId{0};
+static std::atomic<float> s_pendingUseSlotX{0.f}, s_pendingUseSlotY{0.f};
 static std::atomic<int> s_featCameraZoomActive{0}, s_featCameraAngleActive{0}, s_featCameraAngleValue{0}, s_featCameraCenteringActive{0}, s_featCameraCentered{1};
 static std::atomic<int> s_featSkinOverrideEnabled{0}, s_featSkinOverrideId{0};
 static std::atomic<int> s_featTitleOverrideEnabled{0}, s_featTitleOverrideId{0}, s_featTitleOverrideSlot{0};
@@ -128,5 +131,28 @@ void    SetSocketHotkeyVk(int vk)                   { s_featSocketHotkeyVk.store
 
 bool    GetInSafeZone()                             { return s_featInSafeZone.load(std::memory_order_relaxed) != 0; }
 void    SetInSafeZone(bool safe)                    { s_featInSafeZone.store(safe ? 1 : 0, std::memory_order_relaxed); }
+
+void SetPendingUseSlot(const char* spec)
+{
+    if (!spec) return;
+    int slot = -1;
+    float x = 0.f, y = 0.f;
+    if (sscanf_s(spec, "%d,%f,%f", &slot, &x, &y) == 3 && slot >= 0) {
+        s_pendingUseSlotId.store(slot, std::memory_order_relaxed);
+        s_pendingUseSlotX.store(x, std::memory_order_relaxed);
+        s_pendingUseSlotY.store(y, std::memory_order_relaxed);
+        s_pendingUseSlotPending.store(1, std::memory_order_release);
+    }
+}
+
+bool ConsumePendingUseSlot(int& outSlot, float& outX, float& outY)
+{
+    if (s_pendingUseSlotPending.exchange(0, std::memory_order_acq_rel) == 0)
+        return false;
+    outSlot = s_pendingUseSlotId.load(std::memory_order_relaxed);
+    outX = s_pendingUseSlotX.load(std::memory_order_relaxed);
+    outY = s_pendingUseSlotY.load(std::memory_order_relaxed);
+    return true;
+}
 
 } // namespace FeatureState

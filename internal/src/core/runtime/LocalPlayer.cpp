@@ -137,7 +137,7 @@ void NotifyPtr(void* ptr)
 
 // ── Stat-drift diagnostic dump ──────────────────────────────────────────────
 // Off by default. Set env RE_STAT_DUMP=1 before launching the game to append
-// the memory-resolved player stats to <tmp>\realm-engine-dll-statdump.log at
+// the memory-resolved player stats to <tmp>\dank-realm-dll-statdump.log at
 // 2 Hz. Pair with the proxy's RE_STAT_DUMP wire dump to confirm whether the
 // memory `defense` field (RuntimeOffsets::Defense, ~0x508) is BASE or EFFECTIVE:
 //   - dll `defense` == wire DEFENSE(21)              → 21 is effective (the
@@ -164,7 +164,7 @@ static void DumpStatsIfEnabled()
     char path[MAX_PATH] = {};
     const DWORD len = GetTempPathA(MAX_PATH, path);
     if (len == 0 || len > MAX_PATH - 40) return;
-    strcat_s(path, "realm-engine-dll-statdump.log");
+    strcat_s(path, "dank-realm-dll-statdump.log");
 
     FILE* f = nullptr;
     if (fopen_s(&f, path, "a") != 0 || !f) return;

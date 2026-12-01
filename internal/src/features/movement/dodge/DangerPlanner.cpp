@@ -827,7 +827,7 @@ static void DodgeTickGuarded()
 // Field diagnostics for the game-update thread (default OFF; see DiagTiming.h).
 // A long gap between two Update calls is a main-thread stall: movement, MOVE and
 // ping traffic all wait on it, so it is logged as its own event line to be lined
-// up with server disconnects in realm-engine-proxy.log (UTC there; local here).
+// up with server disconnects in dank-realm-proxy.log (UTC there; local here).
 static void DiagAfterUpdate(double t0, double t1, double t2)
 {
     DiagTiming::GameStats& gs = DiagTiming::Game();

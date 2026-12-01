@@ -2,7 +2,7 @@
 //!
 //! The shim DLL redirects the game's winhttp calls through our proxy, then
 //! loads the real winhttp.dll from System32. It also triggers early loading
-//! of realm-engine.dll so the bridge connects before the game reaches servers.
+//! of dank-realm.dll so the bridge connects before the game reaches servers.
 
 use sha2::{Digest, Sha256};
 use std::fs;
@@ -17,7 +17,7 @@ const BACKUP_NAME: &str = "winhttp_orig.dll";
 
 /// Install the hook DLL into `game_dir`.
 ///
-/// `dll_dir` is a hint — the directory containing realm-engine.dll, where the
+/// `dll_dir` is a hint — the directory containing dank-realm.dll, where the
 /// shim also lives during development. In a bundled release, the shim is next
 /// to the exe as a Tauri resource.
 pub fn install_hook(game_dir: &Path, dll_dir: Option<&Path>) -> io::Result<()> {
@@ -81,7 +81,7 @@ fn resolve_shim_source(dll_dir: Option<&Path>) -> io::Result<std::path::PathBuf>
         exe_dir.join("assets").join(SHIM_NAME),
     ];
 
-    // 4. Same directory as realm-engine.dll (dev: client/assets/)
+    // 4. Same directory as dank-realm.dll (dev: client/assets/)
     if let Some(dir) = dll_dir {
         candidates.push(dir.join(SHIM_NAME));
     }
@@ -89,6 +89,24 @@ fn resolve_shim_source(dll_dir: Option<&Path>) -> io::Result<std::path::PathBuf>
     for c in &candidates {
         if c.exists() {
             return Ok(c.clone());
+        }
+    }
+
+    #[cfg(not(debug_assertions))]
+    {
+        static EMBEDDED_SHIM: &[u8] = include_bytes!("../../client/assets/winhttp.dll");
+        if let Some(base) = std::env::var_os("LOCALAPPDATA").map(std::path::PathBuf::from) {
+            let dir = base.join("DankRealm").join("bin");
+            if fs::create_dir_all(&dir).is_ok() {
+                let dest = dir.join(SHIM_NAME);
+                let needs_write = match fs::read(&dest) {
+                    Ok(existing) => existing != EMBEDDED_SHIM,
+                    Err(_) => true,
+                };
+                if !needs_write || fs::write(&dest, EMBEDDED_SHIM).is_ok() {
+                    return Ok(dest);
+                }
+            }
         }
     }
 

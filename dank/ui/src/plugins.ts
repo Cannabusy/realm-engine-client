@@ -43,7 +43,6 @@ export const PLUGIN_DEFINITIONS: PluginDef[] = [
     id: "auto-aim", name: "Auto Aim", category: "Combat", enabled: false, implType: "dll",
     description: "Automatically aims at the nearest enemy.",
     settings: [
-      { key: "autoAimEnabled", label: "Enable auto aim", type: "boolean", default: true },
       { key: "autoAimMode", label: "Aim mode", type: "select", default: "0", options: ["Closest to player", "Highest HP", "Closest to mouse"] },
       { key: "autoAimPrioritizeBosses", label: "Prioritize bosses", type: "boolean", default: false },
       { key: "autoAimIgnoreWalls", label: "Ignore walls / no-HP-bar", type: "boolean", default: true },
@@ -156,15 +155,12 @@ export const PLUGIN_DEFINITIONS: PluginDef[] = [
   {
     id: "auto-fire", name: "Auto Fire", category: "Combat", enabled: false, implType: "dll",
     description: "Automatically fires your weapon.",
-    settings: [
-      { key: "autoFireEnabled", label: "Enable auto fire", type: "boolean", default: false },
-    ],
+    settings: [],
   },
   {
     id: "killaura", name: "Killaura", category: "Combat", enabled: false, implType: "hybrid",
     description: "Rewrites shot origin for extended range. Off by default.",
     settings: [
-      { key: "killauraEnabled", label: "Enable killaura", type: "boolean", default: false },
       { key: "killauraMode", label: "Aim mode", type: "select", default: "0", options: ["At target", "At mouse"] },
       { key: "killauraRangeTiles", label: "Range cap (tiles, 0=auto)", type: "number", default: 0, min: 0, max: 30, step: 0.5 },
       { key: "killauraStandoffTiles", label: "Standoff (tiles)", type: "number", default: 0.35, min: 0, max: 3, step: 0.05 },
@@ -176,10 +172,10 @@ export const PLUGIN_DEFINITIONS: PluginDef[] = [
     id: "auto-ability", name: "Auto Ability", category: "Combat", enabled: false, implType: "hybrid",
     description: "Automatically uses your ability when conditions are met.",
     settings: [
-      { key: "autoAbilityEnabled", label: "Enable auto ability", type: "boolean", default: false },
       { key: "autoAbilityMpPct", label: "Minimum MP Left (%)", type: "range", default: 25, min: 0, max: 100, step: 5 },
       { key: "_ui_minEnemyHpPct", label: "Minimum Enemy HP (%)", type: "range", default: 0, min: 0, max: 100, step: 5 },
       { key: "_ui_minAutohealHpPct", label: "Minimum Autoheal HP (%)", type: "range", default: 80, min: 10, max: 100, step: 5 },
+      { key: "_ui_healAllies", label: "Heal nearby allies (Priest)", type: "boolean", default: true },
       { key: "_ui_minEnemyGroupSize", label: "Minimum Enemy Group Size", type: "number", default: 0, min: 0, max: 20, step: 1 },
       { key: "_ui_abilityTargetMode", label: "Target priority", type: "select", default: "2", options: ["Target Weakest", "Target Strongest", "Target Closest"] },
       { key: "_ui_customAbilityCooldownMs", label: "Custom Ability Cooldown (ms)", type: "number", default: 1000, min: 0, max: 10000, step: 50 },
@@ -198,13 +194,26 @@ export const PLUGIN_DEFINITIONS: PluginDef[] = [
     id: "auto-nexus", name: "Auto Nexus", category: "Defense", enabled: true, implType: "hybrid",
     description: "Returns to nexus at low HP with burst detection.",
     settings: [
-      { key: "autoNexusEnabled", label: "Enable auto nexus", type: "boolean", default: true },
       { key: "_ui_forceAutoNexusHealth", label: "HP threshold (%)", type: "range", default: 30, min: 5, max: 90, step: 5 },
       { key: "_ui_burstGuard", label: "Burst guard", type: "boolean", default: true },
       { key: "autoNexusProjPredict", label: "Predictive (projectile)", type: "boolean", default: true },
       { key: "autoNexusTilePredict", label: "Predictive (tile damage)", type: "boolean", default: false },
       { key: "autoNexusPredictedTimeMs", label: "Prediction horizon (ms)", type: "range", default: 250, min: 100, max: 400, step: 10, advanced: true },
       { key: "autoNexusDebugDraw", label: "Debug draw", type: "boolean", default: false, advanced: true },
+    ],
+  },
+  {
+    id: "auto-eat", name: "Auto Eat", category: "Defense", enabled: false, implType: "proxy",
+    description: "Automatically consumes HP/MP potions from inventory, backpack, and all 3 quickslots.",
+    settings: [
+      { key: "_ui_autoEatHpEnabled", label: "Auto drink HP potions", type: "boolean", default: true },
+      { key: "_ui_autoEatHpPct", label: "HP threshold (%)", type: "range", default: 40, min: 5, max: 95, step: 5 },
+      { key: "_ui_autoEatMpEnabled", label: "Auto drink MP potions", type: "boolean", default: false },
+      { key: "_ui_autoEatMpPct", label: "MP threshold (%)", type: "range", default: 25, min: 5, max: 95, step: 5 },
+      { key: "_ui_autoEatCooldownMs", label: "Drink cooldown (ms)", type: "number", default: 400, min: 150, max: 3000, step: 50 },
+      { key: "_ui_autoEatFromInventory", label: "Use from inventory & backpack", type: "boolean", default: true },
+      { key: "_ui_autoEatFromQuickSlots", label: "Use from all 3 quickslots", type: "boolean", default: true },
+      { key: "_ui_autoEatSafeZonePause", label: "Pause in safe zones", type: "boolean", default: true },
     ],
   },
   {
@@ -265,7 +274,6 @@ export const PLUGIN_DEFINITIONS: PluginDef[] = [
     id: "collider", name: "Collider Manipulation", category: "Movement", enabled: false, implType: "dll",
     description: "Shrink collision radius for tighter dodge movement.",
     settings: [
-      { key: "colliderEnabled", label: "Enable", type: "boolean", default: true },
       { key: "colliderMultiplier", label: "Radius multiplier", type: "range", default: 0.5, min: 0, max: 1, step: 0.05 },
     ],
   },
@@ -273,7 +281,6 @@ export const PLUGIN_DEFINITIONS: PluginDef[] = [
     id: "follow", name: "Auto Follow", category: "Movement", enabled: false, implType: "hybrid",
     description: "Follow a named player using the DLL navigator.",
     settings: [
-      { key: "followEntityActive", label: "Enable follow", type: "boolean", default: false },
       { key: "followEntityName", label: "Player name", type: "text", default: "" },
     ],
   },
