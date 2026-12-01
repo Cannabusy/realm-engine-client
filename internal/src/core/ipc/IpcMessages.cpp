@@ -72,6 +72,17 @@ int BuildAim(char* buf, int bufSize, const char* payload)
     return snprintf(buf, bufSize, "{\"type\":\"aim\",\"aim\":\"%s\"}", payload);
 }
 
+int BuildCamera(char* buf, int bufSize, const IpcCamera& cam)
+{
+    const int n = snprintf(buf, bufSize,
+        "{\"type\":\"camera\",\"camX\":%.3f,\"camY\":%.3f,\"angle\":%.2f,\"zoom\":%.3f,"
+        "\"px\":%.1f,\"py\":%.1f,\"pw\":%.1f,\"ph\":%.1f,\"sw\":%.0f,\"sh\":%.0f,\"fps\":%.1f}",
+        (double)cam.camX, (double)cam.camY, (double)cam.angleDeg, (double)cam.zoom,
+        (double)cam.pixelX, (double)cam.pixelY, (double)cam.pixelW, (double)cam.pixelH,
+        (double)cam.screenW, (double)cam.screenH, (double)cam.fps);
+    return (n >= 0 && n < bufSize) ? n : -1;
+}
+
 // Serializes the threat/ground objects to the compact versioned wire string
 //   1;<ground>;<threats>;<T>
 // documented on THREAT_SCHEMA_VERSION in IpcMessages.h. This is the ONLY C++

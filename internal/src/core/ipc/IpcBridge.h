@@ -77,6 +77,18 @@ struct IpcAim {
 
 void IpcBridge_PublishAim(const IpcAim& aim);
 
+// ── Camera state (for external Rust egui overlay W2S projection) ─────────
+struct IpcCamera {
+    float camX = 0.f, camY = 0.f;
+    float angleDeg = 0.f;
+    float zoom = 1.f;
+    float pixelX = 0.f, pixelY = 0.f, pixelW = 0.f, pixelH = 0.f;
+    float screenW = 0.f, screenH = 0.f;
+    float fps = 0.f;
+};
+
+void IpcBridge_PublishCamera(const IpcCamera& cam);
+
 // Auth/session state.
 const char* IpcBridge_GetUserId();
 bool        IpcBridge_IsAuthenticated();

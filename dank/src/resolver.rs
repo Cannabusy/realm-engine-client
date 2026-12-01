@@ -20,12 +20,11 @@ pub struct ResolvedMetadata {
     pub method_count: usize,
 }
 
-/// Get the app data directory for cached metadata.
+/// Get the metadata cache directory (`Documents\dankrealm\il2cpp-meta`).
 pub fn cache_dir() -> PathBuf {
-    let base = std::env::var("LOCALAPPDATA")
-        .or_else(|_| std::env::var("USERPROFILE").map(|h| format!("{h}\\AppData\\Local")))
-        .unwrap_or_else(|_| ".".to_string());
-    PathBuf::from(base).join("DankRealm").join("il2cpp-meta")
+    crate::logger::dankrealm_dir()
+        .unwrap_or_else(|| PathBuf::from("."))
+        .join("il2cpp-meta")
 }
 
 /// Hash GameAssembly.dll for version fingerprinting.

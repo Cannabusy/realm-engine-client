@@ -32,6 +32,7 @@ int BuildPlayer(char* buf, int bufSize);
 int BuildHotkeyEvent(char* buf, int bufSize, const char* pluginId, const char* action, bool value);
 int BuildThreats(char* buf, int bufSize, const char* threats);
 int BuildAim(char* buf, int bufSize, const char* payload);
+int BuildCamera(char* buf, int bufSize, const IpcCamera& cam);
 
 // The ONE home that serializes threat objects to the compact wire string
 // (see THREAT_SCHEMA_VERSION above). Returns bytes written, or -1 on failure.

@@ -12,8 +12,8 @@
     "windows": [
       {
         "title": "Dank Realm",
-        "width": 1180,
-        "height": 760,
+        "width": 940,
+        "height": 620,
         "minWidth": 940,
         "minHeight": 620,
         "resizable": true,

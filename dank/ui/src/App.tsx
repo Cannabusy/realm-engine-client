@@ -334,7 +334,18 @@ function Sidebar({ active, onSelect }: { active: TabId; onSelect: (id: TabId) =>
    ═══════════════════════════════════════════════════════════════════════════ */
 
 function TopBar({ status, onLaunch, onTab }: { status: AppStatus; onLaunch: () => void; onTab: (t: TabId) => void }) {
+  const [copiedLogs, setCopiedLogs] = useState(false);
   const label = status.gameRunning ? (status.dllInjected ? "Connected" : "Injecting…") : "Launch Exalt";
+  const handleCopyLogs = async () => {
+    try {
+      const logs = await invoke<string>("get_logs");
+      await navigator.clipboard.writeText(logs || "(no logs yet)");
+      setCopiedLogs(true);
+      setTimeout(() => setCopiedLogs(false), 1500);
+    } catch (e) {
+      console.error("Failed to copy logs:", e);
+    }
+  };
   return (
     <div className="topbar">
       <div className="topbar-left">
@@ -349,6 +360,9 @@ function TopBar({ status, onLaunch, onTab }: { status: AppStatus; onLaunch: () =
           <span className="launch-text">{label}</span>
         </button>
         <button className="topbar-quick-btn" onClick={() => onTab("plugins")}>Plugins</button>
+        <button className="topbar-quick-btn" onClick={handleCopyLogs} title="Copy recent diagnostic logs to clipboard">
+          {copiedLogs ? "Copied!" : "Copy Logs"}
+        </button>
       </div>
     </div>
   );

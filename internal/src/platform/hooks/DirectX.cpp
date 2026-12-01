@@ -32,6 +32,7 @@
 #include "keybinds.h"
 #include "gui/tabs/WorldTAB.h"
 #include "DiagTiming.h"
+#include "IpcBridge.h"
 
 namespace {
 
@@ -87,6 +88,26 @@ void DrawFpsOverlayTopCameraRect()
 	}
 
 	const float fps = ImGui::GetIO().Framerate;
+	{
+		static ULONGLONG s_lastCamPushMs = 0;
+		const ULONGLONG nowMs = GetTickCount64();
+		if (nowMs - s_lastCamPushMs >= 33) {
+			s_lastCamPushMs = nowMs;
+			IpcCamera cam{};
+			cam.camX = CameraTAB::GetCamWorldX();
+			cam.camY = CameraTAB::GetCamWorldY();
+			cam.angleDeg = CameraTAB::GetAngle();
+			cam.zoom = CameraTAB::GetZoom();
+			cam.pixelX = prX;
+			cam.pixelY = prY;
+			cam.pixelW = prW;
+			cam.pixelH = prH;
+			cam.screenW = screenW;
+			cam.screenH = screenH;
+			cam.fps = fps;
+			IpcBridge_PublishCamera(cam);
+		}
+	}
 	char buf[48];
 	std::snprintf(buf, sizeof(buf), "%.0f FPS", fps);
 
@@ -309,8 +330,11 @@ HRESULT __stdcall dPresent(IDXGISwapChain* __this, UINT SyncInterval, UINT Flags
 		ChatToast::Render();
 
 		ImGui::Render();
-		DirectX::pContext->OMSetRenderTargets(1, &pRenderTargetView, nullptr);
-		ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());
+		ImDrawData* drawData = ImGui::GetDrawData();
+		if (drawData && drawData->CmdListsCount > 0) {
+			DirectX::pContext->OMSetRenderTargets(1, &pRenderTargetView, nullptr);
+			ImGui_ImplDX11_RenderDrawData(drawData);
+		}
 		ReleaseSemaphore(DirectX::hRenderSemaphore, 1, nullptr);
 	}
 	if (diagOn) {

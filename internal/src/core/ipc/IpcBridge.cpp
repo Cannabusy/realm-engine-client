@@ -136,6 +136,17 @@ void IpcBridge_PublishAim(const IpcAim& aim)
     s_aimPending = true;
 }
 
+static std::mutex s_camMutex;
+static IpcCamera  s_cam;
+static bool       s_camPending = false;
+
+void IpcBridge_PublishCamera(const IpcCamera& cam)
+{
+    std::lock_guard<std::mutex> lk(s_camMutex);
+    s_cam        = cam;
+    s_camPending = true;
+}
+
 // Room for the compact versioned payload (see IpcMessages::EncodeThreats):
 // "<version>;<ground>;<threats>;<T>" — +4 over the raw segments for the leading
 // "1;" and trailing ";<T>" tokens.
@@ -181,6 +192,20 @@ static bool WriteAim(HANDLE hPipe, char* msgBuf, int msgBufSize)
     if (IpcMessages::EncodeAim(payload, sizeof(payload), local) < 0)
         return true;   // encode failure — skip this tick
     const int len = IpcMessages::BuildAim(msgBuf, msgBufSize, payload);
+    return IpcFraming::WriteMessage(hPipe, msgBuf, len);
+}
+
+static bool WriteCamera(HANDLE hPipe, char* msgBuf, int msgBufSize)
+{
+    IpcCamera local{};
+    {
+        std::lock_guard<std::mutex> lk(s_camMutex);
+        if (!s_camPending) return true;
+        s_camPending = false;
+        local = s_cam;
+    }
+    const int len = IpcMessages::BuildCamera(msgBuf, msgBufSize, local);
+    if (len < 0) return true;
     return IpcFraming::WriteMessage(hPipe, msgBuf, len);
 }
 
@@ -291,22 +316,17 @@ DWORD WINAPI IpcBridgeThread(LPVOID)
         bool connected = true;
         bool sentUnresolvedClasses = false;
 
+        std::vector<std::string> pluginToggleEvents;
+        std::vector<PendingEvent> drained;
+        std::vector<std::string> navigationStatuses;
+        pluginToggleEvents.reserve(8);
+        drained.reserve(16);
+        navigationStatuses.reserve(8);
+
         while (connected && !s_shutdown) {
-            // DRAIN the pipe every iteration. This used to read exactly ONE message
-            // per pass, and the pass ends in Sleep(25) — so intake was hard-capped at
-            // ~38 messages/second no matter how many were queued. Every plugin shares
-            // this one lane (the Farmer alone sends walkTargetX/Y/Active at 10 Hz = 30/s,
-            // before auto-dodge's per-MOVE anchor pushes, aim/lock ids, autofire, ...),
-            // so production routinely exceeded the drain rate and the backlog grew
-            // MONOTONICALLY for the whole session: commands were applied tens of
-            // seconds after the script issued them, worsening the longer it ran.
-            // Symptom was "every action takes ~30 s to happen", and it made every
-            // feature look independently broken because they all queue here.
-            // ReadMessage is non-blocking (PeekNamedPipe, returns 0 when empty), so
-            // this terminates as soon as the pipe is dry. The cap only stops a flood
-            // from starving the heartbeat/telemetry writes below.
+            bool didWork = false;
             constexpr int kMaxDrainPerIteration = 256;
-            for (int drained = 0; drained < kMaxDrainPerIteration; ++drained) {
+            for (int drainedCount = 0; drainedCount < kMaxDrainPerIteration; ++drainedCount) {
                 int readLen = IpcFraming::ReadMessage(hPipe, readBuf, sizeof(readBuf) - 1);
                 if (readLen < 0) {
                     DbgLog("Server disconnected.");
@@ -314,6 +334,7 @@ DWORD WINAPI IpcBridgeThread(LPVOID)
                     break;
                 }
                 if (readLen == 0) break;          // pipe empty — nothing more queued
+                didWork = true;
                 readBuf[readLen] = '\0';
                 if (!HandleControlMessage(readBuf, hPipe, msgBuf, sizeof(msgBuf)))
                     DispatchCommand(readBuf);
@@ -354,9 +375,10 @@ DWORD WINAPI IpcBridgeThread(LPVOID)
                 break;
             }
 
-            std::vector<std::string> pluginToggleEvents;
+            pluginToggleEvents.clear();
             FeatureRuntime::CollectPluginToggleHotkeyEvents(pluginToggleEvents);
             for (const auto& pluginId : pluginToggleEvents) {
+                didWork = true;
                 if (!WriteHotkeyEvent(hPipe, msgBuf, sizeof(msgBuf), pluginId.c_str(), "togglePlugin", true)) {
                     connected = false;
                     break;
@@ -365,17 +387,21 @@ DWORD WINAPI IpcBridgeThread(LPVOID)
             if (!connected) break;
 
             const int noclipEnabled = FeatureState::ConsumePendingPlayerNoclipEnabled();
-            if (noclipEnabled >= 0 && !WriteHotkeyEvent(hPipe, msgBuf, sizeof(msgBuf), "player-noclip", "noclipEnabled", noclipEnabled != 0)) {
-                connected = false;
-                break;
+            if (noclipEnabled >= 0) {
+                didWork = true;
+                if (!WriteHotkeyEvent(hPipe, msgBuf, sizeof(msgBuf), "player-noclip", "noclipEnabled", noclipEnabled != 0)) {
+                    connected = false;
+                    break;
+                }
             }
 
-            std::vector<PendingEvent> drained;
+            drained.clear();
             {
                 std::lock_guard<std::mutex> lk(s_pendingEventsMutex);
                 if (!s_pendingEvents.empty()) drained.swap(s_pendingEvents);
             }
             for (const auto& ev : drained) {
+                didWork = true;
                 if (!WriteHotkeyEvent(hPipe, msgBuf, sizeof(msgBuf), ev.pluginId, ev.action, true)) {
                     connected = false;
                     break;
@@ -383,12 +409,13 @@ DWORD WINAPI IpcBridgeThread(LPVOID)
             }
             if (!connected) break;
 
-            std::vector<std::string> navigationStatuses;
+            navigationStatuses.clear();
             {
                 std::lock_guard<std::mutex> guard(s_navStatusMutex);
-                navigationStatuses.swap(s_navStatuses);
+                if (!s_navStatuses.empty()) navigationStatuses.swap(s_navStatuses);
             }
             for (const auto& status : navigationStatuses) {
+                didWork = true;
                 if (!IpcFraming::WriteMessage(hPipe, status.c_str(), static_cast<int>(status.size()))) {
                     connected = false;
                     break;
@@ -406,6 +433,11 @@ DWORD WINAPI IpcBridgeThread(LPVOID)
                 break;
             }
 
+            if (!WriteCamera(hPipe, msgBuf, sizeof(msgBuf))) {
+                connected = false;
+                break;
+            }
+
             if (!sentUnresolvedClasses && RuntimeOffsets::HasGivenUp()) {
                 sentUnresolvedClasses = true;
                 const char* classes = RuntimeOffsets::GetUnresolvedClassNames();
@@ -414,7 +446,7 @@ DWORD WINAPI IpcBridgeThread(LPVOID)
                     IpcFraming::WriteMessage(hPipe, msgBuf, len);
                 }
             }
-            Sleep(25);
+            Sleep(didWork ? 1 : 4);
         }
 
         s_conn = {};

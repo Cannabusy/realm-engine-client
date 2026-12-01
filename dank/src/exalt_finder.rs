@@ -49,6 +49,35 @@ pub fn find_exalt_dir() -> io::Result<PathBuf> {
     ))
 }
 
+/// Locate `RotMG Exalt Launcher.exe` so Launch Exalt opens the official launcher
+/// instead of invoking `RotMG Exalt.exe` directly without auth arguments.
+pub fn find_launcher_exe(game_dir: Option<&Path>) -> Option<PathBuf> {
+    const LAUNCHER_EXE: &str = "RotMG Exalt Launcher.exe";
+    let mut candidates: Vec<PathBuf> = Vec::new();
+
+    if let Some(dir) = game_dir {
+        candidates.push(dir.join(LAUNCHER_EXE));
+        if let Some(parent) = dir.parent() {
+            candidates.push(parent.join(LAUNCHER_EXE));
+        }
+    }
+    if let Ok(pf) = env::var("ProgramFiles") {
+        candidates.push(PathBuf::from(&pf).join("RotMG Exalt Launcher").join(LAUNCHER_EXE));
+    }
+    if let Ok(pf86) = env::var("ProgramFiles(x86)") {
+        candidates.push(PathBuf::from(&pf86).join("RotMG Exalt Launcher").join(LAUNCHER_EXE));
+    }
+    if let Ok(la) = env::var("LOCALAPPDATA") {
+        candidates.push(PathBuf::from(&la).join("Programs").join("RotMG Exalt Launcher").join(LAUNCHER_EXE));
+        candidates.push(PathBuf::from(&la).join("RealmOfTheMadGod").join(LAUNCHER_EXE));
+    }
+    if let Ok(home) = env::var("USERPROFILE") {
+        candidates.push(PathBuf::from(&home).join("Documents").join("RealmOfTheMadGod").join(LAUNCHER_EXE));
+    }
+
+    candidates.into_iter().find(|p| p.is_file())
+}
+
 /// Check whether a candidate directory contains the game executable.
 fn is_valid_game_dir(dir: &Path) -> bool {
     dir.join(GAME_EXE).is_file()

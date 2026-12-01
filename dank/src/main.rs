@@ -5,6 +5,8 @@
 //! and feature toggling. Spawns background tasks for the named-pipe IPC server
 //! and the TCP relay proxy.
 
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
 #[macro_use]
 mod logger;
 mod exalt_finder;
@@ -176,30 +178,19 @@ async fn launch_game(
     };
     game_hooker::install_hook(&game_dir, dll_dir.as_deref()).map_err(|e| format!("Hook install failed: {e}"))?;
 
-    // 3. Launch the game executable
-    let exe = game_dir.join("RotMG Exalt.exe");
-    if !exe.exists() {
-        return Err(format!("Game executable not found at {}", exe.display()));
-    }
+    // 3. Open the official RotMG Exalt Launcher (never invoke RotMG Exalt.exe
+    // directly without launcher auth arguments, which crashes / fails to log in).
+    let launcher = exalt_finder::find_launcher_exe(Some(&game_dir))
+        .ok_or_else(|| "RotMG Exalt Launcher.exe not found.".to_string())?;
 
-    let _ = app.emit("launch-progress", "Starting game…");
-    let child = std::process::Command::new(&exe)
-        .current_dir(&game_dir)
+    let _ = app.emit("launch-progress", "Opening RotMG Exalt Launcher…");
+    let launcher_dir = launcher.parent().unwrap_or(&game_dir);
+    std::process::Command::new(&launcher)
+        .current_dir(launcher_dir)
         .spawn()
-        .map_err(|e| format!("Failed to start game: {e}"))?;
+        .map_err(|e| format!("Failed to start launcher: {e}"))?;
 
-    let pid = child.id();
-
-    // 4. Update state — actual DLL injection is deferred until the first NEWTICK
-    // packet in proxy.rs so IL2CPP gameplay classes are initialized first.
-    {
-        let mut s = state.inner.lock().unwrap();
-        s.game_pid = Some(pid);
-        s.dll_injected = false;
-        s.injection_in_progress = false;
-    }
-
-    let _ = app.emit("launch-progress", "Waiting for in-game NEWTICK to inject DLL…");
+    let _ = app.emit("launch-progress", "Launcher opened — waiting for RotMG Exalt.exe…");
     Ok(get_status(state))
 }
 
@@ -223,6 +214,12 @@ async fn inject_dll(
     s.dll_injected = true;
     s.dll_path = Some(path);
     Ok(())
+}
+
+/// Return recent diagnostic log lines for the GUI "Copy Logs" button.
+#[tauri::command]
+fn get_logs() -> String {
+    logger::read_recent_logs()
 }
 
 fn should_cache_feature(key: &str) -> bool {
@@ -482,14 +479,11 @@ fn check_game_version(state: State<'_, AppState>) -> Result<serde_json::Value, S
     Err("Could not determine game version".into())
 }
 
-/// Get the config directory (%APPDATA%/DankRealm/).
+/// Get the config directory (`Documents\dankrealm`).
 fn config_dir() -> std::io::Result<PathBuf> {
-    let appdata = std::env::var("APPDATA")
-        .map(PathBuf::from)
-        .map_err(|e| std::io::Error::new(std::io::ErrorKind::NotFound, e))?;
-    let dir = appdata.join("DankRealm");
-    std::fs::create_dir_all(&dir)?;
-    Ok(dir)
+    logger::dankrealm_dir().ok_or_else(|| {
+        std::io::Error::new(std::io::ErrorKind::NotFound, "Could not resolve Documents/dankrealm")
+    })
 }
 
 /// Save plugin settings to %APPDATA%/DankRealm/plugin-config.json.
@@ -534,13 +528,10 @@ pub struct DllState {
 
 // ── Helpers ───────────────────────────────────────────────────────────────
 
-/// Extract an embedded binary resource to `%LOCALAPPDATA%\DankRealm\bin\<name>` if needed.
+/// Extract an embedded binary resource to `Documents\dankrealm\bin\<name>` if needed.
 #[cfg(not(debug_assertions))]
 fn extract_embedded_dll(name: &str, bytes: &[u8]) -> Option<PathBuf> {
-    let base = std::env::var_os("LOCALAPPDATA")
-        .map(PathBuf::from)
-        .unwrap_or_else(std::env::temp_dir);
-    let dir = base.join("DankRealm").join("bin");
+    let dir = logger::dankrealm_dir()?.join("bin");
     std::fs::create_dir_all(&dir).ok()?;
     let dest = dir.join(name);
     let needs_write = match std::fs::read(&dest) {
@@ -688,6 +679,13 @@ fn spawn_game_watcher(app: AppHandle) {
                         s.unresolved_classes.clear();
                         s.pending_hotkeys.clear();
                         last_pid = None;
+                        if let Some(dir) = s.game_dir.clone() {
+                            if let Err(e) = game_hooker::uninstall_hook(&dir) {
+                                eprintln!("[hooker] Auto-clean on game exit failed: {e}");
+                            } else {
+                                eprintln!("[hooker] Auto-cleaned winhttp.dll from {}", dir.display());
+                            }
+                        }
                     }
                 }
             }
@@ -780,7 +778,18 @@ fn main() {
             check_game_version,
             save_plugin_config,
             load_plugin_config,
+            get_logs,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running DankRealm");
+        .build(tauri::generate_context!())
+        .expect("error while building DankRealm")
+        .run(|app_handle, event| {
+            if let tauri::RunEvent::Exit = event {
+                if let Some(state) = app_handle.try_state::<AppState>() {
+                    let game_dir = state.inner.lock().unwrap().game_dir.clone();
+                    if let Some(dir) = game_dir {
+                        let _ = game_hooker::uninstall_hook(&dir);
+                    }
+                }
+            }
+        });
 }
