@@ -19,6 +19,8 @@
 //! - Server → Client: `c91d9eec420160730d825604e0`
 
 use serde::Serialize;
+use std::collections::HashMap;
+use std::time::Instant;
 
 // ═══════════════════════════════════════════════════════════════════════════
 // RC4 CIPHER
@@ -317,25 +319,123 @@ pub struct ProxyPluginConfig {
     // Anti-debuff flags (each bit = one debuff type to block)
     pub anti_debuff_effects1_mask: u32,  // mask for STAT_EFFECTS (29)
     pub anti_debuff_effects2_mask: u32,  // mask for STAT_EFFECTS2 (95)
+    // Spoofing
+    pub spoof_name: bool,
+    pub displayed_name: String,
+    pub spoof_stars: bool,
+    pub displayed_stars: i32,
+    pub spoof_guild: bool,
+    pub displayed_guild: String,
+    // Anti-Lag
+    pub anti_lag_enabled: bool,
+    pub strip_particles: bool,
+    pub strip_projectile_visuals: bool,
+    pub hide_other_players: bool,
+    pub show_guild_players: bool,
+    pub ally_player_size: i32,
+    pub local_player_size: i32,
+    pub pet_visibility: i32, // 0=Show All, 1=Hide Ally, 2=Hide All
+    // Chat Filter
+    pub chat_filter_enabled: bool,
+    pub block_ads: bool,
+    pub block_oryx: bool,
+    pub block_server_msg: bool,
+    // Auto-Nexus
+    pub auto_nexus_enabled: bool,
+    pub auto_nexus_hp_pct: i32,
+    pub auto_nexus_burst_guard: bool,
+    pub auto_nexus_proj_predict: bool,
+    pub auto_nexus_pred_time_ms: i32,
+    // Killaura
+    pub killaura_enabled: bool,
+    pub killaura_rewrite_outbound: bool,
+    pub killaura_spoof_player_pos: bool,
+    // Auto Follow
+    pub follow_entity_active: bool,
+    pub follow_entity_name: String,
+    // Auto Loot
+    pub auto_loot_enabled: bool,
+    pub big_loot_bags: bool,
+    pub bag_scale: i32,
+    pub bag_scale_filter: i32, // 0=All, 1=Soulbound+, 2=Rare(Blue/Red/White/Gold/Orange), 3=White&Red
+    pub public_delay: bool,
+    pub loot_hp_pots: bool,
+    pub loot_mp_pots: bool,
+    pub loot_stat_pots: bool,
+    pub loot_uts: bool,
+    pub loot_marks: bool,
+    pub loot_eggs: bool,
+    // Diagnostics
+    pub packet_logger_enabled: bool,
+    pub log_server: bool,
+    pub log_client: bool,
+    pub damage_sniffer_enabled: bool,
+    pub log_hits: bool,
 }
 
 impl Default for ProxyPluginConfig {
     fn default() -> Self {
         ProxyPluginConfig {
-            glow_mode: GlowMode::Red,
+            glow_mode: GlowMode::Off,
             anti_debuff_effects1_mask: 0,
             anti_debuff_effects2_mask: 0,
+            spoof_name: false,
+            displayed_name: "Streamer".to_string(),
+            spoof_stars: false,
+            displayed_stars: 0,
+            spoof_guild: false,
+            displayed_guild: String::new(),
+            anti_lag_enabled: false,
+            strip_particles: true,
+            strip_projectile_visuals: true,
+            hide_other_players: false,
+            show_guild_players: true,
+            ally_player_size: 100,
+            local_player_size: 100,
+            pet_visibility: 0,
+            chat_filter_enabled: false,
+            block_ads: true,
+            block_oryx: false,
+            block_server_msg: false,
+            auto_nexus_enabled: true,
+            auto_nexus_hp_pct: 30,
+            auto_nexus_burst_guard: true,
+            auto_nexus_proj_predict: true,
+            auto_nexus_pred_time_ms: 250,
+            killaura_enabled: false,
+            killaura_rewrite_outbound: false,
+            killaura_spoof_player_pos: true,
+            follow_entity_active: false,
+            follow_entity_name: String::new(),
+            auto_loot_enabled: false,
+            big_loot_bags: false,
+            bag_scale: 175,
+            bag_scale_filter: 0,
+            public_delay: false,
+            loot_hp_pots: true,
+            loot_mp_pots: false,
+            loot_stat_pots: true,
+            loot_uts: true,
+            loot_marks: false,
+            loot_eggs: false,
+            packet_logger_enabled: false,
+            log_server: true,
+            log_client: false,
+            damage_sniffer_enabled: false,
+            log_hits: false,
         }
     }
 }
 
-// Glow stat IDs (used by rewrite engine — currently disabled)
-#[allow(dead_code)] const STAT_GLOWING: u8 = 59;
-#[allow(dead_code)] const STAT_SUPPORTER: u8 = 99;
-#[allow(dead_code)] const RED_GLOW_VALUE: i32 = 100;
-#[allow(dead_code)] const PURPLE_GLOW_VALUE: i32 = 1;
-#[allow(dead_code)] const STAT_EFFECTS: u8 = 29;
-#[allow(dead_code)] const STAT_EFFECTS2: u8 = 95;
+// Stat IDs used by rewrite engine
+const STAT_SIZE: u8 = 2;
+const STAT_PET_INSTANCE_ID: u8 = 77;
+const STAT_GLOWING: u8 = 59;
+const STAT_SUPPORTER: u8 = 99;
+const RED_GLOW_VALUE: i32 = 100;
+const PURPLE_GLOW_VALUE: i32 = 1;
+const STAT_EFFECTS: u8 = 29;
+const STAT_EFFECTS2: u8 = 95;
 
 // ═══════════════════════════════════════════════════════════════════════════
 // STAT TYPES
@@ -377,12 +477,24 @@ const STAT_BACKPACK0: u8 = 131;
 
 const PKT_FAILURE: u8 = 0;
 const PKT_NEWTICK: u8 = 10;
+const PKT_SHOWEFFECT: u8 = 11;
+const PKT_GOTO: u8 = 18;
+const PKT_PLAYERSHOOT: u8 = 30;
+const PKT_ENEMYSHOOT: u8 = 35;
 const PKT_UPDATE: u8 = 42;
 const PKT_TEXT: u8 = 44;
 const PKT_RECONNECT: u8 = 45;
 const PKT_DEATH: u8 = 46;
+const PKT_ALLYSHOOT: u8 = 49;
+const PKT_INVENTORYSWAP: u8 = 55;
+const PKT_MOVE: u8 = 62;
+const PKT_AOE: u8 = 64;
+const PKT_HELLO: u8 = 74;
+const PKT_DAMAGE: u8 = 75;
+const PKT_PLAYERHIT: u8 = 90;
 const PKT_MAPINFO: u8 = 92;
 const PKT_CREATESUCCESS: u8 = 101;
+pub const PKT_ESCAPE: u8 = 105;
 
 // ═══════════════════════════════════════════════════════════════════════════
 // OBJECT TYPE → CLASS NAME
@@ -538,11 +650,11 @@ impl PlayerState {
                     self.has_backpack = true;
                     eprintln!("[parser] Backpack detected from slot stat {}", s);
                 }
-                // Determine tier from which slots are populated
+                // Determine tier from which slots are populated (0=none, 8=bp, 16=bp+ext)
                 if s >= STAT_BACKPACK0 + 8 {
-                    self.backpack_tier = self.backpack_tier.max(2);
+                    self.backpack_tier = self.backpack_tier.max(16);
                 } else {
-                    self.backpack_tier = self.backpack_tier.max(1);
+                    self.backpack_tier = self.backpack_tier.max(8);
                 }
             }
             _ => {} // Ignore other stats
@@ -554,15 +666,82 @@ impl PlayerState {
 // PARSED EVENTS
 // ═══════════════════════════════════════════════════════════════════════════
 
-/// Events emitted when packets are parsed. The proxy forwards these to AppState.
+#[derive(Debug, Clone)]
+pub struct TrackedEntity {
+    pub object_id: i32,
+    pub object_type: u16,
+    pub x: f32,
+    pub y: f32,
+    pub hp: i32,
+    pub max_hp: i32,
+    pub name: String,
+    pub bag_slots: [i32; 8],
+    pub spawned_at: Instant,
+}
+
+#[derive(Debug, Clone)]
+pub struct LootSwapRequest {
+    pub x: f32,
+    pub y: f32,
+    pub bag_id: i32,
+    pub bag_slot: i32,
+    pub bag_item: i32,
+    pub dest_slot: i32,
+    pub dest_item: i32,
+    pub tick_id: i32,
+}
+
+#[derive(Debug, Clone)]
+pub struct TrackedProjectile {
+    pub owner_id: i32,
+    pub bullet_id: u16,
+    pub bullet_type: u8,
+    pub x: f32,
+    pub y: f32,
+    pub angle: f32,
+    pub damage: i16,
+    pub spawned_at: Instant,
+}
+
+/// Events emitted when packets are parsed. The proxy forwards these to AppState / DLL.
 #[derive(Debug, Clone)]
 pub enum ParsedEvent {
+    /// Client sent HELLO (new map connection).
+    ClientHello,
+    /// Server tick arrived (signals player is in-world; triggers DLL injection).
+    NewTick,
     /// Player stats changed (emitted on every UPDATE/NEWTICK that touches our object).
     PlayerUpdate(PlayerState),
     /// Entered a new map.
     MapInfo {
+        width: i32,
+        height: i32,
         name: String,
         display_name: String,
+    },
+    /// Enemy shot spawned.
+    EnemyShoot {
+        owner_id: i32,
+        bullet_id: u16,
+        bullet_type: u8,
+        x: f32,
+        y: f32,
+        angle: f32,
+        damage: i16,
+    },
+    /// AoE hazard spawned.
+    Aoe {
+        x: f32,
+        y: f32,
+        radius: f32,
+        damage: u16,
+        effect: u8,
+        duration: f32,
+    },
+    /// Client reported taking a bullet hit.
+    PlayerHit {
+        bullet_id: u16,
+        owner_id: i32,
     },
     /// Server redirect.
     Reconnect {
@@ -581,20 +760,39 @@ pub enum ParsedEvent {
         name: String,
         text: String,
     },
+    /// Auto-loot INVENTORYSWAP request to send C→S.
+    LootSwap(LootSwapRequest),
+    /// Incoming damage to the local player (for Damage Sniffer UI).
+    IncomingDamage {
+        source: String,
+        damage: u16,
+        kill: bool,
+    },
 }
 
 /// Upsert an integer stat in a stats list. Returns true if modified.
-#[allow(dead_code)]
-fn upsert_int_stat(stats: &mut Vec<(u8, i32, String)>, stat_id: u8, value: i32) -> bool {
-    if let Some(entry) = stats.iter_mut().find(|(id, _, _)| *id == stat_id) {
+fn upsert_int_stat(stats: &mut Vec<(u8, i32, String, i32)>, stat_id: u8, value: i32) -> bool {
+    if let Some(entry) = stats.iter_mut().find(|(id, _, _, _)| *id == stat_id) {
         if entry.1 != value {
             entry.1 = value;
             return true;
         }
         return false;
     }
-    // Stat not present — append it.
-    stats.push((stat_id, value, String::new()));
+    stats.push((stat_id, value, String::new(), 0));
+    true
+}
+
+/// Upsert a string stat in a stats list. Returns true if modified.
+fn upsert_str_stat(stats: &mut Vec<(u8, i32, String, i32)>, stat_id: u8, value: &str) -> bool {
+    if let Some(entry) = stats.iter_mut().find(|(id, _, _, _)| *id == stat_id) {
+        if entry.2 != value {
+            entry.2 = value.to_string();
+            return true;
+        }
+        return false;
+    }
+    stats.push((stat_id, 0, value.to_string(), 0));
     true
 }
 
@@ -624,12 +822,23 @@ pub struct ProxySession {
     /// Accumulated player state.
     pub player: PlayerState,
 
-    /// Proxy-side plugin config — controls glow, anti-debuffs, etc.
+    /// All visible entities in the current map (keyed by objectId).
+    pub entities: HashMap<i32, TrackedEntity>,
+
+    /// Active enemy projectiles (keyed by (ownerId, bulletId)) for Auto-Nexus hit ledger.
+    pub projectiles: HashMap<(i32, u16), TrackedProjectile>,
+
+    /// Proxy-side plugin config — controls glow, anti-debuffs, spoofing, etc.
     pub plugin_config: ProxyPluginConfig,
 
-    /// Pending reconnect target — set when a RECONNECT packet is rewritten.
-    /// The proxy reads this to know where to connect the next incoming session.
+    /// Pending reconnect target — set when a RECONNECT packet is parsed.
     pub pending_reconnect: Option<ReconnectTarget>,
+
+    /// Auto-loot state: last swap timestamp, cooldown map per (bag_id, bag_slot), and map safety.
+    last_loot_swap_at: Option<Instant>,
+    swapped_bag_slots: HashMap<(i32, i32), Instant>,
+    last_tick_id: i32,
+    in_safe_zone: bool,
 }
 
 /// Target server for a pending RECONNECT.
@@ -657,9 +866,114 @@ impl ProxySession {
             server_buf: Vec::with_capacity(65536),
             client_buf: Vec::with_capacity(65536),
             player: PlayerState::default(),
+            entities: HashMap::with_capacity(512),
+            projectiles: HashMap::with_capacity(512),
             plugin_config: ProxyPluginConfig::default(),
             pending_reconnect: None,
+            last_loot_swap_at: None,
+            swapped_bag_slots: HashMap::new(),
+            last_tick_id: 0,
+            in_safe_zone: false,
         }
+    }
+
+    /// Process raw server→client bytes: decrypt, parse, optionally suppress or
+    /// rewrite packets, and re-encrypt into `out_bytes` for immediate forwarding.
+    pub fn process_server_chunk(&mut self, raw: &[u8]) -> (Vec<u8>, Vec<ParsedEvent>) {
+        self.server_buf.extend_from_slice(raw);
+        let mut events = Vec::new();
+        let mut out_bytes = Vec::with_capacity(raw.len());
+
+        loop {
+            if self.server_buf.len() < 4 { break; }
+            let pkt_len = u32::from_be_bytes([
+                self.server_buf[0], self.server_buf[1],
+                self.server_buf[2], self.server_buf[3],
+            ]) as usize;
+            if pkt_len < 5 || pkt_len > 1_000_000 {
+                self.server_buf.clear();
+                break;
+            }
+            if self.server_buf.len() < pkt_len { break; }
+
+            let mut pkt = self.server_buf[..pkt_len].to_vec();
+            self.server_buf.drain(..pkt_len);
+
+            // Decrypt body using server_recv_cipher.
+            self.server_recv_cipher.cipher(&mut pkt, 5);
+            let pkt_id = pkt[4];
+            let body = &pkt[5..];
+
+            if self.plugin_config.packet_logger_enabled && self.plugin_config.log_server {
+                crate::dlog!("[pkt-log S→C] id={} len={}", pkt_id, pkt_len);
+            }
+
+            // Parse for world/player state & events.
+            self.dispatch_server_packet(pkt_id, body, &mut events);
+
+            // Check packet suppression (Chat Filter / Anti-Lag).
+            if self.should_suppress_server_packet(pkt_id, body) {
+                continue;
+            }
+
+            // Check packet modification (Glow / Anti-Debuffs / Spoofing).
+            if let Some(new_body) = self.rewrite_server_packet(pkt_id, body) {
+                let new_len = (5 + new_body.len()) as u32;
+                let mut out_pkt = Vec::with_capacity(new_len as usize);
+                out_pkt.extend_from_slice(&new_len.to_be_bytes());
+                out_pkt.push(pkt_id);
+                out_pkt.extend_from_slice(&new_body);
+                self.client_send_cipher.cipher(&mut out_pkt, 5);
+                out_bytes.extend_from_slice(&out_pkt);
+            } else {
+                // Re-encrypt original body with client_send_cipher.
+                self.client_send_cipher.cipher(&mut pkt, 5);
+                out_bytes.extend_from_slice(&pkt);
+            }
+        }
+
+        (out_bytes, events)
+    }
+
+    fn should_suppress_server_packet(&self, pkt_id: u8, body: &[u8]) -> bool {
+        if pkt_id == PKT_SHOWEFFECT && self.plugin_config.anti_lag_enabled && self.plugin_config.strip_particles {
+            return true;
+        }
+        if pkt_id == PKT_ALLYSHOOT && self.plugin_config.anti_lag_enabled && self.plugin_config.strip_projectile_visuals {
+            return true;
+        }
+        if pkt_id == PKT_TEXT && self.plugin_config.chat_filter_enabled {
+            let mut r = PacketReader::new(body);
+            let name = r.read_string();
+            let _obj_id = r.read_i32();
+            let _stars = r.read_i16();
+            let _bubble = r.read_byte();
+            let _recipient = r.read_string();
+            let text = r.read_string();
+            let lower = text.to_lowercase();
+            let name_lower = name.trim().to_lowercase();
+            if self.plugin_config.block_oryx && name_lower.contains("oryx") {
+                return true;
+            }
+            if self.plugin_config.block_server_msg
+                && (name_lower.is_empty() || name_lower == "*" || name_lower.starts_with('#') || name_lower == "[server]")
+            {
+                return true;
+            }
+            if self.plugin_config.block_ads {
+                if lower.contains("dsc.gg")
+                    || lower.contains("discord.gg")
+                    || lower.contains(".gg/")
+                    || lower.contains("famazon")
+                    || lower.contains("rotmg.club")
+                    || lower.contains("oryxshop")
+                    || (lower.contains("<sprite name=shiny>") && (lower.contains(".gg") || lower.contains("cheap") || lower.contains("services")))
+                {
+                    return true;
+                }
+            }
+        }
+        false
     }
 
     /// Feed raw TCP bytes received FROM THE GAME SERVER.
@@ -731,12 +1045,19 @@ impl ProxySession {
 
     /// Attempt to rewrite a server packet body for proxy-side plugins.
     /// Returns Some(new_body) if modified, None to use original.
-    /// NOTE: Currently unused (passthrough mode). Will be re-enabled when
-    /// the rewrite architecture is finalized.
-    #[allow(dead_code)]
     fn rewrite_server_packet(&mut self, pkt_id: u8, body: &[u8]) -> Option<Vec<u8>> {
+        let needs_stat_rewrite = self.plugin_config.glow_mode != GlowMode::Off
+            || self.plugin_config.anti_debuff_effects1_mask != 0
+            || self.plugin_config.anti_debuff_effects2_mask != 0
+            || self.plugin_config.spoof_name
+            || self.plugin_config.spoof_stars
+            || self.plugin_config.spoof_guild
+            || self.plugin_config.anti_lag_enabled
+            || (self.plugin_config.auto_loot_enabled && self.plugin_config.big_loot_bags);
+        if !needs_stat_rewrite {
+            return None;
+        }
         match pkt_id {
-            PKT_RECONNECT => self.rewrite_reconnect(body),
             PKT_UPDATE => self.rewrite_update(body),
             PKT_NEWTICK => self.rewrite_newtick(body),
             _ => None,
@@ -814,7 +1135,7 @@ impl ProxySession {
         for _ in 0..obj_count {
             let obj_type = r.read_u16();
             w.write_u16(obj_type);
-            let did_modify = self.read_and_rewrite_status(&mut r, &mut w);
+            let did_modify = self.read_and_rewrite_status(&mut r, &mut w, Some(obj_type));
             if did_modify { modified = true; }
         }
 
@@ -850,7 +1171,7 @@ impl ProxySession {
         w.write_i16(status_count);
         let mut modified = false;
         for _ in 0..status_count {
-            let did_modify = self.read_and_rewrite_status(&mut r, &mut w);
+            let did_modify = self.read_and_rewrite_status(&mut r, &mut w, None);
             if did_modify { modified = true; }
         }
 
@@ -865,14 +1186,14 @@ impl ProxySession {
     /// Read a Status from `r`, write it (possibly modified) to `w`.
     /// Returns true if any modifications were applied.
     #[allow(dead_code)]
-    fn read_and_rewrite_status(&self, r: &mut PacketReader, w: &mut PacketWriter) -> bool {
+    fn read_and_rewrite_status(&self, r: &mut PacketReader, w: &mut PacketWriter, obj_type: Option<u16>) -> bool {
         let obj_id = r.read_compressed_int();
         let x = r.read_float();
         let y = r.read_float();
         let stat_count = r.read_compressed_int().clamp(0, 500);
 
-        // Read all stats for this entity.
-        let mut stats: Vec<(u8, i32, String)> = Vec::with_capacity(stat_count as usize);
+        // Read all stats for this entity (preserving stack_count).
+        let mut stats: Vec<(u8, i32, String, i32)> = Vec::with_capacity(stat_count as usize);
         for _ in 0..stat_count {
             let stat_id = r.read_byte();
             let (int_val, str_val) = if is_string_stat(stat_id) {
@@ -881,11 +1202,7 @@ impl ProxySession {
                 (r.read_compressed_int(), String::new())
             };
             let stack_count = r.read_compressed_int();
-            stats.push((stat_id, int_val, str_val));
-            // Note: we drop stack_count in rewrite but that's fine — stack_count
-            // is always 0 for the stats we care about. For non-modified entities
-            // we won't reach here (see below).
-            let _ = stack_count;
+            stats.push((stat_id, int_val, str_val, stack_count));
         }
 
         let is_player = obj_id == self.player.object_id && self.player.object_id > 0;
@@ -904,6 +1221,47 @@ impl ProxySession {
             if self.plugin_config.anti_debuff_effects2_mask != 0 {
                 modified |= Self::apply_debuff_clear(&mut stats, STAT_EFFECTS2, self.plugin_config.anti_debuff_effects2_mask);
             }
+
+            // ── Name / Stars / Guild spoofing ──
+            if self.plugin_config.spoof_name && !self.plugin_config.displayed_name.is_empty() {
+                modified |= upsert_str_stat(&mut stats, STAT_NAME, &self.plugin_config.displayed_name);
+            }
+            if self.plugin_config.spoof_stars {
+                modified |= upsert_int_stat(&mut stats, STAT_STARS, self.plugin_config.displayed_stars);
+            }
+            if self.plugin_config.spoof_guild {
+                modified |= upsert_str_stat(&mut stats, STAT_GUILD_NAME, &self.plugin_config.displayed_guild);
+            }
+            if self.plugin_config.anti_lag_enabled && self.plugin_config.local_player_size != 100 {
+                modified |= upsert_int_stat(&mut stats, STAT_SIZE, self.plugin_config.local_player_size);
+            }
+        } else {
+            let resolved_obj_type = obj_type.or_else(|| self.entities.get(&obj_id).map(|e| e.object_type));
+            if self.plugin_config.auto_loot_enabled && self.plugin_config.big_loot_bags {
+                if resolved_obj_type.map(|t| should_scale_bag(t, self.plugin_config.bag_scale_filter)).unwrap_or(false) {
+                    modified |= upsert_int_stat(&mut stats, STAT_SIZE, self.plugin_config.bag_scale.clamp(50, 300));
+                }
+            }
+            if self.plugin_config.anti_lag_enabled {
+                let is_other_player = stats.iter().any(|(id, _, _, _)| *id == STAT_STARS);
+                if is_other_player {
+                    let guild_name = stats.iter()
+                        .find(|(id, _, _, _)| *id == STAT_GUILD_NAME)
+                        .map(|(_, _, s, _)| s.as_str())
+                        .unwrap_or("");
+                    let is_guildmate = !self.player.guild.is_empty() && guild_name == self.player.guild;
+                    if self.plugin_config.hide_other_players && !(is_guildmate && self.plugin_config.show_guild_players) {
+                        modified |= upsert_int_stat(&mut stats, STAT_SIZE, 0);
+                    } else if self.plugin_config.ally_player_size != 100 && !(is_guildmate && self.plugin_config.show_guild_players) {
+                        modified |= upsert_int_stat(&mut stats, STAT_SIZE, self.plugin_config.ally_player_size);
+                    }
+                } else if self.plugin_config.pet_visibility > 0 {
+                    let is_pet = stats.iter().any(|(id, _, _, _)| *id == STAT_PET_INSTANCE_ID);
+                    if is_pet {
+                        modified |= upsert_int_stat(&mut stats, STAT_SIZE, 0);
+                    }
+                }
+            }
         }
 
         // Write the status entry.
@@ -911,22 +1269,21 @@ impl ProxySession {
         w.write_float(x);
         w.write_float(y);
         w.write_compressed_int(stats.len() as i32);
-        for (sid, ival, sval) in &stats {
+        for (sid, ival, sval, stack_count) in &stats {
             w.write_byte(*sid);
             if is_string_stat(*sid) {
                 w.write_string(sval);
             } else {
                 w.write_compressed_int(*ival);
             }
-            w.write_compressed_int(0); // stackCount — always 0
+            w.write_compressed_int(*stack_count);
         }
 
         modified
     }
 
     /// Apply glow stat rewriting: upsert STAT_GLOWING and STAT_SUPPORTER.
-    #[allow(dead_code)]
-    fn apply_glow_rewrite(&self, stats: &mut Vec<(u8, i32, String)>) -> bool {
+    fn apply_glow_rewrite(&self, stats: &mut Vec<(u8, i32, String, i32)>) -> bool {
         let mode = self.plugin_config.glow_mode;
         let mut changed = false;
 
@@ -935,10 +1292,9 @@ impl ProxySession {
                 changed |= upsert_int_stat(stats, STAT_GLOWING, RED_GLOW_VALUE);
             }
             GlowMode::Purple => {
-                // Purple: set supporter flag, keep original glow
                 let current_supporter = stats.iter()
-                    .find(|(id, _, _)| *id == STAT_SUPPORTER)
-                    .map(|(_, v, _)| *v)
+                    .find(|(id, _, _, _)| *id == STAT_SUPPORTER)
+                    .map(|(_, v, _, _)| *v)
                     .unwrap_or(0);
                 let val = if current_supporter > 0 { current_supporter } else { PURPLE_GLOW_VALUE };
                 changed |= upsert_int_stat(stats, STAT_SUPPORTER, val);
@@ -950,9 +1306,8 @@ impl ProxySession {
     }
 
     /// Clear debuff bits from an effects stat.
-    #[allow(dead_code)]
-    fn apply_debuff_clear(stats: &mut Vec<(u8, i32, String)>, stat_id: u8, clear_mask: u32) -> bool {
-        if let Some(entry) = stats.iter_mut().find(|(id, _, _)| *id == stat_id) {
+    fn apply_debuff_clear(stats: &mut Vec<(u8, i32, String, i32)>, stat_id: u8, clear_mask: u32) -> bool {
+        if let Some(entry) = stats.iter_mut().find(|(id, _, _, _)| *id == stat_id) {
             let old = entry.1;
             entry.1 = old & !(clear_mask as i32);
             return entry.1 != old;
@@ -974,8 +1329,12 @@ impl ProxySession {
             PKT_RECONNECT => self.parse_reconnect(body, events),
             PKT_DEATH => self.parse_death(body, events),
             PKT_TEXT => self.parse_text(body, events),
+            PKT_ENEMYSHOOT => self.parse_enemyshoot(body, events),
+            PKT_AOE => self.parse_aoe(body, events),
+            PKT_GOTO => self.parse_goto(body),
+            PKT_DAMAGE => self.parse_damage(body, events),
             PKT_FAILURE => { /* TODO: handle failure messages */ }
-            _ => {} // Ignore unknown packets.
+            _ => {}
         }
     }
 
@@ -1044,6 +1403,30 @@ impl ProxySession {
                     self.player.apply_stat(*sid, *ival, sval);
                 }
                 found_self = true;
+            } else {
+                let mut ent = TrackedEntity {
+                    object_id: obj_id,
+                    object_type: obj_type,
+                    x,
+                    y,
+                    hp: 0,
+                    max_hp: 0,
+                    name: String::new(),
+                    bag_slots: [-1; 8],
+                    spawned_at: Instant::now(),
+                };
+                for (sid, ival, sval) in &stats {
+                    match *sid {
+                        STAT_HP => ent.hp = *ival,
+                        STAT_MAX_HP => ent.max_hp = *ival,
+                        STAT_NAME => ent.name = sval.clone(),
+                        s if s >= STAT_INV0 && s <= STAT_INV0 + 7 => {
+                            ent.bag_slots[(s - STAT_INV0) as usize] = *ival;
+                        }
+                        _ => {}
+                    }
+                }
+                self.entities.insert(obj_id, ent);
             }
         }
 
@@ -1051,10 +1434,7 @@ impl ProxySession {
         let drop_count = r.read_compressed_int().clamp(0, 5_000);
         for _ in 0..drop_count {
             let dropped_id = r.read_compressed_int();
-            if dropped_id == self.player.object_id {
-                // We were removed from the map (nexused, realm-changed, etc.)
-                // Don't set alive=false — DEATH handles that.
-            }
+            self.entities.remove(&dropped_id);
         }
 
         if found_self {
@@ -1065,7 +1445,8 @@ impl ProxySession {
     /// NEWTICK (10): tickId:i32, tickTime:i32, serverRealTimeMs:u32, serverLastRttMs:u16, statuses:array
     fn parse_newtick(&mut self, body: &[u8], events: &mut Vec<ParsedEvent>) {
         let mut r = PacketReader::new(body);
-        let _tick_id = r.read_i32();
+        let tick_id = r.read_i32();
+        self.last_tick_id = tick_id;
         let _tick_time = r.read_i32();
         let _server_real_time = r.read_u32();
         let _server_last_rtt = r.read_u16();
@@ -1082,21 +1463,143 @@ impl ProxySession {
                     self.player.apply_stat(*sid, *ival, sval);
                 }
                 found_self = true;
+            } else if let Some(ent) = self.entities.get_mut(&obj_id) {
+                ent.x = x;
+                ent.y = y;
+                for (sid, ival, sval) in &stats {
+                    match *sid {
+                        STAT_HP => ent.hp = *ival,
+                        STAT_MAX_HP => ent.max_hp = *ival,
+                        STAT_NAME => ent.name = sval.clone(),
+                        s if s >= STAT_INV0 && s <= STAT_INV0 + 7 => {
+                            ent.bag_slots[(s - STAT_INV0) as usize] = *ival;
+                        }
+                        _ => {}
+                    }
+                }
             }
         }
+
+        // Prune projectiles older than 12s
+        let now = Instant::now();
+        self.projectiles.retain(|_, p| now.duration_since(p.spawned_at).as_secs() < 12);
+
+        events.push(ParsedEvent::NewTick);
 
         if found_self {
             events.push(ParsedEvent::PlayerUpdate(self.player.clone()));
         }
+
+        self.maybe_queue_auto_loot(events);
     }
 
-    /// MAPINFO (92): width, height, name, displayName, ... (we only need name fields)
+    fn maybe_queue_auto_loot(&mut self, events: &mut Vec<ParsedEvent>) {
+        if !self.plugin_config.auto_loot_enabled || self.in_safe_zone || self.player.object_id <= 0 {
+            return;
+        }
+        let now = Instant::now();
+        if let Some(last) = self.last_loot_swap_at {
+            if now.duration_since(last).as_millis() < 350 {
+                return;
+            }
+        }
+        self.swapped_bag_slots.retain(|_, t| now.duration_since(*t).as_millis() < 3000);
+
+        let px = self.player.x;
+        let py = self.player.y;
+        let public_delay = self.plugin_config.public_delay;
+
+        // Collect candidate bag & slot
+        let mut chosen: Option<(i32, i32, i32)> = None;
+        let mut best_dist_sq = 1.1_f32 * 1.1_f32;
+        for ent in self.entities.values() {
+            if !is_bag_type(ent.object_type) {
+                continue;
+            }
+            if public_delay && is_public_bag_type(ent.object_type) && now.duration_since(ent.spawned_at).as_millis() < 2000 {
+                continue;
+            }
+            let dx = ent.x - px;
+            let dy = ent.y - py;
+            let dist_sq = dx * dx + dy * dy;
+            if dist_sq > best_dist_sq {
+                continue;
+            }
+            for slot in 0..8 {
+                let item_id = ent.bag_slots[slot];
+                if item_id <= 0 {
+                    continue;
+                }
+                if self.swapped_bag_slots.contains_key(&(ent.object_id, slot as i32)) {
+                    continue;
+                }
+                if !should_loot_item(item_id, &self.plugin_config) {
+                    continue;
+                }
+                best_dist_sq = dist_sq;
+                chosen = Some((ent.object_id, slot as i32, item_id));
+                break;
+            }
+        }
+
+        let Some((bag_id, bag_slot, bag_item)) = chosen else {
+            return;
+        };
+
+        // Find first free inventory (4..11) or backpack (12..12+tier) slot.
+        let mut dest: Option<(i32, i32)> = None;
+        for i in 0..8 {
+            if self.player.inventory[i] <= 0 {
+                self.player.inventory[i] = bag_item;
+                dest = Some((4 + i as i32, -1));
+                break;
+            }
+        }
+        if dest.is_none() && self.player.has_backpack {
+            let bp_len = (self.player.backpack_tier.clamp(0, 16) as usize).max(8);
+            for i in 0..bp_len {
+                if self.player.backpack[i] <= 0 {
+                    self.player.backpack[i] = bag_item;
+                    dest = Some((12 + i as i32, -1));
+                    break;
+                }
+            }
+        }
+
+        let Some((dest_slot, dest_item)) = dest else {
+            return;
+        };
+
+        self.swapped_bag_slots.insert((bag_id, bag_slot), now);
+        self.last_loot_swap_at = Some(now);
+        crate::dlog!("[auto-loot] INVSWAP bag={} slot={} item={} -> player slot={}", bag_id, bag_slot, bag_item, dest_slot);
+        events.push(ParsedEvent::LootSwap(LootSwapRequest {
+            x: px,
+            y: py,
+            bag_id,
+            bag_slot,
+            bag_item,
+            dest_slot,
+            dest_item,
+            tick_id: self.last_tick_id,
+        }));
+    }
+
+    /// MAPINFO (92): width, height, name, displayName, ...
     fn parse_mapinfo(&mut self, body: &[u8], events: &mut Vec<ParsedEvent>) {
         let mut r = PacketReader::new(body);
-        let _width = r.read_i32();
-        let _height = r.read_i32();
+        let width = r.read_i32();
+        let height = r.read_i32();
         let name = r.read_string();
         let display_name = r.read_string();
+
+        self.entities.clear();
+        self.projectiles.clear();
+        self.swapped_bag_slots.clear();
+        self.in_safe_zone = matches!(
+            name.as_str(),
+            "Nexus" | "Vault" | "Guild Hall" | "Pet Yard" | "Daily Quest Room" | "Cloth Bazaar"
+        );
 
         self.player.map_name = if display_name.is_empty() {
             name.clone()
@@ -1104,7 +1607,104 @@ impl ProxySession {
             display_name.clone()
         };
 
-        events.push(ParsedEvent::MapInfo { name, display_name });
+        events.push(ParsedEvent::MapInfo { width, height, name, display_name });
+    }
+
+    /// ENEMYSHOOT (35): bulletId:u16, ownerId:i32, bulletType:u8, pos:Location, angle:f32, damage:i16, [numShots:u8, angleInc:f32]
+    fn parse_enemyshoot(&mut self, body: &[u8], events: &mut Vec<ParsedEvent>) {
+        let mut r = PacketReader::new(body);
+        let bullet_id = r.read_u16();
+        let owner_id = r.read_i32();
+        let bullet_type = r.read_byte();
+        let x = r.read_float();
+        let y = r.read_float();
+        let angle = r.read_float();
+        let damage = r.read_i16();
+        let raw_num_shots = if r.remaining() >= 1 { r.read_byte() } else { 1 };
+        let raw_angle_inc = if r.remaining() >= 4 { r.read_float() } else { 0.0 };
+        let actual_shots = if raw_num_shots == 0 || raw_num_shots == 255 { 1 } else { raw_num_shots };
+        let angle_inc = if raw_angle_inc.is_finite() { raw_angle_inc } else { 0.0 };
+
+        let now = Instant::now();
+        for i in 0..actual_shots {
+            let bid = bullet_id.wrapping_add(i as u16);
+            let shot_angle = angle + (i as f32) * angle_inc;
+            self.projectiles.insert(
+                (owner_id, bid),
+                TrackedProjectile {
+                    owner_id,
+                    bullet_id: bid,
+                    bullet_type,
+                    x,
+                    y,
+                    angle: shot_angle,
+                    damage,
+                    spawned_at: now,
+                },
+            );
+            events.push(ParsedEvent::EnemyShoot {
+                owner_id,
+                bullet_id: bid,
+                bullet_type,
+                x,
+                y,
+                angle: shot_angle,
+                damage,
+            });
+        }
+    }
+
+    /// AOE (64): pos:Location, radius:f32, damage:u16, effect:u8, duration:f32, originType:u16, color:i32, armorPierce:bool
+    fn parse_aoe(&mut self, body: &[u8], events: &mut Vec<ParsedEvent>) {
+        let mut r = PacketReader::new(body);
+        let x = r.read_float();
+        let y = r.read_float();
+        let radius = r.read_float();
+        let damage = r.read_u16();
+        let effect = r.read_byte();
+        let duration = r.read_float();
+        events.push(ParsedEvent::Aoe { x, y, radius, damage, effect, duration });
+    }
+
+    /// GOTO (18): objectId:i32, pos:Location, unknown:i32
+    fn parse_goto(&mut self, body: &[u8]) {
+        let mut r = PacketReader::new(body);
+        let obj_id = r.read_i32();
+        let x = r.read_float();
+        let y = r.read_float();
+        if obj_id == self.player.object_id {
+            self.player.x = x;
+            self.player.y = y;
+        } else if let Some(ent) = self.entities.get_mut(&obj_id) {
+            ent.x = x;
+            ent.y = y;
+        }
+    }
+
+    /// DAMAGE (75): targetId:i32, effects:array, damageAmount:u16, kill:bool, bulletId:u16, objectId:i32
+    fn parse_damage(&mut self, body: &[u8], events: &mut Vec<ParsedEvent>) {
+        if !self.plugin_config.damage_sniffer_enabled {
+            return;
+        }
+        let mut r = PacketReader::new(body);
+        let target_id = r.read_i32();
+        let eff_len = r.read_compressed_int().clamp(0, 64);
+        for _ in 0..eff_len {
+            let _ = r.read_byte();
+        }
+        let dmg = r.read_u16();
+        let kill = r.read_bool();
+        let _bullet_id = if r.remaining() >= 2 { r.read_u16() } else { 0 };
+        let attacker_id = if r.remaining() >= 4 { r.read_i32() } else { 0 };
+        if target_id == self.player.object_id && self.player.object_id > 0 && dmg > 0 {
+            let source = self.entities.get(&attacker_id)
+                .map(|e| if e.name.is_empty() { format!("Enemy #{}", attacker_id) } else { e.name.clone() })
+                .unwrap_or_else(|| if attacker_id > 0 { format!("Enemy #{}", attacker_id) } else { "Hazard".to_string() });
+            if self.plugin_config.log_hits {
+                crate::dlog!("[dmg-sniffer] incoming from {} dmg={} kill={}", source, dmg, kill);
+            }
+            events.push(ParsedEvent::IncomingDamage { source, damage: dmg, kill });
+        }
     }
 
     /// RECONNECT (45): name, host, port, gameId, keyTime, key
@@ -1116,6 +1716,14 @@ impl ProxySession {
         let game_id = r.read_i32();
         let key_time = r.read_i32();
         let key = r.read_byte_array16();
+
+        self.pending_reconnect = Some(ReconnectTarget {
+            host: host.clone(),
+            port,
+            game_id,
+            key_time,
+            key: key.clone(),
+        });
 
         events.push(ParsedEvent::Reconnect {
             host,
@@ -1208,4 +1816,233 @@ impl ProxySession {
 enum Direction {
     Server,
     Client,
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// CLIENT → SERVER PACKET SESSION (independent RC4 stream for C→S task)
+// ═══════════════════════════════════════════════════════════════════════════
+
+/// Independent C→S packet processor so the c2s task never shares a mutex
+/// with the s2c task on the hot path.
+pub struct ClientPacketSession {
+    client_recv_cipher: RC4Cipher,
+    server_send_cipher: RC4Cipher,
+    client_buf: Vec<u8>,
+    pub last_client_time: i32,
+}
+
+impl ClientPacketSession {
+    pub fn new() -> Self {
+        Self {
+            client_recv_cipher: RC4Cipher::new(CLIENT_KEY),
+            server_send_cipher: RC4Cipher::new(CLIENT_KEY),
+            client_buf: Vec::with_capacity(65536),
+            last_client_time: 0,
+        }
+    }
+
+    /// Process raw client→server bytes: decrypt, inspect/rewrite, and re-encrypt.
+    /// `killaura_origin`: `Some((ox, oy, spoof_player_pos))` when Killaura outbound rewrite is armed.
+    pub fn process_client_chunk(
+        &mut self,
+        raw: &[u8],
+        killaura_origin: Option<(f32, f32, bool)>,
+        log_client: bool,
+    ) -> (Vec<u8>, Vec<ParsedEvent>) {
+        self.client_buf.extend_from_slice(raw);
+        let mut events = Vec::new();
+        let mut out_bytes = Vec::with_capacity(raw.len());
+
+        loop {
+            if self.client_buf.len() < 4 { break; }
+            let pkt_len = u32::from_be_bytes([
+                self.client_buf[0], self.client_buf[1],
+                self.client_buf[2], self.client_buf[3],
+            ]) as usize;
+            if pkt_len < 5 || pkt_len > 1_000_000 {
+                self.client_buf.clear();
+                break;
+            }
+            if self.client_buf.len() < pkt_len { break; }
+
+            let mut pkt = self.client_buf[..pkt_len].to_vec();
+            self.client_buf.drain(..pkt_len);
+
+            self.client_recv_cipher.cipher(&mut pkt, 5);
+            let pkt_id = pkt[4];
+            let body = &pkt[5..];
+
+            if log_client {
+                crate::dlog!("[pkt-log C→S] id={} len={}", pkt_id, pkt_len);
+            }
+
+            if pkt_id == PKT_HELLO {
+                events.push(ParsedEvent::ClientHello);
+            } else if pkt_id == PKT_MOVE && body.len() >= 8 {
+                let mut r = PacketReader::new(body);
+                let _tid = r.read_i32();
+                self.last_client_time = r.read_i32();
+            } else if pkt_id == PKT_PLAYERHIT && body.len() >= 6 {
+                let mut r = PacketReader::new(body);
+                let bullet_id = r.read_u16();
+                let owner_id = r.read_i32();
+                events.push(ParsedEvent::PlayerHit { bullet_id, owner_id });
+            } else if pkt_id == PKT_PLAYERSHOOT {
+                if let Some((ox, oy, spoof_player_pos)) = killaura_origin {
+                    if let Some(new_body) = Self::rewrite_playershoot(body, ox, oy, spoof_player_pos) {
+                        let new_len = (5 + new_body.len()) as u32;
+                        let mut out_pkt = Vec::with_capacity(new_len as usize);
+                        out_pkt.extend_from_slice(&new_len.to_be_bytes());
+                        out_pkt.push(pkt_id);
+                        out_pkt.extend_from_slice(&new_body);
+                        self.server_send_cipher.cipher(&mut out_pkt, 5);
+                        out_bytes.extend_from_slice(&out_pkt);
+                        continue;
+                    }
+                }
+            }
+
+            self.server_send_cipher.cipher(&mut pkt, 5);
+            out_bytes.extend_from_slice(&pkt);
+        }
+
+        (out_bytes, events)
+    }
+
+    /// Rewrite PLAYERSHOOT (30) projectilePosition (and playerPosition for consistent frame).
+    /// Layout: time:i32(0..4), shotId:u16(4..6), containerType:i16(6..8), attackIndex:i8(8),
+    ///         projectilePosition:(f32,f32)(9..17), angle:f32(17..21), bulletId:u8(21),
+    ///         unknownShort:i16(22..24), playerPosition:(f32,f32)(24..32)
+    fn rewrite_playershoot(body: &[u8], ox: f32, oy: f32, spoof_player_pos: bool) -> Option<Vec<u8>> {
+        if body.len() < 32 {
+            return None;
+        }
+        let mut out = body.to_vec();
+        out[9..13].copy_from_slice(&ox.to_be_bytes());
+        out[13..17].copy_from_slice(&oy.to_be_bytes());
+        if spoof_player_pos {
+            out[24..28].copy_from_slice(&ox.to_be_bytes());
+            out[28..32].copy_from_slice(&oy.to_be_bytes());
+        }
+        Some(out)
+    }
+
+    /// Build an encrypted INVENTORYSWAP (55) packet for Auto-Loot.
+    pub fn build_inventory_swap_packet(&mut self, req: &LootSwapRequest, player_id: i32) -> Vec<u8> {
+        let mut w = PacketWriter::new();
+        w.write_i32(self.last_client_time);
+        w.write_float(req.x);
+        w.write_float(req.y);
+        // slotObject1 (bag)
+        w.write_i32(req.bag_id);
+        w.write_i32(req.bag_slot);
+        w.write_i32(req.bag_item);
+        // slotObject2 (player destination)
+        w.write_i32(player_id);
+        w.write_i32(req.dest_slot);
+        w.write_i32(req.dest_item);
+        // tickId
+        w.write_i32(req.tick_id);
+
+        let body = w.finish();
+        let total_len = (5 + body.len()) as u32;
+        let mut pkt = Vec::with_capacity(total_len as usize);
+        pkt.extend_from_slice(&total_len.to_be_bytes());
+        pkt.push(PKT_INVENTORYSWAP);
+        pkt.extend_from_slice(&body);
+        self.server_send_cipher.cipher(&mut pkt, 5);
+        pkt
+    }
+
+    /// Build a 5-byte encrypted ESCAPE (105) packet (0 body bytes).
+    pub fn build_escape_packet(&mut self) -> Vec<u8> {
+        let mut pkt = vec![0u8, 0, 0, 5, PKT_ESCAPE];
+        self.server_send_cipher.cipher(&mut pkt, 5);
+        pkt
+    }
+}
+
+fn is_bag_type(obj_type: u16) -> bool {
+    matches!(
+        obj_type,
+        1280 | 1281 | 1283 | 1286 | 1287 | 1288 | 1289 | 1291 | 1292 | 1294 | 1295 | 1296
+        | 1708 | 1709 | 1710 | 1722 | 1723 | 1724 | 1725 | 1726 | 1727 | 1728 | 8239
+    )
+}
+
+fn is_public_bag_type(obj_type: u16) -> bool {
+    matches!(obj_type, 1280 | 1281 | 1286 | 1709 | 1710 | 8239)
+}
+
+fn should_scale_bag(obj_type: u16, filter: i32) -> bool {
+    if !is_bag_type(obj_type) {
+        return false;
+    }
+    match filter {
+        1 => !is_public_bag_type(obj_type), // Soulbound+ (Purple, Egg, Cyan, Blue, White, Gold, Orange, Red, Soulbound)
+        2 => matches!(
+            obj_type,
+            0x50b | 0x6be // Blue (DarkBlue)
+            | 0x50c | 0x510 // White
+            | 0x50e | 0x6bc // Gold
+            | 0x50f | 0x6bf // Orange
+            | 0x6ac | 0x6c0 // Red
+        ),
+        3 => matches!(obj_type, 0x50c | 0x510 | 0x6ac | 0x6c0), // White & Red only
+        _ => true, // All Bags
+    }
+}
+
+fn item_catalog() -> &'static HashMap<i32, (String, u8)> {
+    static CATALOG: std::sync::OnceLock<HashMap<i32, (String, u8)>> = std::sync::OnceLock::new();
+    CATALOG.get_or_init(|| {
+        let mut map = HashMap::new();
+        if let Ok(val) = serde_json::from_str::<serde_json::Value>(include_str!("../ui/public/game-data.json")) {
+            if let Some(items) = val.get("items").and_then(|v| v.as_object()) {
+                for (k, v) in items {
+                    if let (Ok(id), Some(arr)) = (k.parse::<i32>(), v.as_array()) {
+                        let name = arr.first().and_then(|x| x.as_str()).unwrap_or("").to_string();
+                        let bag_type = arr.get(3).and_then(|x| x.as_u64()).unwrap_or(0) as u8;
+                        map.insert(id, (name, bag_type));
+                    }
+                }
+            }
+        }
+        map
+    })
+}
+
+fn should_loot_item(item_id: i32, cfg: &ProxyPluginConfig) -> bool {
+    // HP potions
+    if matches!(item_id, 2594 | 2736) {
+        return cfg.loot_hp_pots;
+    }
+    // MP potions
+    if matches!(item_id, 2595 | 2781) {
+        return cfg.loot_mp_pots;
+    }
+    // Stat potions (Attack, Defense, Speed, Vitality, Wisdom, Dexterity + SB + Greater + Mystery)
+    // and Life / Mana potions (regular, SB, Greater)
+    if matches!(
+        item_id,
+        2591 | 2592 | 2593 | 2612 | 2613 | 2636
+        | 5465 | 5466 | 5467 | 5468 | 5469 | 5470
+        | 9064 | 9065 | 9066 | 9067 | 9068 | 9069
+        | 5094
+        | 2793 | 2794 | 5471 | 5472 | 9070 | 9071
+    ) {
+        return cfg.loot_stat_pots;
+    }
+    if let Some((name, bag_type)) = item_catalog().get(&item_id) {
+        if cfg.loot_marks && name.contains("Mark of ") {
+            return true;
+        }
+        if cfg.loot_eggs && name.ends_with(" Egg") {
+            return true;
+        }
+        if cfg.loot_uts && *bag_type >= 6 {
+            return true;
+        }
+    }
+    false
 }

@@ -5,6 +5,8 @@
 //! and feature toggling. Spawns background tasks for the named-pipe IPC server
 //! and the TCP relay proxy.
 
+#[macro_use]
+mod logger;
 mod exalt_finder;
 mod game_hooker;
 mod injector;
@@ -16,6 +18,7 @@ mod resolver;
 
 use ipc_bridge::BridgeHandle;
 use serde::Serialize;
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -32,6 +35,8 @@ pub struct Inner {
     pub game_pid: Option<u32>,
     /// Whether the DLL has been injected into the current game process.
     pub dll_injected: bool,
+    /// Whether a background NEWTICK-triggered injection is currently running.
+    pub injection_in_progress: bool,
     /// Path to the game install directory (populated by ExaltFinder).
     pub game_dir: Option<PathBuf>,
     /// Path to the internal DLL to inject.
@@ -44,7 +49,17 @@ pub struct Inner {
     pub proxy_player: Option<packet_parser::PlayerState>,
     /// Whether the DLL bridge is connected.
     pub dll_connected: bool,
-    /// Proxy-side plugin config (glow, anti-debuffs) — read by the proxy, written by UI.
+    /// Latest feature values sent/configured — replayed in full on every DLL connect.
+    pub last_sent_features: HashMap<String, serde_json::Value>,
+    /// Unresolved IL2CPP classes reported by the DLL after its 5s settle timeout.
+    pub unresolved_classes: Vec<String>,
+    /// Pending hotkey events from the DLL to be consumed by UI polling.
+    pub pending_hotkeys: Vec<serde_json::Value>,
+    /// Latest threat bus snapshot from the DLL (for Auto-Nexus).
+    pub latest_threats: Option<ipc_bridge::ThreatSnapshot>,
+    /// Latest aim bus snapshot from the DLL (for Killaura PLAYERSHOOT).
+    pub latest_aim: Option<ipc_bridge::AimSnapshot>,
+    /// Proxy-side plugin config (glow, anti-debuffs, spoofing, etc.).
     pub proxy_plugin_config: packet_parser::ProxyPluginConfig,
 }
 
@@ -53,12 +68,18 @@ impl Default for Inner {
         Self {
             game_pid: None,
             dll_injected: false,
+            injection_in_progress: false,
             game_dir: None,
             dll_path: None,
             bridge: None,
             player_data: None,
             proxy_player: None,
             dll_connected: false,
+            last_sent_features: HashMap::new(),
+            unresolved_classes: Vec::new(),
+            pending_hotkeys: Vec::new(),
+            latest_threats: None,
+            latest_aim: None,
             proxy_plugin_config: packet_parser::ProxyPluginConfig::default(),
         }
     }
@@ -77,6 +98,10 @@ pub struct StatusPayload {
     pub player_data: Option<serde_json::Value>,
     /// Full player state parsed from proxy packet traffic.
     pub proxy_player: Option<packet_parser::PlayerState>,
+    /// Unresolved IL2CPP class names reported by DLL (empty when healthy).
+    pub unresolved_classes: Vec<String>,
+    /// Hotkey events emitted by the DLL since the last poll.
+    pub hotkey_events: Vec<serde_json::Value>,
 }
 
 // ── Tauri commands ─────────────────────────────────────────────────────────
@@ -84,7 +109,8 @@ pub struct StatusPayload {
 /// Return current client status to the React UI.
 #[tauri::command]
 fn get_status(state: State<'_, AppState>) -> StatusPayload {
-    let s = state.inner.lock().unwrap();
+    let mut s = state.inner.lock().unwrap();
+    let hotkey_events = std::mem::take(&mut s.pending_hotkeys);
     StatusPayload {
         game_running: s.game_pid.is_some(),
         game_pid: s.game_pid,
@@ -93,6 +119,8 @@ fn get_status(state: State<'_, AppState>) -> StatusPayload {
         game_dir: s.game_dir.as_ref().map(|p| p.display().to_string()),
         player_data: s.player_data.clone(),
         proxy_player: s.proxy_player.clone(),
+        unresolved_classes: s.unresolved_classes.clone(),
+        hotkey_events,
     }
 }
 
@@ -149,29 +177,16 @@ async fn launch_game(
 
     let pid = child.id();
 
-    // 4. Wait briefly for the process to initialise
-    let _ = app.emit("launch-progress", "Waiting for game to initialise…");
-    std::thread::sleep(std::time::Duration::from_secs(3));
-
-    // 5. Inject the DLL
-    let dll_path = {
-        let s = state.inner.lock().unwrap();
-        s.dll_path
-            .clone()
-            .ok_or_else(|| "DLL path not configured".to_string())?
-    };
-
-    let _ = app.emit("launch-progress", "Injecting DLL…");
-    injector::inject(pid, &dll_path).map_err(|e| format!("Injection failed: {e}"))?;
-
-    // 6. Update state
+    // 4. Update state — actual DLL injection is deferred until the first NEWTICK
+    // packet in proxy.rs so IL2CPP gameplay classes are initialized first.
     {
         let mut s = state.inner.lock().unwrap();
         s.game_pid = Some(pid);
-        s.dll_injected = true;
+        s.dll_injected = false;
+        s.injection_in_progress = false;
     }
 
-    let _ = app.emit("launch-progress", "Done");
+    let _ = app.emit("launch-progress", "Waiting for in-game NEWTICK to inject DLL…");
     Ok(get_status(state))
 }
 
@@ -191,24 +206,31 @@ async fn inject_dll(
     Ok(())
 }
 
-/// Send a setFeature message to the DLL through the IPC bridge.
+fn should_cache_feature(key: &str) -> bool {
+    key != "internalUnloadDll" && key != "scriptNavigationGoal"
+}
+
+/// Send a setFeature message to the DLL through the IPC bridge (and cache for replay).
 #[tauri::command]
 async fn set_feature(
     key: String,
     enabled: bool,
     state: State<'_, AppState>,
 ) -> Result<(), String> {
-    let s = state.inner.lock().unwrap();
-    if let Some(bridge) = &s.bridge {
-        bridge
-            .send_set_feature(&key, enabled)
-            .map_err(|e| e.to_string())
-    } else {
-        Err("Bridge not connected".into())
+    let val = serde_json::Value::Bool(enabled);
+    let mut s = state.inner.lock().unwrap();
+    if should_cache_feature(&key) {
+        s.last_sent_features.insert(key.clone(), val.clone());
     }
+    if s.dll_connected {
+        if let Some(bridge) = &s.bridge {
+            let _ = bridge.send_feature_value(&key, &val);
+        }
+    }
+    Ok(())
 }
 
-/// Send a plugin setting value to the DLL through the IPC bridge.
+/// Send a plugin setting value to the DLL through the IPC bridge (and cache for replay).
 /// Uses the DLL's native setFeature format with valueType "b"|"n"|"s".
 /// The `key` parameter is the DLL feature key (e.g. "autoAimEnabled").
 #[tauri::command]
@@ -218,12 +240,29 @@ async fn set_plugin_setting(
     value: serde_json::Value,
     state: State<'_, AppState>,
 ) -> Result<(), String> {
-    let s = state.inner.lock().unwrap();
-    if let Some(bridge) = &s.bridge {
-        bridge.send_feature_value(&key, &value).map_err(|e| e.to_string())
-    } else {
-        Err("Bridge not connected".into())
+    let mut s = state.inner.lock().unwrap();
+    if should_cache_feature(&key) {
+        if key == "killauraEnabled" {
+            s.proxy_plugin_config.killaura_enabled = value.as_bool().unwrap_or(false);
+        } else if key == "followEntityActive" {
+            s.proxy_plugin_config.follow_entity_active = value.as_bool().unwrap_or(false);
+        } else if key == "followEntityName" {
+            s.proxy_plugin_config.follow_entity_name = value.as_str().unwrap_or("").trim().to_string();
+        } else if key == "autoNexusEnabled" {
+            s.proxy_plugin_config.auto_nexus_enabled = value.as_bool().unwrap_or(false);
+        } else if key == "autoNexusProjPredict" {
+            s.proxy_plugin_config.auto_nexus_proj_predict = value.as_bool().unwrap_or(false);
+        } else if key == "autoNexusPredictedTimeMs" {
+            s.proxy_plugin_config.auto_nexus_pred_time_ms = value.as_i64().unwrap_or(250) as i32;
+        }
+        s.last_sent_features.insert(key.clone(), value.clone());
     }
+    if s.dll_connected {
+        if let Some(bridge) = &s.bridge {
+            let _ = bridge.send_feature_value(&key, &value);
+        }
+    }
+    Ok(())
 }
 
 /// Update a proxy-side plugin setting (glow, anti-debuffs, etc.).
@@ -270,7 +309,65 @@ fn set_proxy_plugin(key: String, value: serde_json::Value, state: State<'_, AppS
         "_ui_ignoreDarkness"    => toggle_mask(&mut config.anti_debuff_effects1_mask, 0x4000_0000, &value),
         // Effects2 (stat 95) bitmasks
         "_ui_ignorePetrified"   => toggle_mask(&mut config.anti_debuff_effects2_mask, 0x0000_0008, &value),
+        "_ui_ignoreCurse"       => toggle_mask(&mut config.anti_debuff_effects2_mask, 0x0000_0040, &value),
         "_ui_ignoreSilence"     => toggle_mask(&mut config.anti_debuff_effects2_mask, 0x0001_0000, &value),
+        "_ui_ignoreExposed"     => toggle_mask(&mut config.anti_debuff_effects2_mask, 0x0002_0000, &value),
+        // Spoofing
+        "_ui_spoofName"         => config.spoof_name = value.as_bool().unwrap_or(false),
+        "_ui_displayedName"     => config.displayed_name = value.as_str().unwrap_or("Streamer").to_string(),
+        "_ui_spoofStars"        => config.spoof_stars = value.as_bool().unwrap_or(false),
+        "_ui_displayedStars"    => config.displayed_stars = value.as_i64().unwrap_or(0) as i32,
+        "_ui_spoofGuild"        => config.spoof_guild = value.as_bool().unwrap_or(false),
+        "_ui_displayedGuild"    => config.displayed_guild = value.as_str().unwrap_or("").to_string(),
+        // Anti-Lag
+        "_ui_antiLagEnabled"    => config.anti_lag_enabled = value.as_bool().unwrap_or(false),
+        "_ui_stripParticles"    => config.strip_particles = value.as_bool().unwrap_or(true),
+        "_ui_stripProjectileVisuals" => config.strip_projectile_visuals = value.as_bool().unwrap_or(true),
+        "_ui_hideOtherPlayers"  => config.hide_other_players = value.as_bool().unwrap_or(false),
+        "_ui_showGuildPlayers"  => config.show_guild_players = value.as_bool().unwrap_or(true),
+        "_ui_allyPlayerSize"    => config.ally_player_size = value.as_i64().unwrap_or(100) as i32,
+        "_ui_localPlayerSize"   => config.local_player_size = value.as_i64().unwrap_or(100) as i32,
+        "_ui_petVisibility"     => config.pet_visibility = value.as_str().and_then(|s| s.parse().ok()).or_else(|| value.as_i64().map(|v| v as i32)).unwrap_or(0),
+        // Chat Filter
+        "_ui_chatFilterEnabled" => config.chat_filter_enabled = value.as_bool().unwrap_or(false),
+        "_ui_blockAds"          => config.block_ads = value.as_bool().unwrap_or(true),
+        "_ui_blockOryx"         => config.block_oryx = value.as_bool().unwrap_or(false),
+        "_ui_blockServerMsg"    => config.block_server_msg = value.as_bool().unwrap_or(false),
+        // Auto-Nexus
+        "_ui_forceAutoNexusHealth" => config.auto_nexus_hp_pct = value.as_i64().unwrap_or(30) as i32,
+        "_ui_burstGuard"        => config.auto_nexus_burst_guard = value.as_bool().unwrap_or(true),
+        // Killaura outbound origin rewrite
+        "_ui_rewriteOutbound"    => config.killaura_rewrite_outbound = value.as_bool().unwrap_or(false),
+        "_ui_spoofPlayerPosition"=> config.killaura_spoof_player_pos = value.as_bool().unwrap_or(true),
+        // Diagnostics
+        "_ui_packetLoggerEnabled" => config.packet_logger_enabled = value.as_bool().unwrap_or(false),
+        "_ui_logServer"         => config.log_server = value.as_bool().unwrap_or(true),
+        "_ui_logClient"         => config.log_client = value.as_bool().unwrap_or(false),
+        "_ui_damageSnifferEnabled" => config.damage_sniffer_enabled = value.as_bool().unwrap_or(false),
+        "_ui_logHits"           => config.log_hits = value.as_bool().unwrap_or(false),
+        "_ui_dpsWindow"         => {}
+        "_ui_capFps60"          => {}
+        "_ui_selfNeedsTarget" | "_ui_safeZonePause" | "_ui_skipScenery"
+        | "_ui_minEnemyHpPct" | "_ui_minAutohealHpPct" | "_ui_minEnemyGroupSize"
+        | "_ui_abilityTargetMode" | "_ui_customAbilityCooldownMs"
+        | "_ui_offsetPenetratingBlast" | "_ui_mysticOrbTargetSelf"
+        | "_ui_autoDrinkMpAfterQuiet" | "_ui_showAutoAbilityNotifs" => {}
+        // Auto-Loot
+        "_ui_autoLootEnabled"   => config.auto_loot_enabled = value.as_bool().unwrap_or(false),
+        "_ui_bigLootBags"       => config.big_loot_bags = value.as_bool().unwrap_or(false),
+        "_ui_bagScale"          => config.bag_scale = value.as_i64().unwrap_or(175) as i32,
+        "_ui_bagScaleFilter"    => config.bag_scale_filter = value.as_str().and_then(|s| s.parse().ok()).or_else(|| value.as_i64().map(|v| v as i32)).unwrap_or(0),
+        "_ui_publicDelay"       => config.public_delay = value.as_bool().unwrap_or(false),
+        "_ui_lootHpPots"        => config.loot_hp_pots = value.as_bool().unwrap_or(true),
+        "_ui_lootMpPots"        => config.loot_mp_pots = value.as_bool().unwrap_or(false),
+        "_ui_lootStatPots"      => config.loot_stat_pots = value.as_bool().unwrap_or(true),
+        "_ui_lootUts"           => config.loot_uts = value.as_bool().unwrap_or(true),
+        "_ui_lootMarks"         => config.loot_marks = value.as_bool().unwrap_or(false),
+        "_ui_lootEggs"          => config.loot_eggs = value.as_bool().unwrap_or(false),
+        "_ui_minWeaponTier" | "_ui_minAbilityTier" | "_ui_minArmorTier" | "_ui_minRingTier"
+        | "_ui_showQuests" | "_ui_disableWhenAfk"
+        | "_ui_overfillHpPots" | "_ui_overfillMpPots"
+        | "_ui_stackConsumables" => {}
         _ => {
             eprintln!("[proxy-plugin] unknown key: {key}");
         }
@@ -431,12 +528,54 @@ fn resolve_dll_path() -> Option<PathBuf> {
     None
 }
 
-/// Background thread that watches for the game process, auto-injects, and
-/// emits status updates to the UI every 2 seconds.
+/// Trigger DLL injection on the first in-world NEWTICK packet.
+/// Spawns a background thread so the proxy packet loop is never blocked.
+pub fn trigger_dll_injection_on_newtick(app: &AppHandle) {
+    let (pid, dll_path) = {
+        let state = app.state::<AppState>();
+        let mut s = state.inner.lock().unwrap();
+        if s.dll_injected || s.dll_connected || s.injection_in_progress {
+            return;
+        }
+        if s.game_pid.is_none() {
+            s.game_pid = process::find_by_name("RotMG Exalt.exe")
+                .ok()
+                .flatten()
+                .map(|p| p.pid);
+        }
+        if s.dll_path.is_none() {
+            s.dll_path = resolve_dll_path();
+        }
+        let (Some(pid), Some(dll_path)) = (s.game_pid, s.dll_path.clone()) else {
+            return;
+        };
+        s.injection_in_progress = true;
+        (pid, dll_path)
+    };
+
+    let app_handle = app.clone();
+    std::thread::spawn(move || {
+        eprintln!("[proxy] First NEWTICK received — injecting DLL into PID {pid}...");
+        let res = injector::inject(pid, &dll_path);
+        let state = app_handle.state::<AppState>();
+        let mut s = state.inner.lock().unwrap();
+        s.injection_in_progress = false;
+        match res {
+            Ok(()) => {
+                s.dll_injected = true;
+                eprintln!("[proxy] DLL injected on NEWTICK (PID {pid})");
+            }
+            Err(e) => {
+                eprintln!("[proxy] DLL injection on NEWTICK failed: {e}");
+            }
+        }
+    });
+}
+
+/// Background thread that watches for the game process and resets state on exit.
 fn spawn_game_watcher(app: AppHandle) {
     std::thread::spawn(move || {
         let mut last_pid: Option<u32> = None;
-        let mut injection_attempted = false;
 
         loop {
             std::thread::sleep(std::time::Duration::from_secs(2));
@@ -449,38 +588,18 @@ fn spawn_game_watcher(app: AppHandle) {
             match current_pid {
                 Some(pid) => {
                     if last_pid != Some(pid) {
-                        // New game process detected
+                        // New game process detected (actual injection waits for first NEWTICK).
                         eprintln!("[watcher] RotMG Exalt detected — PID {pid}");
                         s.game_pid = Some(pid);
-                        injection_attempted = false;
+                        s.dll_injected = false;
+                        s.injection_in_progress = false;
                         last_pid = Some(pid);
-                        // State stored — UI polls get_status.
                     }
 
-                    // Mark injected when bridge connects (DLL loaded by winhttp shim).
+                    // Mark injected when bridge connects (e.g., manual/external injection).
                     if !s.dll_injected && s.dll_connected {
                         s.dll_injected = true;
                         eprintln!("[watcher] DLL bridge connected — marking as injected");
-                    }
-
-                    // If bridge hasn't connected after 10s and we haven't tried
-                    // CreateRemoteThread yet, try it as a fallback.
-                    if !s.dll_injected && !s.dll_connected && !injection_attempted {
-                        let elapsed = std::time::Instant::now();
-                        if last_pid == Some(pid) {
-                            // We've been watching this PID for a while — try injection
-                            if let Some(dll_path) = s.dll_path.clone() {
-                                injection_attempted = true;
-                                drop(s);
-                                eprintln!("[watcher] Bridge not connected — trying CreateRemoteThread fallback...");
-                                std::thread::sleep(std::time::Duration::from_secs(2));
-                                match injector::inject(pid, &dll_path) {
-                                    Ok(()) => eprintln!("[watcher] Fallback injection succeeded"),
-                                    Err(e) => eprintln!("[watcher] Fallback injection failed (expected if already loaded): {e}"),
-                                }
-                                continue;
-                            }
-                        }
                     }
                 }
                 None => {
@@ -489,12 +608,13 @@ fn spawn_game_watcher(app: AppHandle) {
                         eprintln!("[watcher] RotMG Exalt exited");
                         s.game_pid = None;
                         s.dll_injected = false;
+                        s.injection_in_progress = false;
                         s.dll_connected = false;
                         s.player_data = None;
                         s.proxy_player = None;
+                        s.unresolved_classes.clear();
+                        s.pending_hotkeys.clear();
                         last_pid = None;
-                        injection_attempted = false;
-                        // State stored — UI polls.
                     }
                 }
             }
@@ -505,6 +625,7 @@ fn spawn_game_watcher(app: AppHandle) {
 // ── Entry point ────────────────────────────────────────────────────────────
 
 fn main() {
+    logger::init();
     tauri::Builder::default()
         .manage(AppState {
             inner: Mutex::new(Inner::default()),

@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -108,6 +108,8 @@ interface AppStatus {
   gameDir?: string;
   playerData?: PlayerData;
   proxyPlayer?: ProxyPlayer;
+  unresolvedClasses?: string[];
+  hotkeyEvents?: Array<{ pluginId?: string; action?: string; value?: boolean }>;
   metadataStatus: "loading" | "available" | "unavailable" | "resolved";
   pluginsStatus: "loading" | "loaded" | "failed";
 }
@@ -347,8 +349,9 @@ function TopBar({ status, onLaunch, onTab }: { status: AppStatus; onLaunch: () =
 function StatusBar({ status }: { status: AppStatus }) {
   const dot = (ok: boolean, warn?: boolean) => `status-dot ${ok ? "ok" : warn ? "warn" : "err"}`;
   const proxyActive = !!status.proxyPlayer?.alive;
+  const unresolvedCount = status.unresolvedClasses?.length ?? 0;
   // Metadata and plugins are managed by the DLL — if bridge connected, they're available
-  const metaOk = status.dllConnected;
+  const metaOk = status.dllConnected && unresolvedCount === 0;
   const pluginsOk = status.dllConnected;
   return (
     <div className="status-bar">
@@ -358,11 +361,14 @@ function StatusBar({ status }: { status: AppStatus }) {
       <div className="status-sep" />
       <div className="status-item"><span className={dot(status.dllInjected)} /><span>DLL: {status.dllInjected ? "injected" : "not injected"}</span></div>
       <div className="status-sep" />
-      <div className="status-item"><span className={dot(metaOk, !metaOk && status.gameRunning)} /><span>Metadata: {metaOk ? "ready" : "waiting"}</span></div>
+      <div className="status-item" title={unresolvedCount > 0 ? `Unresolved: ${status.unresolvedClasses?.join(", ")}` : undefined}>
+        <span className={dot(metaOk, unresolvedCount > 0 || (!metaOk && status.gameRunning))} />
+        <span>Metadata: {unresolvedCount > 0 ? `${unresolvedCount} stale` : metaOk ? "ready" : "waiting"}</span>
+      </div>
       <div className="status-sep" />
       <div className="status-item"><span className={dot(pluginsOk, !pluginsOk && status.gameRunning)} /><span>Plugins: {pluginsOk ? "active" : "waiting"}</span></div>
       <div className="status-sep" />
-      <div className="status-item"><span style={{ color: "var(--mute)", fontFamily: "var(--f-data)" }}>v0.2.0</span></div>
+      <div className="status-item"><span style={{ color: "var(--mute)", fontFamily: "var(--f-data)" }}>v0.2.2</span></div>
     </div>
   );
 }
@@ -394,11 +400,11 @@ function InventoryPanel({ player, gameData }: { player?: PlayerData; gameData: G
   const charId = (player as any)?.objectId ?? -1;
   useEffect(() => { setActiveTab(0); }, [charId]);
 
-  // Also detect backpacks from slot data — if any bp slot has an item, we have a backpack
+  // BackpackTier: 0 = none, 8 = backpack, 16 = backpack + extender
   const bpSlotsExist = bp && bp.some((id: number) => id !== -1 && id !== 0);
   const bp2SlotsExist = bp && bp.length > 8 && bp.slice(8).some((id: number) => id !== -1 && id !== 0);
-  const showBp1 = hasBp || bpSlotsExist || bpTier >= 1;
-  const showBp2 = bp2SlotsExist || bpTier >= 2;
+  const showBp1 = hasBp || bpSlotsExist || bpTier >= 8;
+  const showBp2 = bp2SlotsExist || bpTier >= 16;
 
   // Clamp activeTab if the selected tab is no longer available
   useEffect(() => {
@@ -603,42 +609,35 @@ function HomeTab({ player, updater, accounts, gameData }: { player?: PlayerData;
    PLUGINS TAB — matches Realm Engine screenshot 3
    ═══════════════════════════════════════════════════════════════════════════ */
 
-function PluginsTab() {
-  const [plugins, setPlugins] = useState<PluginDef[]>(() => PLUGIN_DEFINITIONS.map((p) => ({ ...p })));
+function PluginsTab({
+  plugins,
+  values,
+  favorites,
+  onToggleFavorite,
+  onTogglePlugin,
+  onSetValue,
+}: {
+  plugins: PluginDef[];
+  values: Record<string, any>;
+  favorites: Set<string>;
+  onToggleFavorite: (id: string) => void;
+  onTogglePlugin: (id: string) => void;
+  onSetValue: (pluginId: string, key: string, val: any) => void;
+}) {
   const [selected, setSelected] = useState<string>(PLUGIN_DEFINITIONS[0]?.id ?? "");
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("All categories");
-  const [favorites, setFavorites] = useState<Set<string>>(() => new Set());
   const [showAdvanced, setShowAdvanced] = useState(false);
-  // Per-plugin setting values (key = "pluginId.settingKey")
-  const [values, setValues] = useState<Record<string, any>>(() => {
-    const init: Record<string, any> = {};
-    for (const p of PLUGIN_DEFINITIONS) {
-      for (const s of p.settings) {
-        if (s.default !== undefined) init[`${p.id}.${s.key}`] = s.default;
-      }
-    }
-    return init;
-  });
+  const [damageHits, setDamageHits] = useState<{ source: string; damage: number; kill: boolean; ts: number }[]>([]);
 
-  const setValue = useCallback((pluginId: string, key: string, val: any) => {
-    setValues((prev) => ({ ...prev, [`${pluginId}.${key}`]: val }));
-    // Forward setting change to DLL through the IPC bridge.
-    // Keys prefixed with _ui_ are local-only and not sent to DLL.
-    if (!key.startsWith("_ui_")) {
-      invoke("set_plugin_setting", { plugin: pluginId, key, value: val }).catch(() => {
-        // Bridge not connected — setting saved locally, will apply when connected
-      });
-    }
+  useEffect(() => {
+    const unlisten = listen<{ source: string; damage: number; kill: boolean; ts: number }>("damage-sniffer-hit", (ev) => {
+      setDamageHits((prev) => [ev.payload, ...prev].slice(0, 120));
+    });
+    return () => { unlisten.then((fn) => fn()); };
   }, []);
 
-  const toggleFav = useCallback((id: string) => {
-    setFavorites((prev) => { const n = new Set(prev); n.has(id) ? n.delete(id) : n.add(id); return n; });
-  }, []);
-
-  const togglePlugin = useCallback((id: string) => {
-    setPlugins((prev) => prev.map((p) => (p.id === id ? { ...p, enabled: !p.enabled } : p)));
-  }, []);
+  const toggleFav = onToggleFavorite;
 
   const filtered = useMemo(() => {
     let list = plugins;
@@ -653,14 +652,20 @@ function PluginsTab() {
 
   const active = plugins.find((p) => p.id === selected);
 
-  // Filter settings by dodge mode for auto-dodge
+  // Filter settings by autoDodgeMode (and visibleWhen) for the active plugin
   const visibleSettings = useMemo(() => {
     if (!active) return [];
-    const dodgeMode = values[`${active.id}.dodgeMode`] ?? "";
+    const dodgeIdx = Number(values[`${active.id}.autoDodgeMode`] ?? 0);
+    const dodgeSetting = active.settings.find((s) => s.key === "autoDodgeMode");
+    const dodgeModeLabel = dodgeSetting?.options?.[dodgeIdx] ?? "";
     return active.settings.filter((s) => {
       if (s.hidden) return false;
       if (!showAdvanced && s.advanced) return false;
-      if (s.mode && s.mode !== dodgeMode) return false;
+      if (s.mode && s.mode !== dodgeModeLabel) return false;
+      if (s.visibleWhen) {
+        const depVal = values[`${active.id}.${s.visibleWhen.key}`];
+        if (s.visibleWhen.value !== undefined && depVal !== s.visibleWhen.value) return false;
+      }
       return true;
     });
   }, [active, values, showAdvanced]);
@@ -681,7 +686,7 @@ function PluginsTab() {
                 {favorites.has(p.id) ? Icons.star : Icons.starOutline}
               </button>
               <span className="plugin-name">{p.name}</span>
-              <Toggle checked={p.enabled} onChange={() => togglePlugin(p.id)} />
+              <Toggle checked={p.enabled} onChange={() => onTogglePlugin(p.id)} />
             </div>
           ))}
         </div>
@@ -703,9 +708,20 @@ function PluginsTab() {
             {active.description && <p className="plugin-desc">{active.description}</p>}
             {visibleSettings.length > 0 && (
               <div className="plugin-settings">
-                {visibleSettings.map((s) => (
-                  <PluginSettingRow key={s.key} setting={s} pluginId={active.id} value={values[`${active.id}.${s.key}`]} onChange={setValue} />
-                ))}
+                {visibleSettings.map((s, idx) => {
+                  const prevSection = idx > 0 ? visibleSettings[idx - 1].section : undefined;
+                  const showSection = s.section && s.section !== prevSection;
+                  return (
+                    <div key={s.key}>
+                      {showSection && (
+                        <div style={{ fontSize: 11, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.06em", color: "var(--accent, #8b5cf6)", marginTop: idx === 0 ? 2 : 10, marginBottom: 4 }}>
+                          {s.section}
+                        </div>
+                      )}
+                      <PluginSettingRow setting={s} pluginId={active.id} value={values[`${active.id}.${s.key}`]} onChange={onSetValue} />
+                    </div>
+                  );
+                })}
               </div>
             )}
             {active.settings.some((s) => s.advanced) && (
@@ -713,6 +729,31 @@ function PluginsTab() {
                 <button className="btn-ghost-dank btn-sm" onClick={() => setShowAdvanced(!showAdvanced)}>
                   {showAdvanced ? "Hide advanced" : "Show advanced"}
                 </button>
+              </div>
+            )}
+            {active.id === "damage-sniffer" && (
+              <div style={{ marginTop: 12 }}>
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 6 }}>
+                  <span style={{ fontSize: 11, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.06em", color: "var(--text-muted, #9ca3af)" }}>
+                    Incoming Damage Log ({damageHits.length})
+                  </span>
+                  <button className="btn-ghost-dank btn-sm" onClick={() => setDamageHits([])}>Clear</button>
+                </div>
+                <div style={{ maxHeight: 220, overflowY: "auto", border: "1px solid rgba(255,255,255,0.08)", borderRadius: 6, padding: 6, background: "rgba(0,0,0,0.2)", fontSize: 12, fontFamily: "monospace" }}>
+                  {damageHits.length === 0 ? (
+                    <div style={{ color: "#6b7280", padding: "8px 4px" }}>No incoming hits recorded yet. Enable Damage Sniffer to track hits.</div>
+                  ) : (
+                    damageHits.map((h, i) => (
+                      <div key={`${h.ts}-${i}`} style={{ display: "flex", justifyContent: "space-between", padding: "3px 4px", borderBottom: "1px solid rgba(255,255,255,0.04)" }}>
+                        <span style={{ color: "#9ca3af" }}>{new Date(h.ts).toLocaleTimeString()}</span>
+                        <span style={{ color: "#e5e7eb", flex: 1, marginLeft: 8, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{h.source}</span>
+                        <span style={{ color: h.kill ? "#ef4444" : "#f59e0b", fontWeight: 700, marginLeft: 8 }}>
+                          -{h.damage}{h.kill ? " (KILL)" : ""}
+                        </span>
+                      </div>
+                    ))
+                  )}
+                </div>
               </div>
             )}
           </>
@@ -752,10 +793,11 @@ function PluginSettingRow({ setting, pluginId, value, onChange }: { setting: Plu
     );
   }
   if (s.type === "select") {
+    const idx = Number(val ?? 0);
     return (
       <SettingRow label={s.label}>
-        <select className="sort-select" value={val ?? ""} onChange={(e) => onChange(pluginId, s.key, e.target.value)}>
-          {(s.options ?? []).map((o) => <option key={o} value={o}>{o}</option>)}
+        <select className="sort-select" value={String(Number.isFinite(idx) ? idx : 0)} onChange={(e) => onChange(pluginId, s.key, Number(e.target.value))}>
+          {(s.options ?? []).map((o, i) => <option key={i} value={String(i)}>{o}</option>)}
         </select>
       </SettingRow>
     );
@@ -770,7 +812,7 @@ function PluginSettingRow({ setting, pluginId, value, onChange }: { setting: Plu
   if (s.type === "button") {
     return (
       <SettingRow label={s.label}>
-        <button className="btn-ghost-dank btn-sm">{s.label}</button>
+        <button className="btn-ghost-dank btn-sm" onClick={() => onChange(pluginId, s.key, true)}>{s.label}</button>
       </SettingRow>
     );
   }
@@ -902,6 +944,192 @@ function SettingsTab() {
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
+   PLUGIN SYNC HELPERS
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+function buildDefaultPluginValues(): Record<string, any> {
+  const init: Record<string, any> = {};
+  for (const p of PLUGIN_DEFINITIONS) {
+    for (const s of p.settings) {
+      if (s.default !== undefined) {
+        init[`${p.id}.${s.key}`] = s.type === "select" ? Number(s.default) : s.default;
+      }
+    }
+  }
+  return init;
+}
+
+function sendDllSetting(pluginId: string, key: string, value: any) {
+  invoke("set_plugin_setting", { plugin: pluginId, key, value }).catch(() => {});
+}
+
+function sendProxySetting(key: string, value: any) {
+  invoke("set_proxy_plugin", { key, value }).catch(() => {});
+}
+
+/**
+ * Push a plugin's enable/disable state and all its relevant settings to the
+ * Rust backend (DLL cache + proxy config). Safe to call before DLL connects.
+ */
+function syncPluginToBackend(plugin: PluginDef, vals: Record<string, any>) {
+  const v = (key: string, fallback?: any) => vals[`${plugin.id}.${key}`] ?? fallback;
+  const on = plugin.enabled;
+
+  // Proxy-only plugins
+  if (plugin.id === "glow") {
+    sendProxySetting("_ui_enableGlow", on ? !!v("_ui_enableGlow", true) : false);
+    sendProxySetting("_ui_purpleGlow", on ? !!v("_ui_purpleGlow", false) : false);
+    return;
+  }
+  if (plugin.id === "anti-debuffs") {
+    for (const s of plugin.settings) {
+      if (s.key.startsWith("_ui_ignore")) {
+        sendProxySetting(s.key, on ? !!v(s.key, false) : false);
+      }
+    }
+    return;
+  }
+  if (plugin.id === "anti-lag") {
+    sendProxySetting("_ui_antiLagEnabled", on);
+    if (on) {
+      sendProxySetting("_ui_hideOtherPlayers", !!v("_ui_hideOtherPlayers", false));
+      sendProxySetting("_ui_showGuildPlayers", !!v("_ui_showGuildPlayers", true));
+      sendProxySetting("_ui_allyPlayerSize", Number(v("_ui_allyPlayerSize", 100)));
+      sendProxySetting("_ui_localPlayerSize", Number(v("_ui_localPlayerSize", 100)));
+      sendProxySetting("_ui_petVisibility", Number(v("_ui_petVisibility", "0")));
+      sendProxySetting("_ui_stripParticles", !!v("_ui_stripParticles", true));
+      sendProxySetting("_ui_stripProjectileVisuals", !!v("_ui_stripProjectileVisuals", true));
+    }
+    return;
+  }
+  if (plugin.id === "chat-filter") {
+    sendProxySetting("_ui_chatFilterEnabled", on);
+    if (on) {
+      sendProxySetting("_ui_blockAds", !!v("_ui_blockAds", true));
+      sendProxySetting("_ui_blockOryx", !!v("_ui_blockOryx", false));
+      sendProxySetting("_ui_blockServerMsg", !!v("_ui_blockServerMsg", false));
+    }
+    return;
+  }
+  if (plugin.id === "damage-sniffer") {
+    sendProxySetting("_ui_damageSnifferEnabled", on);
+    if (on) sendProxySetting("_ui_logHits", !!v("_ui_logHits", false));
+    return;
+  }
+  if (plugin.id === "packet-logger") {
+    sendProxySetting("_ui_packetLoggerEnabled", on);
+    if (on) {
+      sendProxySetting("_ui_logServer", !!v("_ui_logServer", true));
+      sendProxySetting("_ui_logClient", !!v("_ui_logClient", false));
+    }
+    return;
+  }
+
+  // Send all non-_ui_ settings first when enabled, or force off when disabled
+  if (plugin.id === "auto-dodge") {
+    const mode = Number(v("autoDodgeMode", 0));
+    sendDllSetting(plugin.id, "autoDodgeMode", on ? mode : 0);
+    if (v("_ui_capFps60", true)) {
+      sendDllSetting(plugin.id, "targetFrameRate", on && mode > 0 ? 60 : -1);
+    }
+    if (on) {
+      for (const s of plugin.settings) {
+        if (!s.key.startsWith("_ui_") && s.key !== "autoDodgeMode" && s.type !== "button") {
+          const sv = v(s.key);
+          if (sv !== undefined) sendDllSetting(plugin.id, s.key, sv);
+        }
+      }
+    }
+    return;
+  }
+
+  if (plugin.id === "auto-loot") {
+    sendProxySetting("_ui_autoLootEnabled", on);
+    sendDllSetting(plugin.id, "bagLooterEnabled", on ? !!v("bagLooterEnabled", true) : false);
+    if (on) {
+      sendDllSetting(plugin.id, "bagLooterMaxDist", Number(v("bagLooterMaxDist", 12)));
+      for (const s of plugin.settings) {
+        if (s.key.startsWith("_ui_")) {
+          const sv = v(s.key, s.default);
+          if (sv !== undefined) sendProxySetting(s.key, sv);
+        }
+      }
+    }
+    return;
+  }
+
+  if (plugin.id === "fps-setter") {
+    sendDllSetting(plugin.id, "targetFrameRate", on ? Number(v("targetFrameRate", -1)) : -1);
+    return;
+  }
+
+  if (plugin.id === "camera-controls") {
+    sendDllSetting(plugin.id, "cameraZoomActive", on ? !!v("cameraZoomActive", false) : false);
+    sendDllSetting(plugin.id, "cameraAngleActive", on ? !!v("cameraAngleActive", false) : false);
+    sendDllSetting(plugin.id, "cameraCenteringActive", on ? !!v("cameraCenteringActive", false) : false);
+    if (on) {
+      sendDllSetting(plugin.id, "cameraZoomValue", Number(v("cameraZoomValue", 8)));
+      sendDllSetting(plugin.id, "cameraAngleValue", Number(v("cameraAngleValue", 0)));
+      sendDllSetting(plugin.id, "cameraCentered", !!v("cameraCentered", true));
+    }
+    return;
+  }
+
+  if (plugin.id === "spoofing") {
+    sendProxySetting("_ui_spoofName", on ? !!v("_ui_spoofName", false) : false);
+    sendProxySetting("_ui_displayedName", String(v("_ui_displayedName", "Streamer")));
+    sendProxySetting("_ui_spoofStars", on ? !!v("_ui_spoofStars", false) : false);
+    sendProxySetting("_ui_displayedStars", Number(v("_ui_displayedStars", 0)));
+    sendProxySetting("_ui_spoofGuild", on ? !!v("_ui_spoofGuild", false) : false);
+    sendProxySetting("_ui_displayedGuild", String(v("_ui_displayedGuild", "")));
+    sendDllSetting(plugin.id, "skinOverrideEnabled", on ? !!v("skinOverrideEnabled", false) : false);
+    sendDllSetting(plugin.id, "petSkinOverrideEnabled", on ? !!v("petSkinOverrideEnabled", false) : false);
+    sendDllSetting(plugin.id, "titleOverrideEnabled", on ? !!v("titleOverrideEnabled", false) : false);
+    sendDllSetting(plugin.id, "entranceOverrideEnabled", on ? !!v("entranceOverrideEnabled", false) : false);
+    if (on) {
+      for (const k of ["skinOverrideId", "petSkinOverrideId", "titleOverrideId", "entranceOverrideId"]) {
+        const sv = v(k);
+        if (sv !== undefined && sv !== "") sendDllSetting(plugin.id, k, sv);
+      }
+    }
+    return;
+  }
+
+  // Standard DLL/hybrid plugins with a primary boolean enable key
+  const primaryKeyMap: Record<string, string> = {
+    "auto-aim": "autoAimEnabled",
+    "auto-fire": "autoFireEnabled",
+    "killaura": "killauraEnabled",
+    "auto-ability": "autoAbilityEnabled",
+    "auto-nexus": "autoNexusEnabled",
+    "collider": "colliderEnabled",
+    "follow": "followEntityActive",
+    "socket": "socketHotkeyActive",
+  };
+  const primaryKey = primaryKeyMap[plugin.id];
+  if (primaryKey) {
+    sendDllSetting(plugin.id, primaryKey, on);
+  }
+  if (plugin.id === "auto-aim" && !on) {
+    sendDllSetting(plugin.id, "projectileNoclipEnabled", false);
+  }
+  if (on) {
+    for (const s of plugin.settings) {
+      if (s.key.startsWith("_ui_") && (plugin.id === "auto-nexus" || plugin.id === "killaura" || plugin.id === "auto-ability")) {
+        const sv = v(s.key);
+        if (sv !== undefined) sendProxySetting(s.key, sv);
+      } else if (!s.key.startsWith("_ui_") && s.key !== primaryKey && s.type !== "button") {
+        const sv = v(s.key);
+        if (sv !== undefined) sendDllSetting(plugin.id, s.key, sv);
+      }
+    }
+  }
+  if (plugin.id === "follow" && !on) {
+    sendDllSetting(plugin.id, "walkTargetActive", false);
+  }
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
    APP ROOT
    ═══════════════════════════════════════════════════════════════════════════ */
 
@@ -912,6 +1140,110 @@ export default function App() {
   const [updater, setUpdater] = useState<GameUpdaterState>(DEFAULT_UPDATER);
   const [accounts] = useState<AccountInfo[]>([]);
   const [gameData, setGameData] = useState<GameData | null>(null);
+
+  const [plugins, setPlugins] = useState<PluginDef[]>(() => PLUGIN_DEFINITIONS.map((p) => ({ ...p })));
+  const [pluginValues, setPluginValues] = useState<Record<string, any>>(buildDefaultPluginValues);
+  const [favorites, setFavorites] = useState<Set<string>>(() => new Set());
+  const configLoadedRef = useRef(false);
+  const saveTimerRef = useRef<number | null>(null);
+
+  const handleToggleFavorite = useCallback((id: string) => {
+    setFavorites((prev) => {
+      const next = new Set(prev);
+      next.has(id) ? next.delete(id) : next.add(id);
+      return next;
+    });
+  }, []);
+
+  // Load saved plugin config on startup and seed Rust backend cache
+  useEffect(() => {
+    invoke<{ enabled?: Record<string, boolean>; values?: Record<string, any>; favorites?: string[] }>("load_plugin_config")
+      .then((saved) => {
+        const nextValues = { ...buildDefaultPluginValues(), ...(saved?.values ?? {}) };
+        // Normalize any legacy string select values to numeric indices
+        for (const p of PLUGIN_DEFINITIONS) {
+          for (const s of p.settings) {
+            if (s.type === "select" && s.options) {
+              const k = `${p.id}.${s.key}`;
+              const cur = nextValues[k];
+              if (typeof cur === "string") {
+                const idx = s.options.indexOf(cur);
+                nextValues[k] = idx >= 0 ? idx : Number(cur) || 0;
+              }
+            }
+          }
+        }
+        const nextPlugins = PLUGIN_DEFINITIONS.map((p) => ({
+          ...p,
+          enabled: saved?.enabled?.[p.id] ?? p.enabled,
+        }));
+        if (Array.isArray(saved?.favorites)) {
+          setFavorites(new Set(saved.favorites));
+        }
+        setPluginValues(nextValues);
+        setPlugins(nextPlugins);
+        for (const p of nextPlugins) {
+          syncPluginToBackend(p, nextValues);
+        }
+      })
+      .catch(() => {
+        for (const p of PLUGIN_DEFINITIONS) {
+          syncPluginToBackend(p, buildDefaultPluginValues());
+        }
+      })
+      .finally(() => {
+        configLoadedRef.current = true;
+      });
+  }, []);
+
+  // Debounced save of plugin config whenever plugins, values, or favorites change
+  useEffect(() => {
+    if (!configLoadedRef.current) return;
+    if (saveTimerRef.current !== null) window.clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = window.setTimeout(() => {
+      const enabled: Record<string, boolean> = {};
+      for (const p of plugins) enabled[p.id] = p.enabled;
+      invoke("save_plugin_config", { config: { enabled, values: pluginValues, favorites: Array.from(favorites) } }).catch(() => {});
+    }, 300);
+  }, [plugins, pluginValues, favorites]);
+
+  const handleTogglePlugin = useCallback((id: string) => {
+    setPlugins((prev) =>
+      prev.map((p) => {
+        if (p.id !== id) return p;
+        const nextEnabled = !p.enabled;
+        const updated = { ...p, enabled: nextEnabled };
+        // If auto-dodge is toggled ON while mode is 0 (Off), default to RE-Plus (1)
+        if (id === "auto-dodge" && nextEnabled && Number(pluginValues["auto-dodge.autoDodgeMode"] ?? 0) === 0) {
+          const nextVals = { ...pluginValues, "auto-dodge.autoDodgeMode": 1 };
+          setPluginValues(nextVals);
+          syncPluginToBackend(updated, nextVals);
+        } else {
+          syncPluginToBackend(updated, pluginValues);
+        }
+        return updated;
+      }),
+    );
+  }, [pluginValues]);
+
+  const handleSetPluginValue = useCallback((pluginId: string, key: string, val: any) => {
+    setPluginValues((prev) => {
+      const next = { ...prev, [`${pluginId}.${key}`]: val };
+      const plugin = plugins.find((p) => p.id === pluginId);
+      if (key.startsWith("_ui_")) {
+        if (!plugin || plugin.enabled) {
+          sendProxySetting(key, val);
+        }
+        if (pluginId === "auto-dodge" && key === "_ui_capFps60" && plugin?.enabled) {
+          const mode = Number(next["auto-dodge.autoDodgeMode"] ?? 0);
+          sendDllSetting(pluginId, "targetFrameRate", val && mode > 0 ? 60 : -1);
+        }
+      } else {
+        sendDllSetting(pluginId, key, val);
+      }
+      return next;
+    });
+  }, [plugins]);
 
   // Load game data (item names, class names) on mount
   useEffect(() => {
@@ -941,6 +1273,24 @@ export default function App() {
       try {
         const s = await invoke<any>("get_status");
         setStatus((prev) => ({ ...prev, ...s }));
+
+        if (Array.isArray(s.hotkeyEvents) && s.hotkeyEvents.length > 0) {
+          for (const ev of s.hotkeyEvents) {
+            if (ev.pluginId === "player-noclip" && ev.action === "noclipEnabled") {
+              const on = !!ev.value;
+              setPlugins((prev) => prev.map((p) => (p.id === "noclip" ? { ...p, enabled: on } : p)));
+              setPluginValues((prev) => ({ ...prev, "noclip.playerNoclipEnabled": on }));
+            } else if (ev.action === "togglePlugin" && typeof ev.pluginId === "string") {
+              setPlugins((prev) =>
+                prev.map((p) => (p.id === ev.pluginId ? { ...p, enabled: !p.enabled } : p)),
+              );
+            } else if (ev.pluginId === "socket" && ev.action === "toggle") {
+              setPlugins((prev) =>
+                prev.map((p) => (p.id === "socket" ? { ...p, enabled: !p.enabled } : p)),
+              );
+            }
+          }
+        }
 
         // Merge player data: proxy-parsed data (full) takes priority over DLL
         // bridge data (minimal). The proxy parser provides name, class, all stats,
@@ -1016,7 +1366,16 @@ export default function App() {
           <TopBar status={status} onLaunch={handleLaunch} onTab={setTab} />
           <div className="content-area dank-scroll">
             {tab === "home" && <HomeTab player={player} updater={updater} accounts={accounts} gameData={gameData} />}
-            {tab === "plugins" && <PluginsTab />}
+            {tab === "plugins" && (
+              <PluginsTab
+                plugins={plugins}
+                values={pluginValues}
+                favorites={favorites}
+                onToggleFavorite={handleToggleFavorite}
+                onTogglePlugin={handleTogglePlugin}
+                onSetValue={handleSetPluginValue}
+              />
+            )}
             {tab === "accounts" && <AccountsTab />}
             {tab === "scripts" && <ScriptsTab />}
             {tab === "settings" && <SettingsTab />}

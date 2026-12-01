@@ -19,6 +19,7 @@
 #include "features/combat/autoaim/modes/AutoBreakWalls.h"
 #include "features/combat/autoaim/shoot/ProjNoclip.h"
 #include "features/combat/enemytracker/EnemyTracker.h"
+#include "features/loot/BagLooter.h"
 #include "PlayerCollider.h"
 #include "FpsSetter.h"
 #include "AutoNexus.h"
@@ -99,7 +100,7 @@ namespace {
 #define FH_DEFERRED(key, body) { key, [](const FeatureCommand& f)->bool { body; return true; } }
 #define FH_BOOL(key, fn) FH(key, fn(f.Bool()))
 #define FH_INT(key, fn) FH(key, fn(f.Int()))
-#define FH_INT_BOOL(key, fn) FH(key, fn(f.Int() != 0))
+#define FH_INT_BOOL(key, fn) FH(key, fn(f.Bool()))
 #define FH_FLOAT(key, fn) FH(key, fn(f.Float()))
 #define FH_TEXT(key, fn) FH(key, fn(f.value))
 
@@ -119,6 +120,14 @@ namespace {
             FH_BOOL("autoAimPrioritizeBosses", AutoAim::SetPrioritizeBosses),
             FH_BOOL("autoAimIgnoreWalls", AutoAim::SetIgnoreWalls),
             FH_BOOL("autoAimIgnoreScenery", AutoAim::SetIgnoreScenery),
+            FH_BOOL("autoAimShootInvulnerable", AutoAim::SetShootInvulnerable),
+            FH_BOOL("autoAimShootWhileStealthed", AutoAim::SetShootWhileStealthed),
+            FH_BOOL("autoAimMouseBoundingEnabled", AutoAim::SetMouseBoundingEnabled),
+            FH_FLOAT("autoAimMouseBoundingRange", AutoAim::SetMouseBoundingRange),
+            FH_FLOAT("autoAimRangeLeadBias", AutoAim::SetRangeLeadBias),
+            FH_BOOL("inSafeZone", FeatureState::SetInSafeZone),
+            FH_BOOL("bagLooterEnabled", BagLooter::SetEnabled),
+            FH_FLOAT("bagLooterMaxDist", BagLooter::SetMaxWalkDistance),
             FH("killauraEnabled",        KillAura::SetEnabled(f.Bool())),
             FH("killauraMode",           KillAura::SetMode(f.Int() == 1 ? KillAura::Mode::AtMouse
                                                                         : KillAura::Mode::AtTarget)),
@@ -126,9 +135,11 @@ namespace {
             FH_FLOAT("killauraStandoffTiles",  KillAura::SetStandoffTiles),
             FH_BOOL ("killauraOverlayEnabled", KillAura::SetOverlayEnabled),
             FH_BOOL ("killauraDriveAimEnabled", KillAura::SetDriveAimAngle),
-            // Scripts only (combat.setAutoFire); the in-game checkbox calls
-            // AutoFire::SetEnabled. Fires by itself at Auto Aim's real target.
-            FH_BOOL("autoFireEnabled", AutoFire::SetScriptArmed),
+            FH("autoFireEnabled", {
+                const bool on = f.Bool();
+                AutoFire::SetEnabled(on);
+                AutoFire::SetScriptArmed(on);
+            }),
             FH("scriptEnemyLockId", {
                 const int32_t id = f.Int();
                 DangerPlanner::SetEnemyLock(id);

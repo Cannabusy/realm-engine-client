@@ -16,6 +16,7 @@
 #include "features/projectiles/ProjectileTrajectory.h"
 #include "LocalPlayer.h"
 #include "GameState.h"
+#include "features/control/FeatureState.h"
 #include "Il2CppResolver.h"
 #include "RuntimeOffsets.h"
 #include "MemRead.h"
@@ -761,6 +762,7 @@ static void RunDodgeTickBody()
         // and this re-enables automatically once the self-heal writes back healthy
         // offsets. Gating the capture hooks alone was insufficient — the per-frame
         // Tick/sensors read enemies/tiles too, not just the (now-gated) bullets.
+        if (FeatureState::GetInSafeZone()) return;
         if (BootGate::Degraded()) {
             static int s_degN = 0;
             if ((s_degN++ % 240) == 0)

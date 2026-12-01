@@ -95,4 +95,7 @@ int     GetSocketHotkeyVk();
 void    SetSocketHotkeyActive(bool active);
 void    SetSocketHotkeyVk(int vk);
 
+bool    GetInSafeZone();
+void    SetInSafeZone(bool safe);
+
 } // namespace FeatureState

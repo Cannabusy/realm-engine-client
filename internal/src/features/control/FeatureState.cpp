@@ -25,7 +25,7 @@ namespace {
 static std::atomic<int> s_featAutoAimEnabled{0}, s_featAutoAimMode{0}, s_featProjectileNoclipEnabled{0};
 static std::atomic<int> s_featDodgeMode{0}, s_featDodgeWallAvoid{1}, s_featAutoAbilityEnabled{0}, s_featAutoAbilityWizardMode{0};
 static std::atomic<int> s_featPlayerNoclipActive{0}, s_featPlayerNoclipEnabled{0}, s_featPlayerNoclipHotkeyVk{'N'}, s_pendingPlayerNoclipEnabled{-1};
-static std::atomic<int> s_featSocketHotkeyActive{0}, s_featSocketHotkeyVk{'L'}, s_featWalkTargetActive{0};
+static std::atomic<int> s_featSocketHotkeyActive{0}, s_featSocketHotkeyVk{'L'}, s_featWalkTargetActive{0}, s_featInSafeZone{0};
 static std::atomic<int> s_featCameraZoomActive{0}, s_featCameraAngleActive{0}, s_featCameraAngleValue{0}, s_featCameraCenteringActive{0}, s_featCameraCentered{1};
 static std::atomic<int> s_featSkinOverrideEnabled{0}, s_featSkinOverrideId{0};
 static std::atomic<int> s_featTitleOverrideEnabled{0}, s_featTitleOverrideId{0}, s_featTitleOverrideSlot{0};
@@ -125,5 +125,8 @@ bool    GetSocketHotkeyActive()                     { return s_featSocketHotkeyA
 int     GetSocketHotkeyVk()                         { return s_featSocketHotkeyVk.load(std::memory_order_relaxed); }
 void    SetSocketHotkeyActive(bool v)               { s_featSocketHotkeyActive.store(v ? 1 : 0, std::memory_order_relaxed); }
 void    SetSocketHotkeyVk(int vk)                   { s_featSocketHotkeyVk.store(vk, std::memory_order_relaxed); }
+
+bool    GetInSafeZone()                             { return s_featInSafeZone.load(std::memory_order_relaxed) != 0; }
+void    SetInSafeZone(bool safe)                    { s_featInSafeZone.store(safe ? 1 : 0, std::memory_order_relaxed); }
 
 } // namespace FeatureState

@@ -125,7 +125,7 @@ namespace {
         static int   s_lastActive = -1;
         static float s_lastX      = std::numeric_limits<float>::quiet_NaN();
         static float s_lastY      = std::numeric_limits<float>::quiet_NaN();
-        const int   walkActive = FeatureState::GetWalkTargetActive() ? 1 : 0;
+        const int   walkActive = FeatureState::GetInSafeZone() ? 0 : (FeatureState::GetWalkTargetActive() ? 1 : 0);
         const float walkX      = FeatureState::GetWalkTargetX();
         const float walkY      = FeatureState::GetWalkTargetY();
         const bool changed = walkActive != s_lastActive || walkX != s_lastX || walkY != s_lastY;

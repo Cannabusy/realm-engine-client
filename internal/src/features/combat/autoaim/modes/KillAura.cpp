@@ -6,9 +6,11 @@
 #include "features/combat/autoaim/core/TargetSelector.h"
 #include "features/combat/autoaim/core/WeaponProfile.h"
 #include "GameState.h"
+#include "features/control/FeatureState.h"
 #include "game/objects/GameObjects.h"
 #include "core/ipc/IpcBridge.h"
 #include "gui/tabs/TestTAB.h"
+#include "gui/CamState.h"
 #include "game/math/W2S.h"
 #include "DbgFileLog.h"
 #include <imgui/imgui.h>
@@ -583,7 +585,7 @@ namespace KillAura {
 
 void Tick()
 {
-    if (!s_enabled.load(std::memory_order_relaxed)) {
+    if (!s_enabled.load(std::memory_order_relaxed) || FeatureState::GetInSafeZone()) {
         // Disabled: hold the disarm edge, then re-assert armed=0 at most every
         // 250 ms so a client that connects later still learns the state.
         const bool wasArmed = s_armed.load(std::memory_order_relaxed);
@@ -957,8 +959,11 @@ void RenderOverlay(float camX, float camY, float angle, float zoom, float cx, fl
 
     const OverlayCam cam{ camX, camY, angle, zoom, cx, cy };
     const State st = GetState();
-    if (!std::isfinite(st.px) || !std::isfinite(st.py)) return;
-    if (st.px == 0.f && st.py == 0.f) return;   // no player position published yet
+    const CamState::Snapshot& cs = CamState::Get();
+    const float livePx = (cs.valid && std::isfinite(cs.playerX) && std::isfinite(cs.playerY)) ? cs.playerX : st.px;
+    const float livePy = (cs.valid && std::isfinite(cs.playerX) && std::isfinite(cs.playerY)) ? cs.playerY : st.py;
+    if (!std::isfinite(livePx) || !std::isfinite(livePy)) return;
+    if (livePx == 0.f && livePy == 0.f) return;   // no player position published yet
 
     const bool  atMouse = (s_modeInt.load(std::memory_order_relaxed) == 1);
     // The radius the last armed tick SELECTED on, not the user's cap — the cap
@@ -969,8 +974,8 @@ void RenderOverlay(float camX, float camY, float angle, float zoom, float cx, fl
     // The ring is centred on the SELECTION reference point, not blindly on the
     // player — in "at mouse" mode the radius that matters is the one around the
     // cursor, which is what the selector actually tests against.
-    float refX = st.px, refY = st.py;
-    RefPoint(atMouse, st.px, st.py, refX, refY);
+    float refX = livePx, refY = livePy;
+    RefPoint(atMouse, livePx, livePy, refX, refY);
 
     // Three states, told apart at a glance: locked (green), lock currently being
     // held across a selector miss (amber — retention is doing its job), and
@@ -1003,7 +1008,7 @@ void RenderOverlay(float camX, float camY, float angle, float zoom, float cx, fl
     const bool haveTarget = ToScreen(cam, tx, ty, sTarget);
     if (!haveTarget) return;
 
-    if (ToScreen(cam, st.px, st.py, sPlayer))
+    if (ToScreen(cam, livePx, livePy, sPlayer))
         dl->AddLine(sPlayer, sTarget, (colMain & 0x00FFFFFFu) | (100u << IM_COL32_A_SHIFT), 1.6f);
 
     DrawLockDiamond(dl, sTarget, 14.f, colMain, 2.2f);

@@ -23,6 +23,7 @@ export interface PluginSetting {
   advanced?: boolean;
   hidden?: boolean;
   mode?: string;
+  section?: string;
   visibleWhen?: { key: string; value?: any };
 }
 
@@ -39,7 +40,7 @@ export interface PluginDef {
 export const PLUGIN_DEFINITIONS: PluginDef[] = [
   // ═══════════════ COMBAT ═══════════════
   {
-    id: "auto-aim", name: "Auto Aim", category: "Combat", enabled: true, implType: "dll",
+    id: "auto-aim", name: "Auto Aim", category: "Combat", enabled: false, implType: "dll",
     description: "Automatically aims at the nearest enemy.",
     settings: [
       { key: "autoAimEnabled", label: "Enable auto aim", type: "boolean", default: true },
@@ -47,14 +48,19 @@ export const PLUGIN_DEFINITIONS: PluginDef[] = [
       { key: "autoAimPrioritizeBosses", label: "Prioritize bosses", type: "boolean", default: false },
       { key: "autoAimIgnoreWalls", label: "Ignore walls / no-HP-bar", type: "boolean", default: true },
       { key: "autoAimIgnoreScenery", label: "Ignore walls / breakables", type: "boolean", default: true },
+      { key: "autoAimShootInvulnerable", label: "Aim at invulnerable", type: "boolean", default: false },
+      { key: "autoAimShootWhileStealthed", label: "Shoot while stealthed", type: "boolean", default: true },
       { key: "projectileNoclipEnabled", label: "Projectile noclip", type: "boolean", default: false },
+      { key: "autoAimMouseBoundingEnabled", label: "Mouse bounding", type: "boolean", default: true, advanced: true },
+      { key: "autoAimMouseBoundingRange", label: "Mouse bounding range", type: "range", default: 2, min: 0.5, max: 10, step: 0.5, advanced: true },
+      { key: "autoAimRangeLeadBias", label: "Extra lead range", type: "range", default: 1, min: 0, max: 5, step: 0.25, advanced: true },
     ],
   },
   {
-    id: "auto-dodge", name: "Auto Dodge", category: "Combat", enabled: true, implType: "dll",
+    id: "auto-dodge", name: "Auto Dodge", category: "Combat", enabled: false, implType: "dll",
     description: "Automatically dodges incoming projectiles using multiple algorithms.",
     settings: [
-      { key: "autoDodgeMode", label: "Dodge mode", type: "select", default: "0", options: ["Off", "RE-Plus", "RE-Sim (Grid)", "RE-Sim (Quadtree)", "zDodge", "RE++", "PJDodge", "Unified (RE++ x PJDodge)"] },
+      { key: "autoDodgeMode", label: "Dodge mode", type: "select", default: "1", options: ["Off", "RE-Plus", "RE-Sim (Grid)", "RE-Sim (Quadtree)", "zDodge", "RE++", "PJDodge", "Unified (RE++ x PJDodge)"] },
       { key: "_ui_capFps60", label: "Cap FPS to 60 while dodging", type: "boolean", default: true },
       { key: "dodgeHitScale", label: "Dodge hitbox scale", type: "range", default: 1, min: 0.5, max: 2, step: 0.05, advanced: true },
       // RE-Plus
@@ -66,7 +72,7 @@ export const PLUGIN_DEFINITIONS: PluginDef[] = [
       { key: "xdodgeFutureSample", label: "Extended look-ahead", type: "select", default: "1", options: ["On", "Off"], advanced: true, mode: "RE-Plus" },
       { key: "xdodgeFutureHorizon", label: "Future horizon (ms)", type: "range", default: 2500, min: 500, max: 5000, step: 100, advanced: true, mode: "RE-Plus" },
       { key: "xdodgeFutureStride", label: "Future stride (ms)", type: "range", default: 50, min: 8, max: 200, step: 2, advanced: true, mode: "RE-Plus" },
-      { key: "xdodgeDrawPath", label: "Draw path overlay", type: "boolean", default: false, advanced: true, mode: "RE-Plus" },
+      { key: "xdodgeDrawPath", label: "Draw path overlay", type: "boolean", default: true, advanced: true, mode: "RE-Plus" },
       { key: "xdodgeWasdYield", label: "WASD override", type: "boolean", default: true, mode: "RE-Plus" },
       { key: "xdodgeLockFollow", label: "Follow lock", type: "boolean", default: false, advanced: true, mode: "RE-Plus" },
       { key: "xdodgeAvoidEnemies", label: "Avoid enemies", type: "boolean", default: true, advanced: true, mode: "RE-Plus" },
@@ -93,7 +99,7 @@ export const PLUGIN_DEFINITIONS: PluginDef[] = [
       { key: "rolloutHitScale", label: "Hit scale", type: "range", default: 1, min: 0.5, max: 2, step: 0.05, advanced: true, mode: "RE-Sim (Grid)" },
       { key: "rolloutIntentWeight", label: "Intent weight", type: "range", default: 1, min: 0, max: 5, step: 0.1, advanced: true, mode: "RE-Sim (Grid)" },
       { key: "rolloutRebuildN", label: "Rebuild every N", type: "range", default: 3, min: 1, max: 10, step: 1, advanced: true, mode: "RE-Sim (Grid)" },
-      { key: "rolloutDrawPath", label: "Draw path", type: "boolean", default: false, advanced: true, mode: "RE-Sim (Grid)" },
+      { key: "rolloutDrawPath", label: "Draw path", type: "boolean", default: true, advanced: true, mode: "RE-Sim (Grid)" },
       { key: "rolloutWasdYield", label: "WASD override", type: "boolean", default: true, mode: "RE-Sim (Grid)" },
       { key: "rolloutAvoidEnemies", label: "Avoid enemies", type: "boolean", default: true, advanced: true, mode: "RE-Sim (Grid)" },
       // zDodge
@@ -109,7 +115,7 @@ export const PLUGIN_DEFINITIONS: PluginDef[] = [
       { key: "zdodgeClearanceTiles", label: "Clearance", type: "range", default: 1, min: 0, max: 5, step: 0.1, advanced: true, mode: "zDodge" },
       { key: "zdodgeClearanceWeight", label: "Clearance weight", type: "range", default: 1, min: 0, max: 5, step: 0.1, advanced: true, mode: "zDodge" },
       { key: "zdodgeDamageThresholdPct", label: "Dmg threshold %", type: "range", default: 5, min: 0, max: 100, step: 1, advanced: true, mode: "zDodge" },
-      { key: "zdodgeDebugOverlay", label: "Debug overlay", type: "boolean", default: false, advanced: true, mode: "zDodge" },
+      { key: "zdodgeDebugOverlay", label: "Debug overlay", type: "boolean", default: true, mode: "zDodge" },
       // RE++
       { key: "reppReactWindowMs", label: "React window (ms)", type: "range", default: 650, min: 100, max: 2500, step: 25, mode: "RE++" },
       { key: "reppMaxMoveTiles", label: "Max distance (tiles)", type: "range", default: 1, min: 0.2, max: 4, step: 0.05, mode: "RE++" },
@@ -119,7 +125,7 @@ export const PLUGIN_DEFINITIONS: PluginDef[] = [
       { key: "reppAvoidHazards", label: "Avoid hazards", type: "boolean", default: true, advanced: true, mode: "RE++" },
       { key: "reppFollowLantern", label: "Follow lantern", type: "boolean", default: false, advanced: true, mode: "RE++" },
       { key: "reppStandOnType", label: "Stand-on type (0=off)", type: "number", default: 0, min: 0, max: 65535, step: 1, advanced: true, mode: "RE++" },
-      { key: "reppDebugOverlay", label: "Debug overlay", type: "boolean", default: false, advanced: true, mode: "RE++" },
+      { key: "reppDebugOverlay", label: "Debug overlay", type: "boolean", default: true, mode: "RE++" },
       // PJDodge
       { key: "pjdodgeHorizonMs", label: "Horizon (ms)", type: "range", default: 600, min: 300, max: 1200, step: 25, mode: "PJDodge" },
       { key: "pjdodgeLeadMs", label: "Command lead (ms)", type: "range", default: 40, min: 0, max: 150, step: 5, advanced: true, mode: "PJDodge" },
@@ -127,7 +133,7 @@ export const PLUGIN_DEFINITIONS: PluginDef[] = [
       { key: "pjdodgeSpeedScale", label: "Speed scale", type: "range", default: 1, min: 0.5, max: 2, step: 0.05, advanced: true, mode: "PJDodge" },
       { key: "pjdodgeSafeWalk", label: "Safe walk", type: "boolean", default: false, mode: "PJDodge" },
       { key: "pjdodgeLockFollow", label: "Lock follow", type: "boolean", default: false, advanced: true, mode: "PJDodge" },
-      { key: "pjdodgeDebugOverlay", label: "Debug overlay", type: "boolean", default: false, advanced: true, mode: "PJDodge" },
+      { key: "pjdodgeDebugOverlay", label: "Debug overlay", type: "boolean", default: true, mode: "PJDodge" },
       // Unified (UDodge)
       { key: "udodgeLaneTiles", label: "Lane length (tiles)", type: "range", default: 12, min: 2, max: 16, step: 0.5, mode: "Unified (RE++ x PJDodge)" },
       { key: "udodgeReactMargin", label: "React margin (tiles)", type: "range", default: 0.6, min: 0.05, max: 2.0, step: 0.05, mode: "Unified (RE++ x PJDodge)" },
@@ -143,8 +149,8 @@ export const PLUGIN_DEFINITIONS: PluginDef[] = [
       { key: "udodgeAoePacket", label: "AoE packet dodge", type: "boolean", default: true, advanced: true, mode: "Unified (RE++ x PJDodge)" },
       { key: "udodgePacketShot", label: "Packet shot dodge", type: "boolean", default: true, advanced: true, mode: "Unified (RE++ x PJDodge)" },
       { key: "udodgeEnemyStandoff", label: "Enemy standoff", type: "range", default: 1, min: 0, max: 5, step: 0.25, advanced: true, mode: "Unified (RE++ x PJDodge)" },
-      { key: "udodgeDrawPath", label: "Draw path", type: "boolean", default: false, advanced: true, mode: "Unified (RE++ x PJDodge)" },
-      { key: "udodgeDebugOverlay", label: "Debug overlay", type: "boolean", default: false, advanced: true, mode: "Unified (RE++ x PJDodge)" },
+      { key: "udodgeDrawPath", label: "Draw path", type: "boolean", default: true, advanced: true, mode: "Unified (RE++ x PJDodge)" },
+      { key: "udodgeDebugOverlay", label: "Debug overlay", type: "boolean", default: true, mode: "Unified (RE++ x PJDodge)" },
     ],
   },
   {
@@ -162,6 +168,8 @@ export const PLUGIN_DEFINITIONS: PluginDef[] = [
       { key: "killauraMode", label: "Aim mode", type: "select", default: "0", options: ["At target", "At mouse"] },
       { key: "killauraRangeTiles", label: "Range cap (tiles, 0=auto)", type: "number", default: 0, min: 0, max: 30, step: 0.5 },
       { key: "killauraStandoffTiles", label: "Standoff (tiles)", type: "number", default: 0.35, min: 0, max: 3, step: 0.05 },
+      { key: "_ui_rewriteOutbound", label: "Shot-origin rewrite (experimental)", type: "boolean", default: false, advanced: true },
+      { key: "_ui_spoofPlayerPosition", label: "Spoof playerPosition (consistent frame)", type: "boolean", default: true, advanced: true },
     ],
   },
   {
@@ -169,8 +177,17 @@ export const PLUGIN_DEFINITIONS: PluginDef[] = [
     description: "Automatically uses your ability when conditions are met.",
     settings: [
       { key: "autoAbilityEnabled", label: "Enable auto ability", type: "boolean", default: false },
-      { key: "autoAbilityMpPct", label: "MP reserve (%)", type: "range", default: 25, min: 0, max: 100, step: 5 },
+      { key: "autoAbilityMpPct", label: "Minimum MP Left (%)", type: "range", default: 25, min: 0, max: 100, step: 5 },
+      { key: "_ui_minEnemyHpPct", label: "Minimum Enemy HP (%)", type: "range", default: 0, min: 0, max: 100, step: 5 },
+      { key: "_ui_minAutohealHpPct", label: "Minimum Autoheal HP (%)", type: "range", default: 80, min: 10, max: 100, step: 5 },
+      { key: "_ui_minEnemyGroupSize", label: "Minimum Enemy Group Size", type: "number", default: 0, min: 0, max: 20, step: 1 },
+      { key: "_ui_abilityTargetMode", label: "Target priority", type: "select", default: "2", options: ["Target Weakest", "Target Strongest", "Target Closest"] },
+      { key: "_ui_customAbilityCooldownMs", label: "Custom Ability Cooldown (ms)", type: "number", default: 1000, min: 0, max: 10000, step: 50 },
       { key: "autoAbilityWizardMode", label: "Wizard spell-bomb mode", type: "boolean", default: false, advanced: true },
+      { key: "_ui_offsetPenetratingBlast", label: "Offset Penetrating Blast Spell", type: "boolean", default: false, advanced: true },
+      { key: "_ui_mysticOrbTargetSelf", label: "Mystic Orb Target Self", type: "boolean", default: false, advanced: true },
+      { key: "_ui_autoDrinkMpAfterQuiet", label: "Auto drink MP after Quiet", type: "boolean", default: false },
+      { key: "_ui_showAutoAbilityNotifs", label: "Show Auto Activation Notifications", type: "boolean", default: false },
       { key: "_ui_selfNeedsTarget", label: "Only with enemy in range", type: "boolean", default: true },
       { key: "_ui_safeZonePause", label: "Pause in safe zones", type: "boolean", default: true },
       { key: "_ui_skipScenery", label: "Skip walls / breakables", type: "boolean", default: true, advanced: true },
@@ -191,39 +208,61 @@ export const PLUGIN_DEFINITIONS: PluginDef[] = [
     ],
   },
   {
-    id: "anti-debuffs", name: "Anti-Debuffs", category: "Defense", enabled: true, implType: "proxy",
+    id: "anti-debuffs", name: "Anti-Debuffs", category: "Defense", enabled: false, implType: "proxy",
     description: "Blocks debuffs by suppressing hit packets and clearing effect bits.",
     settings: [
-      { key: "_ui_ignoreBlind", label: "Blind", type: "boolean", default: true },
-      { key: "_ui_ignoreHallucinating", label: "Hallucinating", type: "boolean", default: true },
-      { key: "_ui_ignoreDrunk", label: "Drunk", type: "boolean", default: true },
-      { key: "_ui_ignoreConfused", label: "Confused", type: "boolean", default: true },
-      { key: "_ui_ignoreDarkness", label: "Darkness", type: "boolean", default: true },
-      { key: "_ui_ignoreUnstable", label: "Unstable", type: "boolean", default: true },
-      { key: "_ui_ignoreQuiet", label: "Quiet", type: "boolean", default: false },
-      { key: "_ui_ignoreWeak", label: "Weak", type: "boolean", default: false },
-      { key: "_ui_ignoreSlowed", label: "Slowed", type: "boolean", default: false },
-      { key: "_ui_ignoreSick", label: "Sick", type: "boolean", default: false },
-      { key: "_ui_ignoreDazed", label: "Dazed", type: "boolean", default: false },
-      { key: "_ui_ignoreStunned", label: "Stunned", type: "boolean", default: false },
-      { key: "_ui_ignoreParalyzed", label: "Paralyzed", type: "boolean", default: false },
-      { key: "_ui_ignoreBleeding", label: "Bleeding", type: "boolean", default: false },
-      { key: "_ui_ignoreArmorBreak", label: "Armor Break", type: "boolean", default: false },
-      { key: "_ui_ignorePetStasis", label: "Pet Stasis", type: "boolean", default: false },
-      { key: "_ui_ignorePetrified", label: "Petrified", type: "boolean", default: false },
-      { key: "_ui_ignoreSilence", label: "Silence", type: "boolean", default: false },
+      { key: "_ui_ignoreBlind", label: "Ignore Blindness", type: "boolean", default: true, section: "Client Side (No DC)" },
+      { key: "_ui_ignoreHallucinating", label: "Ignore Hallucination", type: "boolean", default: true, section: "Client Side (No DC)" },
+      { key: "_ui_ignoreDrunk", label: "Ignore Drunk", type: "boolean", default: true, section: "Client Side (No DC)" },
+      { key: "_ui_ignoreConfused", label: "Ignore Confused", type: "boolean", default: true, section: "Client Side (No DC)" },
+      { key: "_ui_ignoreUnstable", label: "Ignore Unstable", type: "boolean", default: true, section: "Client Side (No DC)" },
+      { key: "_ui_ignoreDarkness", label: "Ignore Darkness", type: "boolean", default: true, section: "Client Side (No DC)" },
+      { key: "_ui_ignoreQuiet", label: "Ignore Quiet", type: "boolean", default: false, section: "Server Side (DC possible)" },
+      { key: "_ui_ignoreWeak", label: "Ignore Weak", type: "boolean", default: false, section: "Server Side (DC possible)" },
+      { key: "_ui_ignoreSlowed", label: "Ignore Slowed", type: "boolean", default: false, section: "Server Side (DC possible)" },
+      { key: "_ui_ignoreSick", label: "Ignore Sick", type: "boolean", default: false, section: "Server Side (DC possible)" },
+      { key: "_ui_ignoreDazed", label: "Ignore Dazed", type: "boolean", default: false, section: "Server Side (DC possible)" },
+      { key: "_ui_ignoreStunned", label: "Ignore Stunned", type: "boolean", default: false, section: "Server Side (DC possible)" },
+      { key: "_ui_ignoreCurse", label: "Ignore Curse", type: "boolean", default: false, section: "Server Side (DC possible)" },
+      { key: "_ui_ignoreParalyzed", label: "Ignore Paralyzed", type: "boolean", default: false, section: "Server Side (DC possible)" },
+      { key: "_ui_ignoreBleeding", label: "Ignore Bleeding", type: "boolean", default: false, section: "Server Side (DC possible)" },
+      { key: "_ui_ignoreArmorBreak", label: "Ignore Armor Break", type: "boolean", default: false, section: "Server Side (DC possible)" },
+      { key: "_ui_ignorePetStasis", label: "Ignore Pet Stasis", type: "boolean", default: false, section: "Server Side (DC possible)" },
+      { key: "_ui_ignorePetrified", label: "Ignore Petrified", type: "boolean", default: false, section: "Server Side (DC possible)" },
+      { key: "_ui_ignoreSilence", label: "Ignore Silence", type: "boolean", default: false, section: "Server Side (DC possible)" },
+      { key: "_ui_ignoreExposed", label: "Ignore Exposed", type: "boolean", default: false, section: "Server Side (DC possible)" },
+    ],
+  },
+  {
+    id: "auto-loot", name: "Auto Loot", category: "Utility", enabled: false, implType: "hybrid",
+    description: "Automatically walks to and loots matching bags & consumables.",
+    settings: [
+      { key: "bagLooterEnabled", label: "Walk to loot bags (DLL)", type: "boolean", default: true },
+      { key: "bagLooterMaxDist", label: "Max walk distance (tiles)", type: "range", default: 12, min: 2, max: 30, step: 1 },
+      { key: "_ui_minWeaponTier", label: "Minimum Weapon Tier", type: "number", default: 14, min: 0, max: 14, step: 1, section: "Minimum Item Tiers" },
+      { key: "_ui_minAbilityTier", label: "Minimum Ability Tier", type: "number", default: 7, min: 0, max: 7, step: 1, section: "Minimum Item Tiers" },
+      { key: "_ui_minArmorTier", label: "Minimum Armor Tier", type: "number", default: 14, min: 0, max: 15, step: 1, section: "Minimum Item Tiers" },
+      { key: "_ui_minRingTier", label: "Minimum Ring Tier", type: "number", default: 7, min: 0, max: 7, step: 1, section: "Minimum Item Tiers" },
+      { key: "_ui_showQuests", label: "Show Quests", type: "boolean", default: false, section: "Loot Filters & Options" },
+      { key: "_ui_bigLootBags", label: "Big Loot Bags", type: "boolean", default: false, section: "Loot Filters & Options" },
+      { key: "_ui_bagScale", label: "Bag scale (%)", type: "range", default: 175, min: 100, max: 300, step: 5, visibleWhen: { key: "_ui_bigLootBags", value: true }, section: "Loot Filters & Options" },
+      { key: "_ui_bagScaleFilter", label: "Scale bag types", type: "select", default: "0", options: ["All Bags", "Soulbound+ (Purple/Egg/Cyan/Blue/Red/White/Gold/Orange)", "Rare (Blue/Red/White/Gold/Orange)", "White & Red Only"], visibleWhen: { key: "_ui_bigLootBags", value: true }, section: "Loot Filters & Options" },
+      { key: "_ui_disableWhenAfk", label: "Disable when AFK", type: "boolean", default: false, section: "Loot Filters & Options" },
+      { key: "_ui_publicDelay", label: "Public Delay", type: "boolean", default: false, section: "Loot Filters & Options" },
+      { key: "_ui_lootHpPots", label: "Loot HP Pots", type: "boolean", default: true, section: "Loot Filters & Options" },
+      { key: "_ui_lootMpPots", label: "Loot MP Pots", type: "boolean", default: false, section: "Loot Filters & Options" },
+      { key: "_ui_overfillHpPots", label: "Overfill HP Pots", type: "boolean", default: false, section: "Loot Filters & Options" },
+      { key: "_ui_overfillMpPots", label: "Overfill MP Pots", type: "boolean", default: false, section: "Loot Filters & Options" },
+      { key: "_ui_lootMarks", label: "Loot Marks", type: "boolean", default: false, section: "Loot Filters & Options" },
+      { key: "_ui_lootUts", label: "Loot UTs", type: "boolean", default: true, section: "Loot Filters & Options" },
+      { key: "_ui_lootStatPots", label: "Loot Stat Potions", type: "boolean", default: true, section: "Loot Filters & Options" },
+      { key: "_ui_lootEggs", label: "Loot Eggs", type: "boolean", default: false, section: "Loot Filters & Options" },
+      { key: "_ui_stackConsumables", label: "Stack Consumables into Quick Slots", type: "boolean", default: true, section: "Loot Filters & Options" },
     ],
   },
   // ═══════════════ MOVEMENT ═══════════════
   {
-    id: "speed-hack", name: "Speed Hack", category: "Movement", enabled: false, implType: "dll",
-    description: "Multiply movement speed.",
-    settings: [
-      { key: "speedHackMult", label: "Speed multiplier", type: "range", default: 1.0, min: 1.0, max: 5, step: 0.1 },
-    ],
-  },
-  {
-    id: "collider", name: "Collider Manipulation", category: "Movement", enabled: true, implType: "dll",
+    id: "collider", name: "Collider Manipulation", category: "Movement", enabled: false, implType: "dll",
     description: "Shrink collision radius for tighter dodge movement.",
     settings: [
       { key: "colliderEnabled", label: "Enable", type: "boolean", default: true },
@@ -231,16 +270,8 @@ export const PLUGIN_DEFINITIONS: PluginDef[] = [
     ],
   },
   {
-    id: "noclip", name: "Player Noclip", category: "Movement", enabled: false, implType: "dll",
-    description: "Walk through walls (20s max then auto-disables).",
-    settings: [
-      { key: "playerNoclipEnabled", label: "Noclip enabled", type: "boolean", default: false },
-      { key: "playerNoclipHotkey", label: "Hotkey", type: "text", default: "N" },
-    ],
-  },
-  {
-    id: "follow", name: "Auto Follow", category: "Movement", enabled: false, implType: "dll",
-    description: "Follow a named player (DLL handler not implemented — no-op).",
+    id: "follow", name: "Auto Follow", category: "Movement", enabled: false, implType: "hybrid",
+    description: "Follow a named player using the DLL navigator.",
     settings: [
       { key: "followEntityActive", label: "Enable follow", type: "boolean", default: false },
       { key: "followEntityName", label: "Player name", type: "text", default: "" },
@@ -248,7 +279,7 @@ export const PLUGIN_DEFINITIONS: PluginDef[] = [
   },
   // ═══════════════ VISUAL ═══════════════
   {
-    id: "camera-controls", name: "Camera Controls", category: "Visual", enabled: true, implType: "dll",
+    id: "camera-controls", name: "Camera Controls", category: "Visual", enabled: false, implType: "dll",
     description: "Lock camera zoom, angle, and centering mode.",
     settings: [
       { key: "cameraZoomActive", label: "Lock zoom", type: "boolean", default: false },
@@ -260,14 +291,14 @@ export const PLUGIN_DEFINITIONS: PluginDef[] = [
     ],
   },
   {
-    id: "fps-setter", name: "FPS Setter", category: "Visual", enabled: true, implType: "dll",
+    id: "fps-setter", name: "FPS Setter", category: "Visual", enabled: false, implType: "dll",
     description: "Override game target framerate.",
     settings: [
       { key: "targetFrameRate", label: "Target FPS (-1=uncapped)", type: "number", default: -1, min: -1, max: 300, step: 1 },
     ],
   },
   {
-    id: "glow", name: "Glow", category: "Visual", enabled: true, implType: "proxy",
+    id: "glow", name: "Glow", category: "Visual", enabled: false, implType: "proxy",
     description: "Red or purple player glow via stat rewriting.",
     settings: [
       { key: "_ui_enableGlow", label: "Red Glow", type: "boolean", default: true },
@@ -305,18 +336,23 @@ export const PLUGIN_DEFINITIONS: PluginDef[] = [
   },
   {
     id: "anti-lag", name: "Anti-Lag", category: "Network", enabled: false, implType: "proxy",
-    description: "Strip visual entities from UPDATE to reduce load.",
+    description: "Hide other players, pets, particles, and visuals to reduce lag.",
     settings: [
+      { key: "_ui_hideOtherPlayers", label: "Hide other characters", type: "boolean", default: false },
+      { key: "_ui_showGuildPlayers", label: "Show guild characters", type: "boolean", default: true },
+      { key: "_ui_allyPlayerSize", label: "Ally player size (0=hide)", type: "range", default: 100, min: 0, max: 150, step: 5 },
+      { key: "_ui_localPlayerSize", label: "Local player size", type: "range", default: 100, min: 20, max: 150, step: 5 },
+      { key: "_ui_petVisibility", label: "Pet visibility", type: "select", default: "0", options: ["Show All Pets", "Hide Ally Pets", "Hide All Pets"] },
       { key: "_ui_stripParticles", label: "Strip particles", type: "boolean", default: true },
-      { key: "_ui_stripProjectileVisuals", label: "Strip dead proj visuals", type: "boolean", default: true },
+      { key: "_ui_stripProjectileVisuals", label: "Strip ally projectiles", type: "boolean", default: true },
     ],
   },
   // ═══════════════ UTILITY ═══════════════
   {
-    id: "admin", name: "Admin / Debug", category: "Utility", enabled: true, implType: "dll",
+    id: "admin", name: "Admin / Debug", category: "Utility", enabled: false, implType: "dll",
     description: "Debug overlays and DLL management.",
     settings: [
-      { key: "xdodgeDrawProjPred", label: "Draw proj predictions", type: "boolean", default: false },
+      { key: "xdodgeDrawProjPred", label: "Draw proj predictions", type: "boolean", default: true },
       { key: "xdodgeDebugPredLongMs", label: "Tracking HUD probe (ms)", type: "range", default: 250, min: 50, max: 2000, step: 10, advanced: true },
       { key: "showPluginFloatingText", label: "Plugin floating text", type: "boolean", default: true },
       { key: "internalUnloadDll", label: "Unload DLL", type: "button" },

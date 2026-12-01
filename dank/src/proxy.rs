@@ -8,13 +8,14 @@
 //! The DLL writes the original server IP to a temp file
 //! (`rotmg_proxy_target_{PID}.txt`), which we read when a connection arrives.
 
-use crate::packet_parser::{ParsedEvent, ProxySession, ReconnectTarget};
+use crate::packet_parser::{ClientPacketSession, ParsedEvent, ProxySession, ReconnectTarget};
 use crate::AppState;
 use std::io;
 use std::panic;
 use std::sync::{Arc, Mutex};
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Emitter, Manager};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::tcp::OwnedWriteHalf;
 use tokio::net::{TcpListener, TcpStream};
 
 /// Shared state for pending RECONNECT targets — persists across connections.
@@ -64,21 +65,26 @@ async fn handle_connection(client: TcpStream, app: AppHandle) -> io::Result<()> 
     };
     eprintln!("[proxy] relaying to {target_ip}:{target_port}");
 
+    let _ = client.set_nodelay(true);
     let server = TcpStream::connect((target_ip.as_str(), target_port)).await?;
+    let _ = server.set_nodelay(true);
 
     let (mut client_read, mut client_write) = client.into_split();
-    let (mut server_read, mut server_write) = server.into_split();
+    let (mut server_read, server_write) = server.into_split();
 
-    // Shared proxy session for packet parsing (both directions feed into it).
-    let session = Arc::new(Mutex::new(ProxySession::new()));
+    // Independent C→S writer + cipher state so s2c never contends on hot path
+    // and Auto-Nexus can inject ESCAPE cleanly.
+    let c2s_shared: Arc<tokio::sync::Mutex<(OwnedWriteHalf, ClientPacketSession)>> =
+        Arc::new(tokio::sync::Mutex::new((server_write, ClientPacketSession::new())));
 
-    // ── Server → Client: relay raw bytes AND parse packets ──
-    // CRITICAL: parsing is best-effort. If it panics or the mutex is
-    // poisoned we still forward the raw bytes so the game never freezes.
-    let session_s2c = Arc::clone(&session);
+    // ── Server → Client: decrypt, parse, selective rewrite/suppress, re-encrypt ──
+    let c2s_for_escape = Arc::clone(&c2s_shared);
     let app_s2c = app.clone();
     let s2c = tokio::spawn(async move {
+        let mut session = ProxySession::new();
+        let mut escaped_this_map = false;
         let mut buf = vec![0u8; 65536];
+
         loop {
             let n = match server_read.read(&mut buf).await {
                 Ok(0) | Err(_) => break,
@@ -88,29 +94,47 @@ async fn handle_connection(client: TcpStream, app: AppHandle) -> io::Result<()> 
             // Sync proxy-side plugin config from AppState before processing.
             if let Some(state) = app_s2c.try_state::<AppState>() {
                 let s = state.inner.lock().unwrap();
-                let mut sess = session_s2c.lock().unwrap_or_else(|e| e.into_inner());
-                sess.plugin_config = s.proxy_plugin_config.clone();
-                drop(sess);
-                drop(s);
+                session.plugin_config = s.proxy_plugin_config.clone();
             }
 
-            // Parse packets for game state extraction (passthrough — no rewriting).
-            let raw_copy = buf[..n].to_vec();
-            let events = safe_on_server_data(&session_s2c, &raw_copy);
+            let (out_bytes, events) = session.process_server_chunk(&buf[..n]);
+
+            if !out_bytes.is_empty() {
+                if client_write.write_all(&out_bytes).await.is_err() {
+                    break;
+                }
+            }
 
             if !events.is_empty() {
-                process_events(&app_s2c, &events, &session_s2c);
-            }
-
-            // Forward raw bytes to client UNTOUCHED — zero buffering delay.
-            if client_write.write_all(&buf[..n]).await.is_err() {
-                break;
+                let (should_escape, loot_swaps) = process_server_events(
+                    &app_s2c,
+                    &events,
+                    &session,
+                    &mut escaped_this_map,
+                );
+                if should_escape {
+                    escaped_this_map = true;
+                    let mut guard = c2s_for_escape.lock().await;
+                    let pkt = guard.1.build_escape_packet();
+                    let _ = guard.0.write_all(&pkt).await;
+                }
+                if !loot_swaps.is_empty() {
+                    let player_id = session.player.object_id;
+                    if player_id > 0 {
+                        let mut guard = c2s_for_escape.lock().await;
+                        for req in &loot_swaps {
+                            let pkt = guard.1.build_inventory_swap_packet(req, player_id);
+                            let _ = guard.0.write_all(&pkt).await;
+                        }
+                    }
+                }
             }
         }
     });
 
-    // ── Client → Server: relay raw bytes AND advance client cipher state ──
-    let session_c2s = Arc::clone(&session);
+    // ── Client → Server: decrypt, inspect HELLO/PLAYERHIT/PLAYERSHOOT, re-encrypt ──
+    let c2s_writer = Arc::clone(&c2s_shared);
+    let app_c2s = app.clone();
     let c2s = tokio::spawn(async move {
         let mut buf = vec![0u8; 65536];
         loop {
@@ -119,15 +143,46 @@ async fn handle_connection(client: TcpStream, app: AppHandle) -> io::Result<()> 
                 Ok(n) => n,
             };
 
-            // Feed client data to keep cipher state synchronised.
-            // Wrapped in catch_unwind — cipher desync is harmless, relay
-            // stalling is fatal.
-            let raw_copy = buf[..n].to_vec();
-            safe_on_client_data(&session_c2s, &raw_copy);
+            let (killaura_origin, log_client) = if let Some(state) = app_c2s.try_state::<AppState>() {
+                let s = state.inner.lock().unwrap();
+                let origin = if s.proxy_plugin_config.killaura_enabled
+                    && s.proxy_plugin_config.killaura_rewrite_outbound
+                {
+                    let spoof = s.proxy_plugin_config.killaura_spoof_player_pos;
+                    s.latest_aim.as_ref().and_then(|a| {
+                        if a.armed
+                            && a.origin_valid
+                            && a.received_at.elapsed().as_millis() <= 80
+                        {
+                            Some((a.ox, a.oy, spoof))
+                        } else {
+                            None
+                        }
+                    })
+                } else {
+                    None
+                };
+                let log_c = s.proxy_plugin_config.packet_logger_enabled
+                    && s.proxy_plugin_config.log_client;
+                (origin, log_c)
+            } else {
+                (None, false)
+            };
 
-            // Forward the ORIGINAL encrypted bytes to the server untouched.
-            if server_write.write_all(&buf[..n]).await.is_err() {
-                break;
+            let (out_bytes, events) = {
+                let mut guard = c2s_writer.lock().await;
+                let (out, ev) = guard.1.process_client_chunk(&buf[..n], killaura_origin, log_client);
+                if !out.is_empty() {
+                    if guard.0.write_all(&out).await.is_err() {
+                        break;
+                    }
+                }
+                (out, ev)
+            };
+            let _ = out_bytes;
+
+            if !events.is_empty() {
+                process_client_events(&app_c2s, &events);
             }
         }
     });
@@ -148,94 +203,193 @@ async fn handle_connection(client: TcpStream, app: AppHandle) -> io::Result<()> 
     Ok(())
 }
 
-// ═══════════════════════════════════════════════════════════════════════════
-// PANIC-SAFE WRAPPERS — parsing must NEVER kill the relay
-// ═══════════════════════════════════════════════════════════════════════════
+fn is_safe_zone_map(map_name: &str) -> bool {
+    let lower = map_name.to_lowercase();
+    lower.contains("nexus")
+        || lower.contains("vault")
+        || lower.contains("guild hall")
+        || lower.contains("pet yard")
+        || lower.contains("cloth bazaar")
+        || lower.contains("daily quest")
+        || lower.contains("daily login")
+        || lower.is_empty()
+}
 
-/// Lock the session mutex (recovering from poison) and parse server data.
-/// Returns parsed events only. Raw bytes are forwarded by the caller.
-fn safe_on_server_data(
-    session: &Arc<Mutex<ProxySession>>,
-    raw: &[u8],
-) -> Vec<ParsedEvent> {
-    let session = Arc::clone(session);
-    let raw = raw.to_vec();
-    match panic::catch_unwind(panic::AssertUnwindSafe(move || {
-        let mut sess = session.lock().unwrap_or_else(|e| e.into_inner());
-        sess.on_server_data(&raw)
-    })) {
-        Ok(events) => events,
-        Err(_) => {
-            eprintln!("[proxy] WARN: server packet parser panicked — skipping");
-            Vec::new()
+fn process_client_events(app: &AppHandle, events: &[ParsedEvent]) {
+    let Some(state) = app.try_state::<AppState>() else { return };
+    for event in events {
+        match event {
+            ParsedEvent::ClientHello => {
+                let s = state.inner.lock().unwrap();
+                if s.dll_connected {
+                    if let Some(bridge) = &s.bridge {
+                        let _ = bridge.send_feature_value("playerColliderSceneReset", &serde_json::json!(1));
+                        let _ = bridge.send_feature_value("navMapInfo", &serde_json::json!("0,0"));
+                    }
+                }
+            }
+            ParsedEvent::PlayerHit { .. } => {}
+            _ => {}
         }
     }
 }
 
-/// Lock the session mutex and parse client data (cipher sync).
-/// Silently ignores failures.
-fn safe_on_client_data(
-    session: &Arc<Mutex<ProxySession>>,
-    raw: &[u8],
-) {
-    let session = Arc::clone(session);
-    let raw = raw.to_vec();
-    let _ = panic::catch_unwind(panic::AssertUnwindSafe(move || {
-        let mut sess = session.lock().unwrap_or_else(|e| e.into_inner());
-        let _ = sess.on_client_data(&raw);
-    }));
-}
-
-/// Store parsed events in AppState so the UI can poll them.
-fn process_events(
+/// Process parsed S→C events, update AppState, push DLL feeds, and return true
+/// if Auto-Nexus requests an immediate ESCAPE packet.
+fn process_server_events(
     app: &AppHandle,
     events: &[ParsedEvent],
-    session: &Arc<Mutex<ProxySession>>,
-) {
+    session: &ProxySession,
+    escaped_this_map: &mut bool,
+) -> (bool, Vec<crate::packet_parser::LootSwapRequest>) {
+    let mut trigger_escape = false;
+    let mut loot_swaps = Vec::new();
+
     for event in events {
         match event {
+            ParsedEvent::NewTick => {
+                crate::trigger_dll_injection_on_newtick(app);
+            }
             ParsedEvent::PlayerUpdate(player) => {
                 if let Some(state) = app.try_state::<AppState>() {
                     let mut s = state.inner.lock().unwrap();
                     s.proxy_player = Some(player.clone());
 
-                    // Push server-authoritative stats to DLL (like Electron auto-aim does).
-                    // The DLL needs defense, classType, and speed for combat calculations.
-                    if let Some(bridge) = &s.bridge {
-                        let def = player.def; // total defense
-                        let cls = player.object_type as i32;
-                        let spd = player.spd;
-                        let _ = bridge.send_feature_value("clientDefense", &serde_json::json!(def));
-                        let _ = bridge.send_feature_value("clientClassType", &serde_json::json!(cls));
-                        if spd >= 0 && spd <= 200 {
-                            let _ = bridge.send_feature_value("clientSpeed", &serde_json::json!(spd));
+                    // Push server-authoritative stats to DLL.
+                    if s.dll_connected {
+                        if let Some(bridge) = &s.bridge {
+                            let def = player.def;
+                            let cls = player.object_type as i32;
+                            let spd = player.spd;
+                            let _ = bridge.send_feature_value("clientDefense", &serde_json::json!(def));
+                            let _ = bridge.send_feature_value("clientClassType", &serde_json::json!(cls));
+                            if spd >= 0 && spd <= 200 {
+                                let _ = bridge.send_feature_value("clientSpeed", &serde_json::json!(spd));
+                            }
+
+                            // Auto Follow: steer DLL walkTarget toward named entity
+                            if s.proxy_plugin_config.follow_entity_active
+                                && !s.proxy_plugin_config.follow_entity_name.is_empty()
+                            {
+                                let target_name = &s.proxy_plugin_config.follow_entity_name;
+                                if let Some(ent) = session.entities.values().find(|e| {
+                                    !e.name.is_empty() && e.name.eq_ignore_ascii_case(target_name)
+                                }) {
+                                    let dx = ent.x - player.x;
+                                    let dy = ent.y - player.y;
+                                    if dx * dx + dy * dy > 2.25 {
+                                        let _ = bridge.send_feature_value("walkTargetX", &serde_json::json!(ent.x));
+                                        let _ = bridge.send_feature_value("walkTargetY", &serde_json::json!(ent.y));
+                                        let _ = bridge.send_feature_value("walkTargetActive", &serde_json::json!(true));
+                                    } else {
+                                        let _ = bridge.send_feature_value("walkTargetActive", &serde_json::json!(false));
+                                    }
+                                } else {
+                                    let _ = bridge.send_feature_value("walkTargetActive", &serde_json::json!(false));
+                                }
+                            }
+                        }
+                    }
+
+                    // Proxy-side Auto-Nexus check (confirmed HP + ThreatBus forecast)
+                    if !*escaped_this_map
+                        && s.proxy_plugin_config.auto_nexus_enabled
+                        && player.alive
+                        && player.max_hp > 0
+                        && !is_safe_zone_map(&player.map_name)
+                    {
+                        let threshold_hp =
+                            (player.max_hp as f32) * (s.proxy_plugin_config.auto_nexus_hp_pct as f32 / 100.0);
+                        let mut predicted_hp = player.hp as f32;
+
+                        if s.proxy_plugin_config.auto_nexus_proj_predict {
+                            if let Some(ref threats) = s.latest_threats {
+                                if threats.received_at.elapsed().as_millis() <= 100 {
+                                    let horizon = s.proxy_plugin_config.auto_nexus_pred_time_ms as f32;
+                                    let mut incoming_dmg = 0i32;
+                                    for t in &threats.threats {
+                                        if t.t_hit_ms >= 0.0 && t.t_hit_ms <= horizon {
+                                            let raw = t.fallback_damage;
+                                            let applied = if t.fallback_armor_piercing {
+                                                raw
+                                            } else {
+                                                (raw - player.def).max((raw as f32 * 0.1) as i32)
+                                            };
+                                            incoming_dmg += applied.max(0);
+                                        }
+                                    }
+                                    if threats.ground_raw_damage > 0
+                                        && threats.ground_t_hit_ms >= 0.0
+                                        && threats.ground_t_hit_ms <= horizon
+                                    {
+                                        incoming_dmg += threats.ground_raw_damage;
+                                    }
+                                    predicted_hp -= incoming_dmg as f32;
+                                }
+                            }
+                        }
+
+                        if (player.hp as f32) <= threshold_hp || predicted_hp <= threshold_hp {
+                            eprintln!(
+                                "[auto-nexus] ESCAPE triggered! hp={}/{} predicted={:.0} threshold={:.0} map={}",
+                                player.hp, player.max_hp, predicted_hp, threshold_hp, player.map_name
+                            );
+                            trigger_escape = true;
                         }
                     }
                 }
             }
-            ParsedEvent::MapInfo { name, display_name } => {
-                eprintln!(
-                    "[proxy] MapInfo: name={name}, display={display_name}"
+            ParsedEvent::MapInfo { width, height, name, display_name } => {
+                *escaped_this_map = false;
+                let safe_zone = matches!(
+                    name.as_str(),
+                    "Nexus" | "Vault" | "Guild Hall" | "Pet Yard" | "Daily Quest Room" | "Cloth Bazaar"
                 );
-            }
-            ParsedEvent::Reconnect {
-                host,
-                port,
-                game_id,
-                ..
-            } => {
-                eprintln!(
-                    "[proxy] Reconnect: host={host}, port={port}, gameId={game_id}"
-                );
-                // Store the pending reconnect target so the next incoming connection
-                // goes to the real server. The RECONNECT packet has already been
-                // rewritten to 127.0.0.1:2050 by the packet rewriter.
-                {
-                    let sess = session.lock().unwrap();
-                    if let Some(target) = &sess.pending_reconnect {
-                        *PENDING_RECONNECT.lock().unwrap() = Some(target.clone());
-                        eprintln!("[proxy] Stored pending reconnect → {}:{}", target.host, target.port);
+                eprintln!("[proxy] MapInfo: name={name}, display={display_name} ({width}x{height}) safe={safe_zone}");
+                if let Some(state) = app.try_state::<AppState>() {
+                    let mut s = state.inner.lock().unwrap();
+                    s.last_sent_features.insert("inSafeZone".to_string(), serde_json::json!(safe_zone));
+                    if s.dll_connected {
+                        if let Some(bridge) = &s.bridge {
+                            let dim = format!("{width},{height}");
+                            let _ = bridge.send_feature_value("navMapInfo", &serde_json::json!(dim));
+                            let _ = bridge.send_feature_value("udodgePacketShot", &serde_json::json!("clear"));
+                            let _ = bridge.send_feature_value("inSafeZone", &serde_json::json!(safe_zone));
+                        }
                     }
+                }
+            }
+            ParsedEvent::EnemyShoot { owner_id, bullet_id, x, y, angle, .. } => {
+                if let Some(state) = app.try_state::<AppState>() {
+                    let s = state.inner.lock().unwrap();
+                    if s.dll_connected {
+                        if let Some(bridge) = &s.bridge {
+                            let feed = format!(
+                                "{owner_id},{bullet_id},{x:.3},{y:.3},{angle:.4},0,0,0.5,0"
+                            );
+                            let _ = bridge.send_feature_value("udodgePacketShot", &serde_json::json!(feed));
+                        }
+                    }
+                }
+            }
+            ParsedEvent::Aoe { x, y, radius, damage, effect, duration } => {
+                if let Some(state) = app.try_state::<AppState>() {
+                    let s = state.inner.lock().unwrap();
+                    if s.dll_connected {
+                        if let Some(bridge) = &s.bridge {
+                            let feed = format!(
+                                "{x:.3},{y:.3},{radius:.3},{damage},{effect},{duration:.3}"
+                            );
+                            let _ = bridge.send_feature_value("udodgeAoePacket", &serde_json::json!(feed));
+                        }
+                    }
+                }
+            }
+            ParsedEvent::Reconnect { host, port, game_id, .. } => {
+                eprintln!("[proxy] Reconnect: host={host}, port={port}, gameId={game_id}");
+                if let Some(target) = &session.pending_reconnect {
+                    *PENDING_RECONNECT.lock().unwrap() = Some(target.clone());
+                    eprintln!("[proxy] Stored pending reconnect → {}:{}", target.host, target.port);
                 }
             }
             ParsedEvent::Death { killed_by } => {
@@ -249,13 +403,33 @@ fn process_events(
                 }
             }
             ParsedEvent::Text { name, text } => {
-                // Log interesting chat messages for debugging.
                 if !name.is_empty() {
                     eprintln!("[proxy] Text [{name}]: {text}");
                 }
             }
+            ParsedEvent::LootSwap(req) => {
+                loot_swaps.push(req.clone());
+            }
+            ParsedEvent::IncomingDamage { source, damage, kill } => {
+                let _ = app.emit("damage-sniffer-hit", serde_json::json!({
+                    "source": source,
+                    "damage": damage,
+                    "kill": kill,
+                    "ts": chrono_or_unix_ms()
+                }));
+            }
+            ParsedEvent::ClientHello | ParsedEvent::PlayerHit { .. } => {}
         }
     }
+
+    (trigger_escape, loot_swaps)
+}
+
+fn chrono_or_unix_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
 }
 
 /// Read the original server IP from a per-PID target file in the temp dir.

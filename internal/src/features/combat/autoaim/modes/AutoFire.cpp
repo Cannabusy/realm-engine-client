@@ -3,6 +3,7 @@
 #include "features/combat/autoaim/modes/AutoFire.h"
 #include "features/combat/autoaim/modes/AutoFireDecision.h"
 #include "features/combat/autoaim/modes/AutoAim.h"
+#include "features/combat/autoaim/modes/KillAura.h"
 #include "features/combat/autoaim/core/TargetSelector.h"
 #include "features/combat/enemytracker/EnemyTracker.h"
 #include "core/runtime/InputFocus.h"
@@ -12,6 +13,7 @@
 #include "DangerPlanner.h"
 #include "DiagTiming.h"
 #include "GameState.h"
+#include "features/control/FeatureState.h"
 #include "LocalPlayer.h"
 #include "keybinds.h"
 #include "DbgFileLog.h"
@@ -123,6 +125,13 @@ public:
     AutoFireDecision::AimTarget Aim() const
     {
         AutoFireDecision::AimTarget t;
+        const KillAura::State ka = KillAura::GetState();
+        if (KillAura::IsEnabled() && ka.armed && ka.targetId > 0) {
+            t.aimEnabled = true;
+            t.hasTarget  = true;
+            t.enemyId    = ka.targetId;
+            return t;
+        }
         t.aimEnabled = AutoAim::IsEnabled();
         t.hasTarget  = AutoAim::HasTarget();
         t.enemyId    = AutoAim::GetAimFocusEnemyId();
@@ -147,7 +156,12 @@ public:
     float RangeTiles() const
     {
         const WeaponProfile weapon = AutoAim::GetWeaponProfile();   // copy: the render thread refreshes it
-        return TargetSelector::AutoAimSelectionRangeTiles(weapon, AutoAim::GetRangeLeadBias());
+        float r = TargetSelector::AutoAimSelectionRangeTiles(weapon, AutoAim::GetRangeLeadBias());
+        if (KillAura::IsEnabled()) {
+            const float kaR = KillAura::GetEffectiveRangeTiles();
+            if (kaR > r) r = kaR;
+        }
+        return r;
     }
     bool Fire(float px, float py, float tx, float ty)
     {
@@ -182,6 +196,7 @@ static void DiagScriptState(AutoFireDecision::Block block)
 
 static void GameThreadTickBody()
 {
+    if (FeatureState::GetInSafeZone()) return;
     LiveWorld world;
     const AutoFireDecision::Block block = AutoFireDecision::ScriptStep(s_mapWatch, world, GetTickCount64());
     s_diagScriptBlock.store(static_cast<uint8_t>(block), std::memory_order_relaxed);
