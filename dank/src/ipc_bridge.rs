@@ -1,0 +1,288 @@
+//! Named-pipe IPC server for DLL <-> client communication.
+//!
+//! Uses raw Win32 blocking pipe I/O on a dedicated thread — matching the DLL's
+//! synchronous `CreateFileA` + `PeekNamedPipe` + `ReadFile`/`WriteFile` protocol.
+//!
+//! Wire: 4-byte LE length prefix + UTF-8 JSON. Flat objects, dispatched by "type".
+
+use std::io;
+use std::sync::{Arc, Mutex};
+use tauri::{AppHandle, Emitter, Manager};
+
+pub const PIPE_NAME: &str = r"\\.\pipe\lfg-dev-bridge";
+pub const PROTOCOL_VERSION: u32 = 3;
+
+// ── Bridge handle ────────────────────────────────────────────────────────
+
+#[derive(Clone)]
+pub struct BridgeHandle {
+    tx: Arc<Mutex<Option<std::sync::mpsc::Sender<Vec<u8>>>>>,
+}
+
+impl BridgeHandle {
+    fn new() -> Self {
+        Self { tx: Arc::new(Mutex::new(None)) }
+    }
+
+    fn set_sender(&self, sender: std::sync::mpsc::Sender<Vec<u8>>) {
+        *self.tx.lock().unwrap() = Some(sender);
+    }
+
+    fn clear_sender(&self) {
+        *self.tx.lock().unwrap() = None;
+    }
+
+    pub fn send_set_feature(&self, key: &str, enabled: bool) -> io::Result<()> {
+        let json = format!(
+            r#"{{"type":"setFeature","key":"{}","valueType":"b","value":{}}}"#,
+            key, if enabled { "true" } else { "false" }
+        );
+        self.send_raw(json.as_bytes())
+    }
+
+    fn send_raw(&self, payload: &[u8]) -> io::Result<()> {
+        let guard = self.tx.lock().unwrap();
+        if let Some(tx) = guard.as_ref() {
+            let len = payload.len() as u32;
+            let mut frame = Vec::with_capacity(4 + payload.len());
+            frame.extend_from_slice(&len.to_le_bytes());
+            frame.extend_from_slice(payload);
+            tx.send(frame).map_err(|_| io::Error::new(io::ErrorKind::BrokenPipe, "channel closed"))
+        } else {
+            Err(io::Error::new(io::ErrorKind::NotConnected, "No DLL connected"))
+        }
+    }
+
+    fn send_heartbeat_resp(&self) -> io::Result<()> {
+        self.send_raw(b"{\"type\":\"heartbeatResp\"}")
+    }
+}
+
+// ── Blocking pipe server (Win32) ─────────────────────────────────────────
+
+/// Run the named-pipe server on the CURRENT THREAD (blocking).
+/// Call from a dedicated std::thread, NOT from async/tokio.
+pub fn run_server_blocking(app: AppHandle) {
+    eprintln!("[bridge] IPC bridge server starting (blocking mode)...");
+
+    // Catch any panics so the bridge thread doesn't silently kill the app.
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        run_server_inner(app);
+    }));
+    if let Err(e) = result {
+        eprintln!("[bridge] FATAL PANIC in bridge server: {:?}", e);
+    }
+}
+
+fn run_server_inner(app: AppHandle) {
+    let handle = BridgeHandle::new();
+
+    {
+        let state = app.state::<crate::AppState>();
+        state.inner.lock().unwrap().bridge = Some(handle.clone());
+    }
+
+    loop {
+        eprintln!("[bridge] Waiting for DLL connection on {PIPE_NAME}...");
+        match accept_one_blocking(&app, &handle) {
+            Ok(()) => eprintln!("[bridge] DLL session ended normally"),
+            Err(e) => eprintln!("[bridge] DLL session error: {e}"),
+        }
+
+        {
+            let state = app.state::<crate::AppState>();
+            let mut s = state.inner.lock().unwrap();
+            s.dll_connected = false;
+        }
+        handle.clear_sender();
+
+        std::thread::sleep(std::time::Duration::from_millis(500));
+    }
+}
+
+#[cfg(windows)]
+fn accept_one_blocking(app: &AppHandle, handle: &BridgeHandle) -> io::Result<()> {
+    use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE, FALSE};
+    use windows_sys::Win32::System::Pipes::{
+        CreateNamedPipeA, DisconnectNamedPipe,
+        PIPE_TYPE_BYTE, PIPE_READMODE_BYTE, PIPE_WAIT,
+    };
+
+    // Raw FFI for functions not exported by our windows-sys feature set.
+    #[repr(C)]
+    struct SecurityAttributes {
+        n_length: u32,
+        lp_security_descriptor: *mut std::ffi::c_void,
+        b_inherit_handle: i32,
+    }
+
+    extern "system" {
+        fn ReadFile(h: isize, buf: *mut u8, len: u32, read: *mut u32, overlapped: *const std::ffi::c_void) -> i32;
+        fn WriteFile(h: isize, buf: *const u8, len: u32, written: *mut u32, overlapped: *const std::ffi::c_void) -> i32;
+        fn FlushFileBuffers(h: isize) -> i32;
+        fn ConnectNamedPipe(h: isize, overlapped: *mut std::ffi::c_void) -> i32;
+        fn InitializeSecurityDescriptor(sd: *mut [u8; 40], revision: u32) -> i32;
+        fn SetSecurityDescriptorDacl(sd: *mut [u8; 40], present: i32, acl: *mut std::ffi::c_void, defaulted: i32) -> i32;
+    }
+
+    const PIPE_ACCESS_DUPLEX: u32 = 0x00000003;
+
+    let pipe_name = std::ffi::CString::new(PIPE_NAME).unwrap();
+
+    // Create a permissive security descriptor (NULL DACL = allow all processes).
+    // This matches what Node.js/libuv does for named pipe servers.
+    let mut sd = [0u8; 40]; // SECURITY_DESCRIPTOR is 40 bytes on x64
+    unsafe {
+        InitializeSecurityDescriptor(&mut sd, 1); // SECURITY_DESCRIPTOR_REVISION
+        SetSecurityDescriptorDacl(&mut sd, 1, std::ptr::null_mut(), 0);
+    }
+    let mut sa = SecurityAttributes {
+        n_length: std::mem::size_of::<SecurityAttributes>() as u32,
+        lp_security_descriptor: sd.as_mut_ptr() as *mut std::ffi::c_void,
+        b_inherit_handle: 0,
+    };
+
+    // Create the named pipe server instance with permissive ACL.
+    let h_pipe = unsafe {
+        CreateNamedPipeA(
+            pipe_name.as_ptr() as *const u8,
+            PIPE_ACCESS_DUPLEX,
+            PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT,
+            1,       // max instances
+            65536,   // out buffer
+            65536,   // in buffer
+            5000,    // default timeout ms
+            &mut sa as *mut SecurityAttributes as *const _,
+        )
+    };
+
+    if h_pipe == INVALID_HANDLE_VALUE {
+        return Err(io::Error::last_os_error());
+    }
+
+    eprintln!("[bridge] Pipe created. Calling ConnectNamedPipe (blocking)...");
+
+    // Block until a client connects.
+    let connected = unsafe { ConnectNamedPipe(h_pipe, std::ptr::null_mut()) };
+    if connected == FALSE {
+        let err = io::Error::last_os_error();
+        // ERROR_PIPE_CONNECTED (535) means client connected between Create and Connect — that's OK.
+        if err.raw_os_error() != Some(535) {
+            unsafe { CloseHandle(h_pipe); }
+            return Err(err);
+        }
+    }
+
+    eprintln!("[bridge] DLL connected to pipe!");
+
+    // Channel for outbound messages.
+    let (tx, rx) = std::sync::mpsc::channel::<Vec<u8>>();
+    handle.set_sender(tx);
+
+    // Writer thread — sends frames from the channel to the pipe.
+    let h_pipe_write = h_pipe as usize; // HANDLE is isize, send as usize for Send
+    let writer = std::thread::spawn(move || {
+        let h = h_pipe_write as isize;
+        while let Ok(frame) = rx.recv() {
+            let mut written: u32 = 0;
+            let ok = unsafe {
+                WriteFile(h, frame.as_ptr(), frame.len() as u32, &mut written, std::ptr::null_mut())
+            };
+            if ok == FALSE || written != frame.len() as u32 {
+                break;
+            }
+        }
+    });
+
+    // Read loop.
+    let mut validated = false;
+    let result = loop {
+        // Read 4-byte length prefix.
+        let mut len_buf = [0u8; 4];
+        let mut bytes_read: u32 = 0;
+        let ok = unsafe {
+            ReadFile(h_pipe, len_buf.as_mut_ptr(), 4, &mut bytes_read, std::ptr::null_mut())
+        };
+        if ok == FALSE || bytes_read != 4 {
+            break Ok(());
+        }
+
+        let msg_len = u32::from_le_bytes(len_buf) as usize;
+        if msg_len == 0 || msg_len > 10 * 1024 * 1024 {
+            eprintln!("[bridge] bad message length: {msg_len}");
+            break Ok(());
+        }
+
+        let mut buf = vec![0u8; msg_len];
+        bytes_read = 0;
+        let ok = unsafe {
+            ReadFile(h_pipe, buf.as_mut_ptr(), msg_len as u32, &mut bytes_read, std::ptr::null_mut())
+        };
+        if ok == FALSE || bytes_read != msg_len as u32 {
+            break Ok(());
+        }
+
+        // Parse flat JSON.
+        let msg: serde_json::Value = match serde_json::from_slice(&buf) {
+            Ok(v) => v,
+            Err(e) => {
+                eprintln!("[bridge] malformed JSON: {e}");
+                continue;
+            }
+        };
+
+        let msg_type = msg.get("type").and_then(|v| v.as_str()).unwrap_or("");
+
+        if !validated {
+            if msg_type != "hello" {
+                eprintln!("[bridge] expected hello, got '{msg_type}'");
+                break Ok(());
+            }
+            let version = msg.get("version").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
+            if version != PROTOCOL_VERSION {
+                eprintln!("[bridge] protocol mismatch: v{version} != v{PROTOCOL_VERSION}");
+                break Ok(());
+            }
+            validated = true;
+            eprintln!("[bridge] Hello validated — protocol v{version}");
+
+            {
+                let state = app.state::<crate::AppState>();
+                let mut s = state.inner.lock().unwrap();
+                s.dll_connected = true;
+            }
+            // No emit — UI polls get_status to see dllConnected change.
+            continue;
+        }
+
+        // MINIMAL: only respond to heartbeats to keep the connection alive.
+        // Everything else is silently discarded for crash isolation.
+        if msg_type == "heartbeat" {
+            let _ = handle.send_heartbeat_resp();
+        }
+        // Don't touch AppState, don't emit, don't log high-freq messages.
+    };
+
+    // Cleanup.
+    handle.clear_sender();
+    drop(writer);
+    unsafe {
+        FlushFileBuffers(h_pipe);
+        DisconnectNamedPipe(h_pipe);
+        CloseHandle(h_pipe);
+    }
+
+    result
+}
+
+#[cfg(not(windows))]
+fn accept_one_blocking(_app: &AppHandle, _handle: &BridgeHandle) -> io::Result<()> {
+    loop { std::thread::sleep(std::time::Duration::from_secs(3600)); }
+}
+
+// Keep the async signature for backward compat but it's unused now.
+pub async fn run_server(_app: AppHandle) -> io::Result<()> {
+    // The blocking server is called directly from main.rs setup.
+    // This async version exists only so the module compiles if referenced.
+    Ok(())
+}

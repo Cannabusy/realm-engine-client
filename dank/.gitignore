@@ -1,0 +1,19 @@
+# Build artifacts
+/target/
+/ui/node_modules/
+/ui/dist/
+/icons/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Old scaffold files
+*.rs.txt
