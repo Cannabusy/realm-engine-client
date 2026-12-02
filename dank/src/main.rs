@@ -598,23 +598,65 @@ fn check_game_version(state: State<'_, AppState>) -> Result<serde_json::Value, S
     Err("Could not determine game version".into())
 }
 
-fn scripts_dir() -> Result<PathBuf, String> {
+fn resolve_scripts_dir(custom_dir: Option<String>) -> Result<PathBuf, String> {
+    if let Some(d) = custom_dir.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) {
+        let p = PathBuf::from(d);
+        std::fs::create_dir_all(&p).map_err(|e| e.to_string())?;
+        return Ok(p);
+    }
     let base = config_dir().map_err(|e| e.to_string())?;
     let dir = base.join("scripts");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    // Seed reference scripts on first run if empty and repo scripts/ exists
+    let is_empty = std::fs::read_dir(&dir).map(|mut it| it.next().is_none()).unwrap_or(false);
+    if is_empty {
+        if let Some(root) = std::env::current_exe().ok().and_then(|p| p.parent()?.parent()?.parent()?.parent().map(|d| d.to_path_buf())) {
+            let repo_scripts = root.join("scripts");
+            if repo_scripts.is_dir() {
+                copy_dir_recursive(&repo_scripts, &dir);
+            }
+        }
+    }
     Ok(dir)
 }
 
-#[tauri::command]
-fn list_local_scripts() -> Result<Vec<String>, String> {
-    let dir = scripts_dir()?;
-    let mut out = Vec::new();
-    if let Ok(entries) = std::fs::read_dir(&dir) {
+fn copy_dir_recursive(src: &std::path::Path, dst: &std::path::Path) {
+    let _ = std::fs::create_dir_all(dst);
+    if let Ok(entries) = std::fs::read_dir(src) {
         for entry in entries.flatten() {
-            let path = entry.path();
-            if path.is_file() {
-                if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
+            let p = entry.path();
+            let target = dst.join(entry.file_name());
+            if p.is_dir() {
+                copy_dir_recursive(&p, &target);
+            } else if p.is_file() {
+                let _ = std::fs::copy(&p, &target);
+            }
+        }
+    }
+}
+
+#[tauri::command]
+fn list_local_scripts(dir: Option<String>) -> Result<Vec<String>, String> {
+    let root = resolve_scripts_dir(dir)?;
+    let mut out = Vec::new();
+    if let Ok(entries) = std::fs::read_dir(&root) {
+        for entry in entries.flatten() {
+            let p = entry.path();
+            if p.is_file() {
+                if let Some(name) = p.file_name().and_then(|n| n.to_str()) {
                     out.push(name.to_string());
+                }
+            } else if p.is_dir() {
+                let sub_name = entry.file_name().to_string_lossy().to_string();
+                if let Ok(sub_entries) = std::fs::read_dir(&p) {
+                    for sub in sub_entries.flatten() {
+                        let sp = sub.path();
+                        if sp.is_file() {
+                            if let Some(fnm) = sp.file_name().and_then(|n| n.to_str()) {
+                                out.push(format!("{sub_name}/{fnm}"));
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -624,17 +666,63 @@ fn list_local_scripts() -> Result<Vec<String>, String> {
 }
 
 #[tauri::command]
-fn read_local_script(name: String) -> Result<String, String> {
-    let safe_name = PathBuf::from(&name).file_name().and_then(|n| n.to_str()).ok_or("Invalid name")?.to_string();
-    let path = scripts_dir()?.join(safe_name);
+fn read_local_script(name: String, dir: Option<String>) -> Result<String, String> {
+    let root = resolve_scripts_dir(dir)?;
+    let rel = std::path::Path::new(&name);
+    if rel.components().any(|c| matches!(c, std::path::Component::ParentDir | std::path::Component::RootDir | std::path::Component::Prefix(_))) {
+        return Err("Invalid script path".into());
+    }
+    let path = root.join(rel);
     std::fs::read_to_string(&path).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-fn save_local_script(name: String, content: String) -> Result<(), String> {
-    let safe_name = PathBuf::from(&name).file_name().and_then(|n| n.to_str()).ok_or("Invalid name")?.to_string();
-    let path = scripts_dir()?.join(safe_name);
+fn save_local_script(name: String, content: String, dir: Option<String>) -> Result<(), String> {
+    let root = resolve_scripts_dir(dir)?;
+    let rel = std::path::Path::new(&name);
+    if rel.components().any(|c| matches!(c, std::path::Component::ParentDir | std::path::Component::RootDir | std::path::Component::Prefix(_))) {
+        return Err("Invalid script path".into());
+    }
+    let path = root.join(rel);
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
     std::fs::write(&path, content).map_err(|e| e.to_string())
+}
+
+static WINDOW_TOGGLE_VK: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
+
+fn parse_window_hotkey_vk(key: &str) -> i32 {
+    let u = key.trim().to_ascii_uppercase();
+    if u.len() == 1 {
+        let b = u.as_bytes()[0];
+        if b.is_ascii_alphanumeric() {
+            return b as i32;
+        }
+    }
+    if let Some(rest) = u.strip_prefix('F') {
+        if let Ok(n) = rest.parse::<i32>() {
+            if (1..=12).contains(&n) {
+                return 0x6F + n;
+            }
+        }
+    }
+    match u.as_str() {
+        "INSERT" | "INS" => 0x2D,
+        "DELETE" | "DEL" => 0x2E,
+        "HOME" => 0x24,
+        "END" => 0x23,
+        "PAGEUP" => 0x21,
+        "PAGEDOWN" => 0x22,
+        "TAB" => 0x09,
+        _ => 0,
+    }
+}
+
+#[tauri::command]
+fn set_window_toggle_hotkey(hotkey: String) {
+    let vk = parse_window_hotkey_vk(&hotkey);
+    WINDOW_TOGGLE_VK.store(vk, std::sync::atomic::Ordering::Relaxed);
 }
 
 /// Get the config directory (`Documents\dankrealm`).
@@ -970,6 +1058,37 @@ fn main() {
             // ── Spawn game process watcher ──
             spawn_game_watcher(handle.clone());
             overlay::spawn(handle.clone());
+            #[cfg(windows)]
+            {
+                let win_handle = handle.clone();
+                std::thread::spawn(move || {
+                    use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
+                    let mut was_down = false;
+                    loop {
+                        std::thread::sleep(std::time::Duration::from_millis(40));
+                        let vk = WINDOW_TOGGLE_VK.load(std::sync::atomic::Ordering::Relaxed);
+                        if vk <= 0 {
+                            was_down = false;
+                            continue;
+                        }
+                        let down = unsafe { (GetAsyncKeyState(vk) as u16 & 0x8000) != 0 };
+                        if down && !was_down {
+                            if let Some(win) = win_handle.get_webview_window("main") {
+                                let minimized = win.is_minimized().unwrap_or(false);
+                                let focused = win.is_focused().unwrap_or(false);
+                                if minimized || !focused {
+                                    let _ = win.unminimize();
+                                    let _ = win.show();
+                                    let _ = win.set_focus();
+                                } else {
+                                    let _ = win.minimize();
+                                }
+                            }
+                        }
+                        was_down = down;
+                    }
+                });
+            }
 
             // Clean stale PID target files from previous sessions
             proxy::clean_stale_pid_files();
@@ -995,6 +1114,7 @@ fn main() {
             list_local_scripts,
             read_local_script,
             save_local_script,
+            set_window_toggle_hotkey,
             get_logs,
         ])
         .build(tauri::generate_context!())

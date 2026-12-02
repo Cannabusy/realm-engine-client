@@ -328,7 +328,7 @@ export const PLUGIN_DEFINITIONS: PluginDef[] = [
     description: "Scale loot bag sprite sizes by bag tier.",
     settings: [
       { key: "_ui_bagScale", label: "Bag scale (%)", type: "range", default: 175, min: 100, max: 300, step: 5 },
-      { key: "_ui_bagScaleFilter", label: "Scale bag types", type: "select", default: "0", options: ["All Bags", "Soulbound+ (Purple/Egg/Cyan/Blue/Red/White/Gold/Orange)", "Rare (Blue/Red/White/Gold/Orange)", "White & Red Only"] },
+      { key: "_ui_bagScaleFilter", label: "Scale bag types", hint: "All Bags, Soulbound+ (Purple/Egg/Cyan/Blue/Red/White/Gold/Orange), Rare (Blue+), or White & Red Only.", type: "select", default: "0", options: ["All Bags", "Soulbound+", "Rare (Blue+)", "White & Red Only"] },
     ],
   },
   {
@@ -401,7 +401,7 @@ export const PLUGIN_DEFINITIONS: PluginDef[] = [
       { key: "xdodgeDrawProjPred", label: "Draw proj predictions", type: "boolean", default: true },
       { key: "xdodgeDebugPredLongMs", label: "Tracking HUD probe (ms)", type: "range", default: 250, min: 50, max: 2000, step: 10, advanced: true },
       { key: "showPluginFloatingText", label: "Plugin floating text", type: "boolean", default: true },
-      { key: "internalDumpMetadata", label: "Dump Live Metadata (%LOCALAPPDATA%\\DankRealm\\live_metadata_dump.cs)", type: "button" },
+      { key: "internalDumpMetadata", label: "Dump Live Metadata", hint: "Writes live IL2CPP metadata to %LOCALAPPDATA%\\DankRealm\\live_metadata_dump.cs.", type: "button" },
       { key: "internalUnloadDll", label: "Unload DLL", type: "button" },
     ],
   },

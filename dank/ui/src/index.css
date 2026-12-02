@@ -951,6 +951,7 @@ html, body, #root {
   min-width: 0;
   padding: 20px;
   overflow-y: auto;
+  overflow-x: hidden;
 }
 
 .plugin-detail-header {
@@ -1033,6 +1034,12 @@ html, body, #root {
   display: flex;
   align-items: center;
   gap: 6px;
+  max-width: 240px;
+  flex-shrink: 0;
+}
+
+.setting-control .sort-select {
+  max-width: 220px;
 }
 
 .setting-num {

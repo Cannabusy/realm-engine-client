@@ -396,11 +396,11 @@ function StatusBar({ status }: { status: AppStatus }) {
   const pluginsOk = status.dllConnected;
   return (
     <div className="status-bar">
-      <div className="status-item"><span className={dot(status.dllConnected)} /><span>Bridge: {status.dllConnected ? "connected" : "disconnected"}</span></div>
-      <div className="status-sep" />
       <div className="status-item"><span className={dot(proxyActive, status.gameRunning && !proxyActive)} /><span>Proxy: {proxyActive ? "parsing" : status.gameRunning ? "relay" : "idle"}</span></div>
       <div className="status-sep" />
       <div className="status-item"><span className={dot(status.dllInjected)} /><span>DLL: {status.dllInjected ? "injected" : "not injected"}</span></div>
+      <div className="status-sep" />
+      <div className="status-item"><span className={dot(status.dllConnected)} /><span>Bridge: {status.dllConnected ? "connected" : "disconnected"}</span></div>
       <div className="status-sep" />
       <div className="status-item" title={unresolvedCount > 0 ? `Unresolved: ${status.unresolvedClasses?.join(", ")}` : undefined}>
         <span className={dot(metaOk, unresolvedCount > 0 || (!metaOk && status.gameRunning))} />
@@ -1474,9 +1474,10 @@ const PluginSettingRow = memo(function PluginSettingRow({ setting, pluginId, val
     );
   }
   if (s.type === "button") {
+    const btnText = s.key === "internalDumpMetadata" ? "Dump Meta" : s.label;
     return (
       <SettingRow label={s.label} hint={s.hint}>
-        <button className="btn-ghost-dank btn-sm" onClick={() => onChange(pluginId, s.key, true)}>{s.label}</button>
+        <button className="btn-ghost-dank btn-sm" onClick={() => onChange(pluginId, s.key, true)}>{btnText}</button>
       </SettingRow>
     );
   }
@@ -1532,6 +1533,8 @@ function AccountsTab() {
   const [rowsPerPage, setRowsPerPage] = useState(25);
   const [page, setPage] = useState(1);
   const [showAdd, setShowAdd] = useState(false);
+  const [showImportAccounts, setShowImportAccounts] = useState(false);
+  const [importAccountsRaw, setImportAccountsRaw] = useState("");
   const [newAcc, setNewAcc] = useState<{
     group: string;
     name: string;
@@ -1613,14 +1616,7 @@ function AccountsTab() {
           </button>
           <button
             className="btn-ghost-dank btn-sm"
-            onClick={() => {
-              const raw = window.prompt("Paste exported accounts JSON:");
-              if (!raw) return;
-              try {
-                const parsed = JSON.parse(raw);
-                if (Array.isArray(parsed)) setAccounts(parsed);
-              } catch {}
-            }}
+            onClick={() => { setImportAccountsRaw(""); setShowImportAccounts(true); }}
             title="Import account roster JSON"
           >
             Import JSON
@@ -1741,6 +1737,42 @@ function AccountsTab() {
         </div>
       )}
 
+      {showImportAccounts && (
+        <div
+          style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.65)", zIndex: 9999, display: "flex", alignItems: "center", justifyContent: "center" }}
+          onClick={() => setShowImportAccounts(false)}
+        >
+          <div className="setup-card" style={{ minWidth: 420, maxWidth: 500 }} onClick={(e) => e.stopPropagation()}>
+            <h2 className="setup-title" style={{ marginBottom: 8 }}>Import Accounts JSON</h2>
+            <p style={{ fontSize: 12, color: "var(--mute)", marginBottom: 10 }}>Paste your exported accounts JSON array below.</p>
+            <textarea
+              className="dank-scroll"
+              value={importAccountsRaw}
+              onChange={(e) => setImportAccountsRaw(e.target.value)}
+              placeholder='[{"id":"...","name":"Main","email":"..."}]'
+              style={{ width: "100%", height: 140, background: "rgba(0,0,0,0.28)", color: "var(--frost)", border: "1px solid var(--line)", borderRadius: 8, padding: 10, fontFamily: "monospace", fontSize: 12, resize: "vertical" }}
+            />
+            <div className="setup-form-btns" style={{ marginTop: 12 }}>
+              <button className="btn-ghost-dank btn-sm" onClick={() => setShowImportAccounts(false)}>Cancel</button>
+              <button
+                className="btn-kush btn-sm"
+                onClick={() => {
+                  try {
+                    const parsed = JSON.parse(importAccountsRaw);
+                    if (Array.isArray(parsed)) {
+                      setAccounts(parsed);
+                      setShowImportAccounts(false);
+                    }
+                  } catch {}
+                }}
+              >
+                Import Accounts
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
     </div>
   );
 }
@@ -1751,28 +1783,32 @@ function AccountsTab() {
 
 function ScriptsTab() {
   const [files, setFiles] = useState<string[]>([]);
+  const [scriptsDir, setScriptsDir] = useState(() => localStorage.getItem("dank_scripts_dir") || "");
   const [selectedFile, setSelectedFile] = useState("starter.txt");
   const [content, setContent] = useState("// DankRealm Local Automation Script\n// One command per line: /loc, /recon, /con USEast, /tp <name>, walk <x> <y>\n/loc\n");
   const [statusMsg, setStatusMsg] = useState("");
 
-  const refresh = useCallback(() => {
-    invoke<string[]>("list_local_scripts")
+  const refresh = useCallback((overrideDir?: string) => {
+    const dir = (overrideDir !== undefined ? overrideDir : scriptsDir).trim() || null;
+    invoke<string[]>("list_local_scripts", { dir })
       .then((list) => setFiles(list ?? []))
-      .catch(() => {});
-  }, []);
+      .catch(() => setStatusMsg("Failed to list scripts directory"));
+  }, [scriptsDir]);
 
   useEffect(() => { refresh(); }, [refresh]);
 
   const loadScript = (name: string) => {
     setSelectedFile(name);
-    invoke<string>("read_local_script", { name })
-      .then((txt) => setContent(txt))
+    const dir = scriptsDir.trim() || null;
+    invoke<string>("read_local_script", { name, dir })
+      .then((txt) => { setContent(txt); setStatusMsg(`Loaded ${name}`); })
       .catch(() => setStatusMsg("Failed to read script"));
   };
 
   const saveScript = () => {
     if (!selectedFile.trim()) return;
-    invoke("save_local_script", { name: selectedFile.trim(), content })
+    const dir = scriptsDir.trim() || null;
+    invoke("save_local_script", { name: selectedFile.trim(), content, dir })
       .then(() => { setStatusMsg(`Saved ${selectedFile}`); refresh(); })
       .catch(() => setStatusMsg("Failed to save script"));
   };
@@ -1797,16 +1833,30 @@ function ScriptsTab() {
   };
 
   return (
-    <div className="scripts-tab animate-fade-in" style={{ display: "grid", gridTemplateColumns: "220px 1fr", gap: 14, height: "100%" }}>
+    <div className="scripts-tab animate-fade-in" style={{ display: "grid", gridTemplateColumns: "240px 1fr", gap: 14, height: "100%" }}>
       <div className="card" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
         <div className="card-hdr">
           <span className="card-label">LOCAL SCRIPTS</span>
-          <button className="btn-ghost-dank btn-xs" onClick={refresh}>Refresh</button>
+          <button className="btn-ghost-dank btn-xs" onClick={() => refresh()}>Refresh</button>
         </div>
-        <div style={{ fontSize: 11, color: "var(--mute)" }}>%LOCALAPPDATA%\DankRealm\scripts</div>
+        <div style={{ display: "flex", gap: 4 }}>
+          <input
+            type="text"
+            className="setting-text"
+            style={{ flex: 1, fontSize: 11 }}
+            value={scriptsDir}
+            onChange={(e) => {
+              setScriptsDir(e.target.value);
+              try { localStorage.setItem("dank_scripts_dir", e.target.value); } catch {}
+            }}
+            placeholder="%LOCALAPPDATA%\DankRealm\scripts"
+            title="Custom scripts folder path (leave blank for default)"
+          />
+          <button className="btn-ghost-dank btn-xs" onClick={() => refresh(scriptsDir)}>Load</button>
+        </div>
         <div className="accounts-roster dank-scroll" style={{ flex: 1 }}>
           {files.length === 0 ? (
-            <div className="empty-text">No saved scripts yet. Save starter.txt to begin.</div>
+            <div className="empty-text">No scripts found in folder.</div>
           ) : (
             files.map((f) => (
               <div
@@ -1815,7 +1865,7 @@ function ScriptsTab() {
                 style={{ cursor: "pointer", background: selectedFile === f ? "rgba(95,212,255,0.12)" : undefined }}
                 onClick={() => loadScript(f)}
               >
-                <span className="account-label">{f}</span>
+                <span className="account-label" title={f}>{f}</span>
               </div>
             ))
           )}
@@ -1848,12 +1898,33 @@ function ScriptsTab() {
 
 function SettingsTab({ getExportJson, onImportConfig, onResetConfig }: { getExportJson: () => string; onImportConfig: (json: string) => void; onResetConfig: () => void }) {
   const [strain, setStrain] = useState(() => document.documentElement.getAttribute("data-strain") ?? "og");
+  const [winHotkey, setWinHotkey] = useState(() => localStorage.getItem("dank_window_hotkey") || "");
+  const [capturingWinKey, setCapturingWinKey] = useState(false);
   const [saveDir, setSaveDir] = useState(() => localStorage.getItem("dank_save_dir") || "%LOCALAPPDATA%\\DankRealm\\");
   const [profileName, setProfileName] = useState("Default");
   const [profiles, setProfiles] = useState<Record<string, string>>(() => {
     try { return JSON.parse(localStorage.getItem("dank_profiles_v1") || "{}"); } catch { return {}; }
   });
   const [profileMsg, setProfileMsg] = useState("");
+
+  useEffect(() => {
+    if (!capturingWinKey) return;
+    const onKey = (e: KeyboardEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.key === "Escape") {
+        setCapturingWinKey(false);
+        return;
+      }
+      const next = (e.key === "Backspace" || e.key === "Delete") ? "" : e.key.toUpperCase();
+      setWinHotkey(next);
+      setCapturingWinKey(false);
+      try { localStorage.setItem("dank_window_hotkey", next); } catch {}
+      invoke("set_window_toggle_hotkey", { hotkey: next }).catch(() => {});
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [capturingWinKey]);
 
   useEffect(() => {
     try { localStorage.setItem("dank_save_dir", saveDir); } catch {}
@@ -1907,6 +1978,25 @@ function SettingsTab({ getExportJson, onImportConfig, onResetConfig }: { getExpo
             <option value="diesel">Sour Diesel</option>
             <option value="lights">Northern Lights</option>
           </select>
+        </SettingRow>
+        <SettingRow label="Open / Minimize Window Hotkey" hint="Global keybind to unminimize & focus DankRealm, or minimize it when focused.">
+          <div style={{ display: "flex", gap: 6 }}>
+            <button className="btn-ghost-dank btn-sm" onClick={() => setCapturingWinKey(true)}>
+              {capturingWinKey ? "Press key… (Esc)" : (winHotkey || "Unbound")}
+            </button>
+            {winHotkey && (
+              <button
+                className="btn-ghost-dank btn-xs"
+                onClick={() => {
+                  setWinHotkey("");
+                  try { localStorage.setItem("dank_window_hotkey", ""); } catch {}
+                  invoke("set_window_toggle_hotkey", { hotkey: "" }).catch(() => {});
+                }}
+              >
+                Clear
+              </button>
+            )}
+          </div>
         </SettingRow>
       </div>
       <div className="card" style={{ maxWidth: 640, marginTop: 12 }}>
@@ -2242,6 +2332,10 @@ export default function App() {
 
   // Load saved plugin config on startup and seed Rust backend cache
   useEffect(() => {
+    const savedWinHk = localStorage.getItem("dank_window_hotkey") || "";
+    if (savedWinHk) {
+      invoke("set_window_toggle_hotkey", { hotkey: savedWinHk }).catch(() => {});
+    }
     invoke<{ enabled?: Record<string, boolean>; values?: Record<string, any>; favorites?: string[] }>("load_plugin_config")
       .then((saved) => {
         const nextValues = { ...buildDefaultPluginValues(), ...(saved?.values ?? {}) };
