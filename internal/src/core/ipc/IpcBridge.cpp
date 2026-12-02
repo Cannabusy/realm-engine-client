@@ -147,6 +147,86 @@ void IpcBridge_PublishCamera(const IpcCamera& cam)
     s_camPending = true;
 }
 
+static std::mutex       s_dbgMutex;
+static IpcDebugPointers s_dbgPtrs{};
+static ULONGLONG        s_lastDbgSentMs = 0;
+
+void IpcBridge_PublishDebugPointers(const IpcDebugPointers& ptrs)
+{
+    std::lock_guard<std::mutex> lk(s_dbgMutex);
+    s_dbgPtrs = ptrs;
+}
+
+static void AppendJsonEscaped(std::string& out, const char* s)
+{
+    out.push_back('"');
+    if (s) {
+        for (const char* p = s; *p; ++p) {
+            if (*p == '"' || *p == '\\') out.push_back('\\');
+            out.push_back(*p);
+        }
+    }
+    out.push_back('"');
+}
+
+static bool WriteDebugSnapshot(HANDLE hPipe)
+{
+    const ULONGLONG now = GetTickCount64();
+    if (now - s_lastDbgSentMs < 1000) return true;
+    s_lastDbgSentMs = now;
+
+    IpcDebugPointers ptrs{};
+    {
+        std::lock_guard<std::mutex> lk(s_dbgMutex);
+        ptrs = s_dbgPtrs;
+    }
+
+    int resolved = 0, fallback = 0, suspect = 0, pending = 0;
+    RuntimeOffsets::GetOffsetSummary(resolved, fallback, suspect, pending);
+
+    constexpr int kMaxRows = 160;
+    RuntimeOffsets::OffsetReportRow rows[kMaxRows]{};
+    int total = RuntimeOffsets::GetOffsetReport(rows, kMaxRows);
+    int n = (total < kMaxRows) ? total : kMaxRows;
+
+    std::string json;
+    json.reserve(4096);
+    char hdr[512];
+    snprintf(hdr, sizeof(hdr),
+        "{\"type\":\"debugSnapshot\","
+        "\"appMgr\":\"0x%llX\",\"worldMgr\":\"0x%llX\",\"localPlayer\":\"0x%llX\","
+        "\"entities\":%d,\"tiles\":%d,\"projectiles\":%d,"
+        "\"bindingsReady\":%s,\"allResolved\":%s,\"hasGivenUp\":%s,\"methodAuth\":%s,"
+        "\"resolved\":%d,\"fallback\":%d,\"suspect\":%d,\"pending\":%d,"
+        "\"ppWitness\":",
+        (unsigned long long)ptrs.appMgr,
+        (unsigned long long)ptrs.worldMgr,
+        (unsigned long long)ptrs.localPlayer,
+        ptrs.entityCount, ptrs.tileCount, ptrs.projCount,
+        RuntimeOffsets::BindingsReady() ? "true" : "false",
+        RuntimeOffsets::AllResolved() ? "true" : "false",
+        RuntimeOffsets::HasGivenUp() ? "true" : "false",
+        RuntimeOffsets::MethodLookupAuthenticated() ? "true" : "false",
+        resolved, fallback, suspect, pending);
+    json.append(hdr);
+    AppendJsonEscaped(json, RuntimeOffsets::ProjectilePropsWitness());
+    json.append(",\"offsets\":[");
+    for (int i = 0; i < n; ++i) {
+        if (i > 0) json.push_back(',');
+        json.push_back('[');
+        AppendJsonEscaped(json, rows[i].className);
+        json.push_back(',');
+        AppendJsonEscaped(json, rows[i].fieldName);
+        char nums[64];
+        snprintf(nums, sizeof(nums), ",%u,%u,%u]",
+            rows[i].fallback, rows[i].value, static_cast<unsigned>(rows[i].state));
+        json.append(nums);
+    }
+    json.append("]}");
+
+    return IpcFraming::WriteMessage(hPipe, json.data(), static_cast<int>(json.size()));
+}
+
 // Room for the compact versioned payload (see IpcMessages::EncodeThreats):
 // "<version>;<ground>;<threats>;<T>" — +4 over the raw segments for the leading
 // "1;" and trailing ";<T>" tokens.
@@ -434,6 +514,11 @@ DWORD WINAPI IpcBridgeThread(LPVOID)
             }
 
             if (!WriteCamera(hPipe, msgBuf, sizeof(msgBuf))) {
+                connected = false;
+                break;
+            }
+
+            if (!WriteDebugSnapshot(hPipe)) {
                 connected = false;
                 break;
             }

@@ -277,6 +277,7 @@ namespace WorldTAB {
     // Live read +0x3C/+0x40 from local player object (same as movement / W2S anchor); falls back to last refresh.
     void      ReadLocalWorldXYLive(float& outX, float& outY);
     uintptr_t GetAppMgrPtr();   // ApplicationManager* (for WritePointerDataDict chain)
+    uintptr_t GetWorldMgrPtr(); // WorldManager* (for debug UI)
 
     // Live-read the world position of an entity by objectId from the cached entity list.
     // Returns true and fills outX/outY if the entity is found and its ptr is still readable.

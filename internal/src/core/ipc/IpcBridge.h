@@ -85,9 +85,24 @@ struct IpcCamera {
     float pixelX = 0.f, pixelY = 0.f, pixelW = 0.f, pixelH = 0.f;
     float screenW = 0.f, screenH = 0.f;
     float fps = 0.f;
+    uint8_t walkActive = 0;
+    uint8_t bagActive  = 0;
+    float walkX = 0.f, walkY = 0.f;
 };
 
 void IpcBridge_PublishCamera(const IpcCamera& cam);
+
+// ── Resolver / Pointer / Debug snapshot (for external Rust egui debug tabs) ─
+struct IpcDebugPointers {
+    uint64_t appMgr = 0;
+    uint64_t worldMgr = 0;
+    uint64_t localPlayer = 0;
+    int32_t entityCount = 0;
+    int32_t tileCount = 0;
+    int32_t projCount = 0;
+};
+
+void IpcBridge_PublishDebugPointers(const IpcDebugPointers& ptrs);
 
 // Auth/session state.
 const char* IpcBridge_GetUserId();

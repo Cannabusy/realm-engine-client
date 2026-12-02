@@ -26,6 +26,7 @@
 #include "SpeedHack.h"
 #include "FpsSetter.h"
 #include "gui/tabs/CameraTAB.h"
+#include "gui/CamState.h"
 #include "FeatureRuntime.h"
 #include "ChatToast.h"
 #include "HwidCapture.h"
@@ -33,6 +34,7 @@
 #include "gui/tabs/WorldTAB.h"
 #include "DiagTiming.h"
 #include "IpcBridge.h"
+#include "features/control/FeatureState.h"
 
 namespace {
 
@@ -49,6 +51,80 @@ void UpdateCachedClientSize()
 	GetClientRect(wnd, &rc);
 	s_cachedScreenW = static_cast<float>(rc.right - rc.left);
 	s_cachedScreenH = static_cast<float>(rc.bottom - rc.top);
+}
+
+static float ComputePresentFps()
+{
+	static auto s_last = std::chrono::steady_clock::now();
+	static float s_fps = 60.f;
+	static int s_frames = 0;
+	++s_frames;
+	const auto now = std::chrono::steady_clock::now();
+	const double dt = std::chrono::duration<double>(now - s_last).count();
+	if (dt >= 0.25) {
+		s_fps = static_cast<float>(static_cast<double>(s_frames) / dt);
+		s_frames = 0;
+		s_last = now;
+	}
+	return s_fps;
+}
+
+void PublishCameraTelemetry(float fps)
+{
+	static ULONGLONG s_lastRefreshMs = 0;
+	static ULONGLONG s_lastCamPushMs = 0;
+	const ULONGLONG nowMs = GetTickCount64();
+	if (nowMs - s_lastRefreshMs >= 16) {
+		s_lastRefreshMs = nowMs;
+		CameraTAB::ForceRefresh();
+	}
+	if (nowMs - s_lastCamPushMs >= 8) {
+		s_lastCamPushMs = nowMs;
+		IpcCamera cam{};
+		const CamState::Snapshot& cs = CamState::Get();
+		if (cs.valid && cs.zoom > 0.5f) {
+			cam.camX = cs.camX;
+			cam.camY = cs.camY;
+			cam.angleDeg = cs.angleRad * 57.2957795f;
+			cam.zoom = cs.zoom; // px per tile
+			cam.pixelX = cs.cx;
+			cam.pixelY = cs.cy;
+			cam.pixelW = CameraTAB::GetPixelRectW();
+			cam.pixelH = CameraTAB::GetPixelRectH();
+		} else {
+			const float pw = CameraTAB::GetPixelRectW();
+			const float ph = CameraTAB::GetPixelRectH();
+			const float ortho = CameraTAB::GetZoom();
+			cam.camX = CameraTAB::GetCamWorldX();
+			cam.camY = -CameraTAB::GetCamWorldY();
+			cam.angleDeg = CameraTAB::GetAngle();
+			cam.zoom = (ortho > 0.01f && ph > 1.0f) ? (ph / (2.0f * ortho)) : 0.f;
+			cam.pixelX = CameraTAB::GetPixelRectX() + pw * 0.5f;
+			cam.pixelY = s_cachedScreenH - (CameraTAB::GetPixelRectY() + ph * 0.5f);
+			cam.pixelW = pw;
+			cam.pixelH = ph;
+		}
+		cam.screenW = s_cachedScreenW;
+		cam.screenH = s_cachedScreenH;
+		cam.fps = fps;
+		cam.walkActive = FeatureState::GetWalkTargetActive() ? 1 : 0;
+		cam.bagActive = (BagLooter::GetActiveBagId() != 0) ? 1 : 0;
+		cam.walkX = FeatureState::GetWalkTargetX();
+		cam.walkY = FeatureState::GetWalkTargetY();
+		IpcBridge_PublishCamera(cam);
+	}
+	static ULONGLONG s_lastDbgPushMs = 0;
+	if (nowMs - s_lastDbgPushMs >= 500) {
+		s_lastDbgPushMs = nowMs;
+		IpcDebugPointers ptrs{};
+		ptrs.appMgr = static_cast<uint64_t>(WorldTAB::GetAppMgrPtr());
+		ptrs.worldMgr = static_cast<uint64_t>(WorldTAB::GetWorldMgrPtr());
+		ptrs.localPlayer = reinterpret_cast<uint64_t>(LocalPlayer::GetPtr());
+		ptrs.entityCount = static_cast<int32_t>(WorldTAB::GetEntities().size());
+		ptrs.tileCount = static_cast<int32_t>(WorldTAB::GetTiles().size());
+		ptrs.projCount = static_cast<int32_t>(WorldTAB::GetProjectiles().size());
+		IpcBridge_PublishDebugPointers(ptrs);
+	}
 }
 
 void DrawFpsOverlayTopCameraRect()
@@ -105,6 +181,10 @@ void DrawFpsOverlayTopCameraRect()
 			cam.screenW = screenW;
 			cam.screenH = screenH;
 			cam.fps = fps;
+			cam.walkActive = FeatureState::GetWalkTargetActive() ? 1 : 0;
+			cam.bagActive = (BagLooter::GetActiveBagId() != 0) ? 1 : 0;
+			cam.walkX = FeatureState::GetWalkTargetX();
+			cam.walkY = FeatureState::GetWalkTargetY();
 			IpcBridge_PublishCamera(cam);
 		}
 	}
@@ -237,6 +317,9 @@ HRESULT __stdcall dPresent(IDXGISwapChain* __this, UINT SyncInterval, UINT Flags
 	BagLooter::Tick();       // throttled bag scan + ext-goal routing
 	BootGate::Tick();        // boot gating loop (runs EnsureAll + audit)
 
+	const float presentFps = ComputePresentFps();
+	PublishCameraTelemetry(presentFps);
+
 	static std::once_flag init_flag;
 	std::call_once(init_flag, [&]() {
 		__this->GetDevice(__uuidof(ID3D11Device), (void**)&DirectX::pDevice);
@@ -267,65 +350,17 @@ HRESULT __stdcall dPresent(IDXGISwapChain* __this, UINT SyncInterval, UINT Flags
 		ImGui_ImplWin32_NewFrame();
 		ImGui::NewFrame();
 
-		ImGui::GetIO().MouseDrawCursor = settings.bShowMenu;
+		ImGui::GetIO().MouseDrawCursor = false;
+		settings.bShowMenu = false;
 
-		// Toggle menu on keybind press.
-		if (KeyBinds::IsKeyPressed(settings.KeyBinds.Toggle_Menu))
-			settings.bShowMenu = !settings.bShowMenu;
-
-		// Run per-frame logic.
+		// Run per-frame logic (headless; UI & overlays live in DankRealm.exe egui overlay).
 		{
 			DiagTiming::Scope diagTestTab(DiagTiming::Render().testTabTick);
-			TestTAB::Tick(settings.bShowMenu);
+			TestTAB::Tick(false);
 		}
-		VisualsTAB::Tick(settings.bShowMenu);
-		CombatTAB::Tick(settings.bShowMenu);
-		PlayerTAB::Tick(settings.bShowMenu);
-		DrawFpsOverlayTopCameraRect();
-
-		// Render menu when open.
-		if (settings.bShowMenu) {
-			// Menu layout — two stacked windows anchored to the top-left of the
-			// game surface. Sizes are fixed to keep the ImGui state deterministic
-			// across resolutions; the tab bar is 36 px tall and the content
-			// panel is 420 x 560 immediately below it.
-			constexpr float kMenuBarWidth   = 1000.0f;
-			constexpr float kMenuBarHeight  =   36.0f;
-			constexpr float kMenuContentW   =  420.0f;
-			constexpr float kMenuContentH   =  560.0f;
-
-			ImGui::SetNextWindowSize(ImVec2(kMenuBarWidth, kMenuBarHeight), ImGuiCond_Always);
-			ImGui::SetNextWindowPos(ImVec2(0, 0), ImGuiCond_Always);
-			ImGui::Begin("##MenuBar", nullptr,
-				ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
-				ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoScrollbar |
-				ImGuiWindowFlags_NoSavedSettings);
-
-			// Tab bar — the order here is the single source of truth for the
-			// tab index used in the switch below. Keep the two in lockstep.
-			static int s_tab = 0;
-			const char* tabs[] = { "World", "Camera", "Player", "Combat", "Visuals", "Test" };
-			for (int i = 0; i < IM_ARRAYSIZE(tabs); i++) {
-				if (i > 0) ImGui::SameLine();
-				if (ImGui::Button(tabs[i])) s_tab = i;
-			}
-			ImGui::End();
-
-			ImGui::SetNextWindowSize(ImVec2(kMenuContentW, kMenuContentH), ImGuiCond_Always);
-			ImGui::SetNextWindowPos(ImVec2(0, kMenuBarHeight), ImGuiCond_Always);
-			ImGui::Begin("##MenuContent", nullptr,
-				ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
-				ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
-			switch (s_tab) {
-				case 0: WorldTAB::Render();   break;
-				case 1: CameraTAB::Render();  break;
-				case 2: PlayerTAB::Render();  break;
-				case 3: CombatTAB::Render();  break;
-				case 4: VisualsTAB::Render(); break;
-				case 5: TestTAB::Render();    break;
-			}
-			ImGui::End();
-		}
+		VisualsTAB::Tick(false);
+		CombatTAB::Tick(false);
+		PlayerTAB::Tick(false);
 
 		ChatToast::Render();
 

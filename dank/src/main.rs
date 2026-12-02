@@ -13,6 +13,7 @@ mod exalt_finder;
 mod game_hooker;
 mod injector;
 mod ipc_bridge;
+mod overlay;
 pub mod packet_parser;
 mod process;
 mod proxy;
@@ -61,6 +62,9 @@ pub struct Inner {
     pub latest_threats: Option<ipc_bridge::ThreatSnapshot>,
     /// Latest aim bus snapshot from the DLL (for Killaura PLAYERSHOOT).
     pub latest_aim: Option<ipc_bridge::AimSnapshot>,
+    /// Latest camera & viewport snapshot from the DLL (for egui overlay W2S).
+    pub latest_camera: Option<ipc_bridge::CameraSnapshot>,
+    pub latest_debug: Option<std::sync::Arc<ipc_bridge::DebugSnapshot>>,
     /// Proxy-side plugin config (glow, anti-debuffs, spoofing, etc.).
     pub proxy_plugin_config: packet_parser::ProxyPluginConfig,
 }
@@ -82,6 +86,8 @@ impl Default for Inner {
             pending_hotkeys: Vec::new(),
             latest_threats: None,
             latest_aim: None,
+            latest_camera: None,
+            latest_debug: None,
             proxy_plugin_config: packet_parser::ProxyPluginConfig::default(),
         }
     }
@@ -760,6 +766,7 @@ fn main() {
 
             // ── Spawn game process watcher ──
             spawn_game_watcher(handle.clone());
+            overlay::spawn(handle.clone());
 
             // Clean stale PID target files from previous sessions
             proxy::clean_stale_pid_files();

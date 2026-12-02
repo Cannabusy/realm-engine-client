@@ -2312,6 +2312,11 @@ namespace WorldTAB {
     {
         return reinterpret_cast<uintptr_t>(GameState::GetAppMgr());
     }
+    uintptr_t GetWorldMgrPtr()
+    {
+        uintptr_t live = reinterpret_cast<uintptr_t>(GameState::GetWorldMgr());
+        return live ? live : g_worldMgrPtr;
+    }
 
     void ReadLocalWorldXYLive(float& outX, float& outY)
     {

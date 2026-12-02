@@ -26,6 +26,55 @@ pub struct ThreatEntry {
     pub fallback_armor_piercing: bool,
 }
 
+#[derive(Debug, Clone, Default)]
+pub struct CameraSnapshot {
+    pub cam_x: f32,
+    pub cam_y: f32,
+    pub angle_deg: f32,
+    pub zoom: f32,
+    pub px: f32,
+    pub py: f32,
+    pub pw: f32,
+    pub ph: f32,
+    pub sw: f32,
+    pub sh: f32,
+    pub fps: f32,
+    pub walk_active: bool,
+    pub bag_active: bool,
+    pub walk_x: f32,
+    pub walk_y: f32,
+}
+
+#[derive(Debug, Clone)]
+pub struct OffsetReportEntry {
+    pub class_name: String,
+    pub field_name: String,
+    pub fallback: u32,
+    pub value: u32,
+    /// 0=Pending, 1=ResolvedMatch, 2=ResolvedShifted, 3=FallbackFieldName, 4=FallbackGaveUp, 5=Suspect
+    pub state: u8,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct DebugSnapshot {
+    pub app_mgr: String,
+    pub world_mgr: String,
+    pub local_player: String,
+    pub entities: i32,
+    pub tiles: i32,
+    pub projectiles: i32,
+    pub bindings_ready: bool,
+    pub all_resolved: bool,
+    pub has_given_up: bool,
+    pub method_auth: bool,
+    pub resolved: i32,
+    pub fallback: i32,
+    pub suspect: i32,
+    pub pending: i32,
+    pub pp_witness: String,
+    pub offsets: Vec<OffsetReportEntry>,
+}
+
 #[derive(Debug, Clone)]
 pub struct ThreatSnapshot {
     pub ground_raw_damage: i32,
@@ -509,6 +558,80 @@ fn accept_one_blocking(app: &AppHandle, handle: &BridgeHandle) -> io::Result<()>
             }
             "navStatus" => {
                 eprintln!("[bridge] navStatus: {}", msg);
+            }
+            "camera" => {
+                let f = |k: &str| msg.get(k).and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+                let snap = CameraSnapshot {
+                    cam_x: f("camX"),
+                    cam_y: f("camY"),
+                    angle_deg: f("angle"),
+                    zoom: f("zoom"),
+                    px: f("px"),
+                    py: f("py"),
+                    pw: f("pw"),
+                    ph: f("ph"),
+                    sw: f("sw"),
+                    sh: f("sh"),
+                    fps: f("fps"),
+                    walk_active: msg.get("walkActive").and_then(|v| v.as_u64()).unwrap_or(0) != 0,
+                    bag_active: msg.get("bagActive").and_then(|v| v.as_u64()).unwrap_or(0) != 0,
+                    walk_x: f("wx"),
+                    walk_y: f("wy"),
+                };
+                let state = app.state::<crate::AppState>();
+                let mut s = state.inner.lock().unwrap();
+                s.latest_camera = Some(snap);
+            }
+            "debugSnapshot" => {
+                let s_str = |k: &str| {
+                    msg.get(k)
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("0x0")
+                        .to_string()
+                };
+                let b_val = |k: &str| msg.get(k).and_then(|v| v.as_bool()).unwrap_or(false);
+                let i_val = |k: &str| msg.get(k).and_then(|v| v.as_i64()).unwrap_or(0) as i32;
+                let mut offsets = Vec::new();
+                if let Some(arr) = msg.get("offsets").and_then(|v| v.as_array()) {
+                    for row in arr {
+                        if let Some(t) = row.as_array() {
+                            if t.len() >= 5 {
+                                offsets.push(OffsetReportEntry {
+                                    class_name: t[0].as_str().unwrap_or("").to_string(),
+                                    field_name: t[1].as_str().unwrap_or("").to_string(),
+                                    fallback: t[2].as_u64().unwrap_or(0) as u32,
+                                    value: t[3].as_u64().unwrap_or(0) as u32,
+                                    state: t[4].as_u64().unwrap_or(0) as u8,
+                                });
+                            }
+                        }
+                    }
+                }
+                let dbg = DebugSnapshot {
+                    app_mgr: s_str("appMgr"),
+                    world_mgr: s_str("worldMgr"),
+                    local_player: s_str("localPlayer"),
+                    entities: i_val("entities"),
+                    tiles: i_val("tiles"),
+                    projectiles: i_val("projectiles"),
+                    bindings_ready: b_val("bindingsReady"),
+                    all_resolved: b_val("allResolved"),
+                    has_given_up: b_val("hasGivenUp"),
+                    method_auth: b_val("methodAuth"),
+                    resolved: i_val("resolved"),
+                    fallback: i_val("fallback"),
+                    suspect: i_val("suspect"),
+                    pending: i_val("pending"),
+                    pp_witness: msg
+                        .get("ppWitness")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("?")
+                        .to_string(),
+                    offsets,
+                };
+                let state = app.state::<crate::AppState>();
+                let mut s = state.inner.lock().unwrap();
+                s.latest_debug = Some(Arc::new(dbg));
             }
             _ => {}
         }
