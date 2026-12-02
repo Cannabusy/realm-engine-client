@@ -71,6 +71,9 @@ static float ComputePresentFps()
 
 void PublishCameraTelemetry(float fps)
 {
+	if (!GameState::GetWorldMgr() || !LocalPlayer::GetPtr()) {
+		return;
+	}
 	static ULONGLONG s_lastRefreshMs = 0;
 	static ULONGLONG s_lastCamPushMs = 0;
 	const ULONGLONG nowMs = GetTickCount64();
