@@ -1,0 +1,9 @@
+{
+  "id": "dank-navigation-test",
+  "name": "Dank Navigation & Portal Test",
+  "version": "1.0.0",
+  "developer": "DankRealm",
+  "description": "Walks to the nearest open portal using DLL A* pathfinding, reports live coordinates, and enters when in range.",
+  "entry": "index.mjs",
+  "files": ["index.mjs"]
+}

@@ -225,6 +225,7 @@ async function fetchGameBuild(): Promise<{ buildId: string; lastUpdated: string 
    ═══════════════════════════════════════════════════════════════════════════ */
 
 import { PLUGIN_DEFINITIONS, CATEGORIES, type PluginDef, type PluginSetting } from "./plugins";
+import { runDankScript } from "./scriptRunner";
 
 /* ═══════════════════════════════════════════════════════════════════════════
    SVG ICONS
@@ -1803,13 +1804,15 @@ function AccountsTab() {
    ═══════════════════════════════════════════════════════════════════════════ */
 
 function ScriptsTab({
-  scriptsDir, setScriptsDir, selectedScript, setSelectedScript, scriptRunning, onRunScript, onStopScript,
+  scriptsDir, setScriptsDir, selectedScript, setSelectedScript, scriptRunning, scriptStatus, scriptLogs, onRunScript, onStopScript,
 }: {
   scriptsDir: string;
   setScriptsDir: (d: string) => void;
   selectedScript: ScriptPackageInfo | null;
   setSelectedScript: (pkg: ScriptPackageInfo | null) => void;
   scriptRunning: boolean;
+  scriptStatus: string;
+  scriptLogs: string[];
   onRunScript: (pkg?: ScriptPackageInfo) => void;
   onStopScript: () => void;
 }) {
@@ -1939,9 +1942,19 @@ function ScriptsTab({
           className="dank-scroll"
           value={content}
           onChange={(e) => setContent(e.target.value)}
-          style={{ flex: 1, minHeight: 280, background: "rgba(0,0,0,0.28)", color: "var(--frost)", border: "1px solid var(--line)", borderRadius: 8, padding: 10, fontFamily: "monospace", fontSize: 12.5, resize: "none" }}
+          style={{ flex: 1, minHeight: 220, background: "rgba(0,0,0,0.28)", color: "var(--frost)", border: "1px solid var(--line)", borderRadius: 8, padding: 10, fontFamily: "monospace", fontSize: 12.5, resize: "none" }}
         />
-        {statusMsg && <div style={{ fontSize: 11.5, color: "#4ade80" }}>{statusMsg}</div>}
+        {(scriptStatus || statusMsg) && (
+          <div style={{ fontSize: 11.5, color: "#4ade80", display: "flex", justifyContent: "space-between", gap: 8 }}>
+            <span>{scriptStatus || statusMsg}</span>
+            {scriptRunning && <span style={{ color: "var(--kush)", fontWeight: 700 }}>RUNNING</span>}
+          </div>
+        )}
+        {scriptLogs.length > 0 && (
+          <div className="dank-scroll" style={{ maxHeight: 90, overflowY: "auto", background: "rgba(0,0,0,0.34)", border: "1px solid var(--line)", borderRadius: 6, padding: "6px 8px", fontFamily: "monospace", fontSize: 11, color: "#cbd5e1", lineHeight: 1.4 }}>
+            {scriptLogs.map((l, i) => <div key={i}>{l}</div>)}
+          </div>
+        )}
       </div>
     </div>
   );
@@ -2371,32 +2384,40 @@ export default function App() {
     try { localStorage.setItem("dank_scripts_dir", scriptsDir); } catch {}
   }, [scriptsDir]);
 
+  const scriptAbortRef = useRef<AbortController | null>(null);
+  const [scriptStatus, setScriptStatus] = useState("");
+  const [scriptLogs, setScriptLogs] = useState<string[]>([]);
+
+  const handleStopSelectedScript = useCallback(() => {
+    scriptAbortRef.current?.abort();
+    scriptAbortRef.current = null;
+    setScriptRunning(false);
+    setScriptStatus("Stopped");
+    invoke("clear_walk_target").catch(() => {});
+    invoke("set_script_active", { active: false }).catch(() => {});
+  }, []);
+
   const handleRunSelectedScript = useCallback(async (pkg?: ScriptPackageInfo) => {
     const target = pkg ?? selectedScript;
     if (!target) return;
+    scriptAbortRef.current?.abort();
+    const ctrl = new AbortController();
+    scriptAbortRef.current = ctrl;
     setSelectedScript(target);
     setScriptRunning(true);
-    try {
-      const txt = await invoke<string>("read_local_script", { name: target.entry, dir: scriptsDir.trim() || null });
-      const lines = txt.split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith("//") && !l.startsWith("#"));
-      for (const line of lines) {
-        if (line.startsWith("/")) {
-          await invoke("send_chat_command", { command: line }).catch(() => {});
-        } else if (line.toLowerCase().startsWith("walk ")) {
-          const parts = line.split(/\s+/);
-          const x = Number(parts[1]), y = Number(parts[2]);
-          if (Number.isFinite(x) && Number.isFinite(y)) {
-            await invoke("walk_to_portal", { x, y }).catch(() => {});
-          }
+    setScriptStatus(`Running ${target.name}...`);
+    setScriptLogs([]);
+    await runDankScript(target.entry, scriptsDir.trim() || null, ctrl.signal, {
+      onLog: (line) => setScriptLogs((prev) => [...prev.slice(-39), line]),
+      onStatus: (msg) => setScriptStatus(msg),
+      onDone: () => {
+        if (scriptAbortRef.current === ctrl) {
+          scriptAbortRef.current = null;
+          setScriptRunning(false);
         }
-      }
-    } catch {}
+      },
+    });
   }, [selectedScript, scriptsDir]);
-
-  const handleStopSelectedScript = useCallback(() => {
-    setScriptRunning(false);
-    invoke("set_plugin_setting", { plugin: "follow", key: "walkTargetActive", value: false }).catch(() => {});
-  }, []);
   const [callouts, setCallouts] = useState<{ caller: string; text: string; ts: number }[]>([]);
   const [autoTpEnabled, setAutoTpEnabled] = useState(false);
   const [autoTpFilter, setAutoTpFilter] = useState("shatters,o3,cult,void,fungal,nest");
@@ -2760,6 +2781,8 @@ export default function App() {
                 selectedScript={selectedScript}
                 setSelectedScript={setSelectedScript}
                 scriptRunning={scriptRunning}
+                scriptStatus={scriptStatus}
+                scriptLogs={scriptLogs}
                 onRunScript={handleRunSelectedScript}
                 onStopScript={handleStopSelectedScript}
               />

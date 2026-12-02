@@ -71,6 +71,34 @@ pub struct Inner {
     pub walking_to_bag: bool,
     pub escape_notify: std::sync::Arc<tokio::sync::Notify>,
     pub recon_notify: std::sync::Arc<tokio::sync::Notify>,
+    pub script_snapshot_active: bool,
+    pub script_quest_id: Option<i32>,
+    pub script_entities: Vec<ScriptEntityInfo>,
+}
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct ScriptEntityInfo {
+    pub object_id: i32,
+    pub object_type: u16,
+    pub name: String,
+    pub x: f32,
+    pub y: f32,
+    pub hp: i32,
+    pub max_hp: i32,
+    pub is_player: bool,
+    pub is_portal: bool,
+    pub effects: u32,
+    pub bag_slots: [i32; 8],
+}
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct ScriptWorldSnapshot {
+    pub dll_connected: bool,
+    pub player: Option<packet_parser::PlayerState>,
+    pub quest_object_id: Option<i32>,
+    pub entities: Vec<ScriptEntityInfo>,
 }
 
 impl Default for Inner {
@@ -97,6 +125,9 @@ impl Default for Inner {
             walking_to_bag: false,
             escape_notify: std::sync::Arc::new(tokio::sync::Notify::new()),
             recon_notify: std::sync::Arc::new(tokio::sync::Notify::new()),
+            script_snapshot_active: false,
+            script_quest_id: None,
+            script_entities: Vec::new(),
         }
     }
 }
@@ -261,6 +292,36 @@ fn walk_to_portal(x: f32, y: f32, state: State<'_, AppState>) -> Result<(), Stri
         Ok(())
     } else {
         Err("DLL bridge not connected".into())
+    }
+}
+
+#[tauri::command]
+fn clear_walk_target(state: State<'_, AppState>) {
+    let mut s = state.inner.lock().unwrap();
+    s.walking_to_bag = false;
+    if let Some(bridge) = &s.bridge {
+        let _ = bridge.send_feature_value("walkTargetActive", &serde_json::json!(false));
+    }
+}
+
+#[tauri::command]
+fn set_script_active(active: bool, state: State<'_, AppState>) {
+    let mut s = state.inner.lock().unwrap();
+    s.script_snapshot_active = active;
+    if !active {
+        s.script_entities.clear();
+        s.script_quest_id = None;
+    }
+}
+
+#[tauri::command]
+fn get_script_snapshot(state: State<'_, AppState>) -> ScriptWorldSnapshot {
+    let s = state.inner.lock().unwrap();
+    ScriptWorldSnapshot {
+        dll_connected: s.dll_connected,
+        player: s.proxy_player.clone(),
+        quest_object_id: s.script_quest_id,
+        entities: s.script_entities.clone(),
     }
 }
 
@@ -1193,6 +1254,9 @@ fn main() {
             sync_ui_keybind,
             reconnect_last_dungeon,
             walk_to_portal,
+            clear_walk_target,
+            set_script_active,
+            get_script_snapshot,
             send_chat_command,
             list_local_scripts,
             list_script_packages,

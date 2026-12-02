@@ -688,6 +688,30 @@ fn process_server_events(
         match event {
             ParsedEvent::NewTick => {
                 crate::trigger_dll_injection_on_newtick(app);
+                if let Some(state) = app.try_state::<AppState>() {
+                    let mut s = state.inner.lock().unwrap();
+                    if s.script_snapshot_active {
+                        s.script_quest_id = session.quest_object_id;
+                        s.script_entities = session
+                            .entities
+                            .values()
+                            .filter(|e| !e.is_pet)
+                            .map(|e| crate::ScriptEntityInfo {
+                                object_id: e.object_id,
+                                object_type: e.object_type,
+                                name: e.name.clone(),
+                                x: e.x,
+                                y: e.y,
+                                hp: e.hp,
+                                max_hp: e.max_hp,
+                                is_player: e.is_player,
+                                is_portal: e.is_portal,
+                                effects: e.effects,
+                                bag_slots: e.bag_slots,
+                            })
+                            .collect();
+                    }
+                }
             }
             ParsedEvent::PlayerUpdate(player) => {
                 if let Some(state) = app.try_state::<AppState>() {

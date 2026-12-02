@@ -147,8 +147,8 @@ export const PLUGIN_DEFINITIONS: PluginDef[] = [
       { key: "udodgeFieldEscape", label: "Field escape", type: "boolean", default: true, advanced: true, mode: "Unified (RE++ x PJDodge)" },
       { key: "udodgeFallbackSidestep", label: "Fallback sidestep", type: "boolean", default: true, advanced: true, mode: "Unified (RE++ x PJDodge)" },
       { key: "udodgeAutopilot", label: "Autopilot", type: "boolean", default: false, advanced: true, mode: "Unified (RE++ x PJDodge)" },
-      { key: "udodgeAoePacket", label: "AoE packet dodge", type: "boolean", default: true, advanced: true, mode: "Unified (RE++ x PJDodge)" },
-      { key: "udodgePacketShot", label: "Packet shot dodge", type: "boolean", default: true, advanced: true, mode: "Unified (RE++ x PJDodge)" },
+      { key: "udodgeAoePacket", label: "AoE packet dodge", hint: "Dodges server AoE blast zones parsed directly from network packets.", type: "boolean", default: true, advanced: true, mode: "Unified (RE++ x PJDodge)" },
+      { key: "udodgePacketShot", label: "Packet shot dodge", hint: "Includes enemy projectiles parsed from server packets in dodge planning.", type: "boolean", default: true, advanced: true, mode: "Unified (RE++ x PJDodge)" },
       { key: "udodgeEnemyStandoff", label: "Enemy standoff", type: "range", default: 1, min: 0, max: 5, step: 0.25, advanced: true, mode: "Unified (RE++ x PJDodge)" },
       { key: "udodgeDrawPath", label: "Draw path", type: "boolean", default: true, advanced: true, mode: "Unified (RE++ x PJDodge)" },
       { key: "udodgeDebugOverlay", label: "Debug overlay", type: "boolean", default: true, mode: "Unified (RE++ x PJDodge)" },
@@ -274,14 +274,14 @@ export const PLUGIN_DEFINITIONS: PluginDef[] = [
     id: "noclip", name: "Wall NoClip", category: "Movement", enabled: false, implType: "dll",
     description: "Walk through walls with a 16s grace window (ensure tiles are rendered first).",
     settings: [
-      { key: "playerNoclipActive", label: "Active (walk through walls)", type: "boolean", default: true },
+      { key: "playerNoclipActive", label: "Active (walk through walls)", hint: "Allows walking through solid wall colliders inside already-rendered chunks.", type: "boolean", default: true },
     ],
   },
   {
     id: "speed-hack", name: "Speed / Slow-Walk", category: "Movement", enabled: false, implType: "dll",
     description: "Scale movement/time speed (< 1.0 for slow-walk micro-dodging, > 1.0 for speedhack).",
     settings: [
-      { key: "speedHackMult", label: "Speed multiplier", type: "range", default: 1.0, min: 0.25, max: 2.0, step: 0.05 },
+      { key: "speedHackMult", label: "Speed multiplier", hint: "1.0 is normal speed; < 1.0 slows movement for tight bullet-hell micro-dodging.", type: "range", default: 1.0, min: 0.25, max: 2.0, step: 0.05 },
     ],
   },
   {
@@ -291,9 +291,9 @@ export const PLUGIN_DEFINITIONS: PluginDef[] = [
   },
   {
     id: "follow", name: "Auto Follow", category: "Movement", enabled: false, implType: "hybrid",
-    description: "Follow a named player using the DLL navigator.",
+    description: "Follow a named player using the DLL A* navigator (or /follow <name> in chat).",
     settings: [
-      { key: "followEntityName", label: "Player name", type: "text", default: "" },
+      { key: "followEntityName", label: "Player name", hint: "Exact or partial player name to follow. Leave blank or use /follow in chat to stop.", type: "text", default: "" },
     ],
   },
   // ═══════════════ VISUAL ═══════════════
@@ -381,30 +381,19 @@ export const PLUGIN_DEFINITIONS: PluginDef[] = [
     id: "anti-lag", name: "Anti-Lag", category: "Network", enabled: false, implType: "proxy",
     description: "Hide other players, pets, particles, and visuals to reduce lag.",
     settings: [
-      { key: "_ui_hideOtherPlayers", label: "Hide other characters", type: "boolean", default: false },
-      { key: "_ui_showGuildPlayers", label: "Show guild characters", type: "boolean", default: true },
-      { key: "_ui_minStarsToShow", label: "Min stars to show (0=all)", type: "range", default: 0, min: 0, max: 85, step: 1 },
+      { key: "_ui_hideOtherPlayers", label: "Hide other characters", hint: "Suppresses other player sprites for higher FPS in crowded runs.", type: "boolean", default: false },
+      { key: "_ui_showGuildPlayers", label: "Show guild characters", hint: "Keeps guildmates visible when hiding other characters.", type: "boolean", default: true },
+      { key: "_ui_minStarsToShow", label: "Min stars to show (0=all)", hint: "Shows players at or above this star count even when hiding others.", type: "range", default: 0, min: 0, max: 85, step: 1 },
       { key: "_ui_allyPlayerSize", label: "Ally player size (0=hide)", type: "range", default: 100, min: 0, max: 150, step: 5 },
       { key: "_ui_localPlayerSize", label: "Local player size", type: "range", default: 100, min: 20, max: 150, step: 5 },
       { key: "_ui_petVisibility", label: "Pet visibility", type: "select", default: "0", options: ["Show All Pets", "Hide Ally Pets", "Hide All Pets"] },
       { key: "_ui_stripParticles", label: "Strip particles", type: "boolean", default: true },
-      { key: "_ui_keepTelegraphEffects", label: "Keep AoE / boss telegraphs", type: "boolean", default: true },
+      { key: "_ui_keepTelegraphEffects", label: "Keep AoE / boss telegraphs", hint: "Preserves dangerous boss AoE telegraphs even while stripping particles.", type: "boolean", default: true },
       { key: "_ui_stripExpPopups", label: "Hide +EXP popups", type: "boolean", default: false },
       { key: "_ui_stripProjectileVisuals", label: "Strip ally projectiles", type: "boolean", default: true },
     ],
   },
   // ═══════════════ UTILITY ═══════════════
-  {
-    id: "admin", name: "Admin / Debug", category: "Utility", enabled: false, implType: "dll",
-    description: "Debug overlays and DLL management.",
-    settings: [
-      { key: "xdodgeDrawProjPred", label: "Draw proj predictions", type: "boolean", default: true },
-      { key: "xdodgeDebugPredLongMs", label: "Tracking HUD probe (ms)", type: "range", default: 250, min: 50, max: 2000, step: 10, advanced: true },
-      { key: "showPluginFloatingText", label: "Plugin floating text", type: "boolean", default: true },
-      { key: "internalDumpMetadata", label: "Dump Live Metadata", hint: "Writes live IL2CPP metadata to %LOCALAPPDATA%\\DankRealm\\live_metadata_dump.cs.", type: "button" },
-      { key: "internalUnloadDll", label: "Unload DLL", type: "button" },
-    ],
-  },
   {
     id: "chat-filter", name: "Chat Filter", category: "Utility", enabled: true, implType: "proxy",
     description: "Filter TEXT packets from server.",
@@ -415,29 +404,50 @@ export const PLUGIN_DEFINITIONS: PluginDef[] = [
     ],
   },
   {
-    id: "damage-sniffer", name: "Damage Sniffer", category: "Utility", enabled: false, implType: "proxy",
-    description: "Log and analyze incoming damage for DPS tracking.",
-    settings: [
-      { key: "_ui_logHits", label: "Log hits", type: "boolean", default: false },
-      { key: "_ui_dpsWindow", label: "DPS window (s)", type: "range", default: 10, min: 1, max: 60, step: 1 },
-    ],
-  },
-  {
-    id: "packet-logger", name: "Packet Logger", category: "Utility", enabled: false, implType: "proxy",
-    description: "Log all packets for debugging.",
-    settings: [
-      { key: "_ui_logServer", label: "Log server", type: "boolean", default: true },
-      { key: "_ui_logClient", label: "Log client", type: "boolean", default: false },
-      { key: "_ui_packetDumpHex", label: "Dump decrypted hex & ASCII", type: "boolean", default: false },
-    ],
-  },
-  {
     id: "anti-afk", name: "Anti-AFK Timeout", category: "Utility", enabled: false, implType: "proxy",
     description: "Nudges your character slightly when idle to prevent server AFK kicks.",
     settings: [
       { key: "_ui_antiAfkIntervalSec", label: "Idle trigger (seconds)", type: "range", default: 240, min: 60, max: 600, step: 30 },
     ],
   },
+  // ═══════════════ DEBUG ═══════════════
+  {
+    id: "admin", name: "Admin / Debug", category: "Debug", enabled: false, implType: "dll",
+    description: "Debug overlays, IL2CPP metadata dumping, and DLL management.",
+    settings: [
+      { key: "xdodgeDrawProjPred", label: "Draw proj predictions", hint: "Draws predicted projectile trajectories on the in-game overlay.", type: "boolean", default: true },
+      { key: "xdodgeDebugPredLongMs", label: "Tracking HUD probe (ms)", hint: "Threshold (ms) for flagging slow dodge prediction frames on the debug HUD.", type: "range", default: 250, min: 50, max: 2000, step: 10, advanced: true },
+      { key: "showPluginFloatingText", label: "Plugin floating text", hint: "Shows floating status notifications above your character in-game.", type: "boolean", default: true },
+      { key: "internalDumpMetadata", label: "Dump Live Metadata", hint: "Writes live IL2CPP metadata to %LOCALAPPDATA%\\DankRealm\\live_metadata_dump.cs.", type: "button" },
+      { key: "internalUnloadDll", label: "Unload DLL", hint: "Cleanly detaches dank-realm.dll from the running game process.", type: "button" },
+    ],
+  },
+  {
+    id: "damage-sniffer", name: "Damage Sniffer", category: "Debug", enabled: false, implType: "proxy",
+    description: "Log and analyze incoming damage for DPS tracking.",
+    settings: [
+      { key: "_ui_logHits", label: "Log hits", hint: "Writes incoming hit damage events to the DankRealm log.", type: "boolean", default: false },
+      { key: "_ui_dpsWindow", label: "DPS window (s)", hint: "Rolling window (seconds) used for DPS calculations.", type: "range", default: 10, min: 1, max: 60, step: 1 },
+    ],
+  },
+  {
+    id: "packet-logger", name: "Packet Logger", category: "Debug", enabled: false, implType: "proxy",
+    description: "Log all packets for debugging.",
+    settings: [
+      { key: "_ui_logServer", label: "Log server", hint: "Logs incoming S->C packet IDs and sizes.", type: "boolean", default: true },
+      { key: "_ui_logClient", label: "Log client", hint: "Logs outgoing C->S packet IDs and sizes.", type: "boolean", default: false },
+      { key: "_ui_packetDumpHex", label: "Dump decrypted hex & ASCII", hint: "Includes full decrypted payload hex/ASCII dumps (heavy I/O — enable only while inspecting packets).", type: "boolean", default: false },
+    ],
+  },
 ];
 
-export const CATEGORIES = ["All categories", ...Array.from(new Set(PLUGIN_DEFINITIONS.map((p) => p.category)))];
+export const CATEGORIES = [
+  "All categories",
+  "Combat",
+  "Defense",
+  "Utility",
+  "Movement",
+  "Visual",
+  "Network",
+  "Debug",
+];
