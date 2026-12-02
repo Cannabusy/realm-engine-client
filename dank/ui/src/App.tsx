@@ -860,7 +860,10 @@ function PluginsTab({
                 <span className="plugin-hotkey-label">HOTKEY</span>
                 <button
                   className="btn-ghost-dank btn-sm"
-                  onClick={() => setCapturingTarget({ target: `plugin:${active.id}`, label: active.name })}
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    setCapturingTarget({ target: `plugin:${active.id}`, label: active.name });
+                  }}
                 >
                   {capturingTarget?.target === `plugin:${active.id}` ? "Press key… (Esc)" : (keybinds[`plugin:${active.id}`] ?? "Set")}
                 </button>
@@ -1435,21 +1438,27 @@ export default function App() {
       autoAimEnabled: "auto-aim",
       autoFireEnabled: "auto-fire",
       killauraEnabled: "killaura",
+      autoAbilityEnabled: "auto-ability",
       autoNexusEnabled: "auto-nexus",
-      colliderEnabled: "player-collider",
+      colliderEnabled: "collider",
+      followEntityActive: "follow",
+      socketHotkeyActive: "socket",
       bagLooterEnabled: "auto-loot",
       _ui_autoLootEnabled: "auto-loot",
       _ui_autoEatEnabled: "auto-eat",
-      _ui_autoAbilityEnabled: "auto-ability",
       _ui_enableGlow: "glow",
       _ui_purpleGlow: "glow",
-      cameraZoomActive: "camera",
-      cameraAngleActive: "camera",
-      cameraCenteringActive: "camera",
-      skinOverrideEnabled: "cosmetics",
-      petSkinOverrideEnabled: "cosmetics",
-      titleOverrideEnabled: "cosmetics",
-      entranceOverrideEnabled: "cosmetics",
+      _ui_antiLagEnabled: "anti-lag",
+      _ui_chatFilterEnabled: "chat-filter",
+      _ui_damageSnifferEnabled: "damage-sniffer",
+      _ui_packetLoggerEnabled: "packet-logger",
+      cameraZoomActive: "camera-controls",
+      cameraAngleActive: "camera-controls",
+      cameraCenteringActive: "camera-controls",
+      skinOverrideEnabled: "spoofing",
+      petSkinOverrideEnabled: "spoofing",
+      titleOverrideEnabled: "spoofing",
+      entranceOverrideEnabled: "spoofing",
     };
     const unlisten = listen<{ key: string; value: any }>("overlay-feature-changed", (ev) => {
       const { key, value } = ev.payload;

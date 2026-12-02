@@ -21,7 +21,8 @@ use tokio::net::{TcpListener, TcpStream};
 /// Shared state for pending RECONNECT targets — persists across connections.
 /// When RECONNECT rewrites the packet to point back to 127.0.0.1:2050, the
 /// real target is stored here so the next connection uses it.
-static PENDING_RECONNECT: Mutex<Option<ReconnectTarget>> = Mutex::new(None);
+static PENDING_RECONNECT: Mutex<Option<(ReconnectTarget, std::time::Instant)>> = Mutex::new(None);
+static LAST_REAL_SERVER: Mutex<Option<(String, u16)>> = Mutex::new(None);
 
 /// Default game server when no DLL target file is found.
 const DEFAULT_SERVER: &str = "54.241.208.233";
@@ -53,12 +54,34 @@ pub async fn run_proxy(app: AppHandle) -> io::Result<()> {
 /// Relay a single client connection to the real game server, parsing packets
 /// along the way.
 async fn handle_connection(client: TcpStream, app: AppHandle) -> io::Result<()> {
-    // Check for a pending RECONNECT target first (realm/dungeon transition).
-    let reconnect_target = PENDING_RECONNECT.lock().unwrap().take();
+    // Check for a pending RECONNECT target first (expire stale ones > 12s so char-swap never uses old realm).
+    let reconnect_target = PENDING_RECONNECT
+        .lock()
+        .unwrap()
+        .take()
+        .and_then(|(t, at)| {
+            if at.elapsed() < std::time::Duration::from_secs(12) {
+                Some(t)
+            } else {
+                None
+            }
+        });
 
     let (target_ip, target_port) = if let Some(ref target) = reconnect_target {
-        eprintln!("[proxy] RECONNECT target: {}:{}", target.host, target.port);
-        (target.host.clone(), target.port)
+        let host = if target.host.is_empty() {
+            LAST_REAL_SERVER
+                .lock()
+                .unwrap()
+                .as_ref()
+                .map(|(h, _)| h.clone())
+                .or_else(read_target_ip)
+                .unwrap_or_else(|| DEFAULT_SERVER.to_string())
+        } else {
+            target.host.clone()
+        };
+        let port = if target.port == 0 { GAME_PORT } else { target.port };
+        eprintln!("[proxy] RECONNECT target: {host}:{port}");
+        (host, port)
     } else {
         let ip = read_target_ip().unwrap_or_else(|| DEFAULT_SERVER.to_string());
         (ip, GAME_PORT)
@@ -67,6 +90,7 @@ async fn handle_connection(client: TcpStream, app: AppHandle) -> io::Result<()> 
 
     let _ = client.set_nodelay(true);
     let server = TcpStream::connect((target_ip.as_str(), target_port)).await?;
+    *LAST_REAL_SERVER.lock().unwrap() = Some((target_ip.clone(), target_port));
     let _ = server.set_nodelay(true);
 
     let (mut client_read, mut client_write) = client.into_split();
@@ -395,7 +419,7 @@ fn process_server_events(
             ParsedEvent::Reconnect { host, port, game_id, .. } => {
                 eprintln!("[proxy] Reconnect: host={host}, port={port}, gameId={game_id}");
                 if let Some(target) = &session.pending_reconnect {
-                    *PENDING_RECONNECT.lock().unwrap() = Some(target.clone());
+                    *PENDING_RECONNECT.lock().unwrap() = Some((target.clone(), std::time::Instant::now()));
                     eprintln!("[proxy] Stored pending reconnect → {}:{}", target.host, target.port);
                 }
             }

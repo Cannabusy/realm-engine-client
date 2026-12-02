@@ -505,19 +505,28 @@ impl eframe::App for DankOverlayApp {
                                 ui.label(format!("Map: {}   Pos: ({:.2}, {:.2})", p.map_name, p.x, p.y));
                             }
                             ui.separator();
-                            self.checkbox(ui, "Bag Looter (Walk)", "bagLooterEnabled");
-                            self.slider_f32(ui, "Max Walk Dist", "bagLooterMaxDist", 1.0..=25.0, 12.0);
-                            self.checkbox(ui, "Auto Loot (Proxy)", "_ui_autoLootEnabled");
-                            self.checkbox(ui, "Loot UTs", "_ui_lootUts");
-                            self.checkbox(ui, "Loot Stat Pots", "_ui_lootStatPots");
-                            self.checkbox(ui, "Loot Marks", "_ui_lootMarks");
-                            self.checkbox(ui, "Loot Eggs", "_ui_lootEggs");
-                            self.checkbox(ui, "Stack Consumables", "_ui_stackConsumables");
-                            self.checkbox(ui, "Big Loot Bags", "_ui_bigLootBags");
-                            ui.separator();
-                            self.checkbox(ui, "Player Collider", "colliderEnabled");
-                            self.slider_f32(ui, "Collider Mult", "colliderMultiplier", 0.1..=1.5, 0.5);
-                            self.checkbox(ui, "Projectile Noclip", "projectileNoclipEnabled");
+                            egui::ScrollArea::vertical().max_height(260.0).show(ui, |ui| {
+                                self.checkbox(ui, "Bag Looter (Walk)", "bagLooterEnabled");
+                                self.slider_f32(ui, "Max Walk Dist", "bagLooterMaxDist", 1.0..=25.0, 12.0);
+                                self.checkbox(ui, "Auto Loot (Proxy)", "_ui_autoLootEnabled");
+                                self.checkbox(ui, "Loot UTs", "_ui_lootUts");
+                                self.checkbox(ui, "Loot Stat Pots", "_ui_lootStatPots");
+                                self.checkbox(ui, "Loot Marks", "_ui_lootMarks");
+                                self.checkbox(ui, "Loot Eggs", "_ui_lootEggs");
+                                self.checkbox(ui, "Stack Consumables", "_ui_stackConsumables");
+                                self.checkbox(ui, "Big Loot Bags", "_ui_bigLootBags");
+                                self.slider_i64(ui, "Min Weapon Tier", "_ui_minWeaponTier", 0..=14, 14);
+                                self.slider_i64(ui, "Min Ability Tier", "_ui_minAbilityTier", 0..=7, 7);
+                                self.slider_i64(ui, "Min Armor Tier", "_ui_minArmorTier", 0..=15, 14);
+                                self.slider_i64(ui, "Min Ring Tier", "_ui_minRingTier", 0..=7, 7);
+                                ui.separator();
+                                self.checkbox(ui, "Player Collider", "colliderEnabled");
+                                self.slider_f32(ui, "Collider Mult", "colliderMultiplier", 0.1..=1.5, 0.5);
+                                self.checkbox(ui, "Projectile Noclip", "projectileNoclipEnabled");
+                                self.checkbox(ui, "Auto Follow", "followEntityActive");
+                                self.checkbox(ui, "Anti-Lag", "_ui_antiLagEnabled");
+                                self.checkbox(ui, "Socket Lag", "socketHotkeyActive");
+                            });
                         }
                         OverlayTab::Camera => {
                             if let Some(ref c) = cam {
@@ -558,46 +567,67 @@ impl eframe::App for DankOverlayApp {
                                 ui.label("Waiting for player snapshot…");
                             }
                             ui.separator();
-                            self.checkbox(ui, "Auto Eat", "_ui_autoEatEnabled");
-                            self.slider_i64(ui, "Eat HP %", "_ui_autoEatHpPct", 10..=95, 40);
-                            self.slider_i64(ui, "Eat MP %", "_ui_autoEatMpPct", 10..=95, 25);
-                            self.checkbox(ui, "Auto Ability", "_ui_autoAbilityEnabled");
-                            self.slider_i64(ui, "Heal HP %", "_ui_minAutohealHpPct", 10..=99, 80);
+                            egui::ScrollArea::vertical().max_height(260.0).show(ui, |ui| {
+                                self.checkbox(ui, "Auto Eat", "_ui_autoEatEnabled");
+                                self.slider_i64(ui, "Eat HP %", "_ui_autoEatHpPct", 10..=95, 40);
+                                self.slider_i64(ui, "Eat MP %", "_ui_autoEatMpPct", 10..=95, 25);
+                                self.checkbox(ui, "Auto Ability", "autoAbilityEnabled");
+                                self.slider_i64(ui, "Heal HP %", "_ui_minAutohealHpPct", 10..=99, 80);
+                                ui.separator();
+                                ui.label("Anti-Debuffs:");
+                                self.checkbox(ui, "Ignore Quiet", "_ui_ignoreQuiet");
+                                self.checkbox(ui, "Ignore Weak", "_ui_ignoreWeak");
+                                self.checkbox(ui, "Ignore Slowed", "_ui_ignoreSlowed");
+                                self.checkbox(ui, "Ignore Blind", "_ui_ignoreBlind");
+                                self.checkbox(ui, "Ignore Hallucinating", "_ui_ignoreHallucinating");
+                                self.checkbox(ui, "Ignore Drunk", "_ui_ignoreDrunk");
+                                self.checkbox(ui, "Ignore Confused", "_ui_ignoreConfused");
+                                self.checkbox(ui, "Ignore Unstable", "_ui_ignoreUnstable");
+                                self.checkbox(ui, "Ignore Darkness", "_ui_ignoreDarkness");
+                            });
                         }
                         OverlayTab::Combat => {
-                            self.checkbox(ui, "Auto Aim", "autoAimEnabled");
-                            self.checkbox(ui, "Prioritize Bosses", "autoAimPrioritizeBosses");
-                            self.checkbox(ui, "Mouse Bounding", "autoAimMouseBoundingEnabled");
-                            self.slider_f32(ui, "Mouse Radius", "autoAimMouseBoundingRange", 0.5..=25.0, 6.0);
-                            self.checkbox(ui, "Auto Fire", "autoFireEnabled");
-                            self.checkbox(ui, "KillAura", "killauraEnabled");
-                            self.slider_f32(ui, "KillAura Range", "killauraRangeTiles", 2.0..=15.0, 8.0);
-                            self.checkbox(ui, "Auto Nexus", "autoNexusEnabled");
-                            self.slider_i64(ui, "Nexus HP %", "autoNexusHpPct", 5..=80, 25);
-                            self.checkbox(ui, "Nexus Proj Predict", "autoNexusProjPredict");
-                            self.checkbox(ui, "Nexus Tile Predict", "autoNexusTilePredict");
-                            ui.separator();
-                            let dodge = self.get_i64("autoDodgeMode", 0);
-                            ui.label("Auto Dodge Mode:");
-                            ui.horizontal_wrapped(|ui| {
-                                for (m, name) in [
-                                    (0, "Off"),
-                                    (1, "XDodge"),
-                                    (2, "RolloutGrid"),
-                                    (4, "ZDodge"),
-                                    (5, "RE++"),
-                                    (6, "PJDodge"),
-                                    (7, "Unified"),
-                                ] {
-                                    if ui.selectable_label(dodge == m, name).clicked() {
-                                        self.set_feature("autoDodgeMode", serde_json::json!(m));
+                            egui::ScrollArea::vertical().max_height(340.0).show(ui, |ui| {
+                                self.checkbox(ui, "Auto Aim", "autoAimEnabled");
+                                self.checkbox(ui, "Prioritize Bosses", "autoAimPrioritizeBosses");
+                                self.checkbox(ui, "Ignore Walls", "autoAimIgnoreWalls");
+                                self.checkbox(ui, "Shoot Invulnerable", "autoAimShootInvulnerable");
+                                self.checkbox(ui, "Mouse Bounding", "autoAimMouseBoundingEnabled");
+                                self.slider_f32(ui, "Mouse Radius", "autoAimMouseBoundingRange", 0.5..=25.0, 6.0);
+                                self.checkbox(ui, "Auto Fire", "autoFireEnabled");
+                                self.checkbox(ui, "KillAura", "killauraEnabled");
+                                self.slider_f32(ui, "KillAura Range", "killauraRangeTiles", 2.0..=15.0, 8.0);
+                                self.checkbox(ui, "Auto Nexus", "autoNexusEnabled");
+                                self.slider_i64(ui, "Nexus HP %", "autoNexusHpPct", 5..=80, 25);
+                                self.checkbox(ui, "Nexus Proj Predict", "autoNexusProjPredict");
+                                self.checkbox(ui, "Nexus Tile Predict", "autoNexusTilePredict");
+                                ui.separator();
+                                let dodge = self.get_i64("autoDodgeMode", 0);
+                                ui.label("Auto Dodge Mode:");
+                                ui.horizontal_wrapped(|ui| {
+                                    for (m, name) in [
+                                        (0, "Off"),
+                                        (1, "RE-Plus"),
+                                        (2, "Grid"),
+                                        (3, "Quadtree"),
+                                        (4, "zDodge"),
+                                        (5, "RE++"),
+                                        (6, "PJDodge"),
+                                        (7, "Unified"),
+                                    ] {
+                                        if ui.selectable_label(dodge == m, name).clicked() {
+                                            self.set_feature("autoDodgeMode", serde_json::json!(m));
+                                        }
                                     }
-                                }
+                                });
                             });
                         }
                         OverlayTab::Visuals => {
                             self.checkbox(ui, "Red Glow", "_ui_enableGlow");
                             self.checkbox(ui, "Purple Glow", "_ui_purpleGlow");
+                            self.checkbox(ui, "Chat Filter", "_ui_chatFilterEnabled");
+                            self.checkbox(ui, "Damage Sniffer", "_ui_damageSnifferEnabled");
+                            self.checkbox(ui, "Packet Logger", "_ui_packetLoggerEnabled");
                             ui.separator();
                             self.checkbox(ui, "Skin Override", "skinOverrideEnabled");
                             self.slider_i64(ui, "Skin ID", "skinOverrideId", 0..=65535, 0);
