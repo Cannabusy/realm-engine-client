@@ -610,20 +610,16 @@ fn expand_env_path(raw: &str) -> PathBuf {
 }
 
 fn resolve_scripts_dir(custom_dir: Option<String>) -> Result<PathBuf, String> {
-    if let Some(d) = custom_dir.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) {
-        let p = expand_env_path(&d);
-        std::fs::create_dir_all(&p).map_err(|e| e.to_string())?;
-        return Ok(p);
-    }
-    let base = config_dir().map_err(|e| e.to_string())?;
-    let dir = base.join("scripts");
+    let dir = if let Some(d) = custom_dir.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) {
+        expand_env_path(&d)
+    } else {
+        config_dir().map_err(|e| e.to_string())?.join("scripts")
+    };
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    // Seed reference scripts on first run if empty and repo scripts/ exists
     let is_empty = std::fs::read_dir(&dir).map(|mut it| it.next().is_none()).unwrap_or(false);
     if is_empty {
-        if let Some(root) = std::env::current_exe().ok().and_then(|p| p.parent()?.parent()?.parent()?.parent().map(|d| d.to_path_buf())) {
-            let repo_scripts = root.join("scripts");
-            if repo_scripts.is_dir() {
+        if let Ok(exe) = std::env::current_exe() {
+            if let Some(repo_scripts) = exe.ancestors().map(|a| a.join("scripts")).find(|p| p.is_dir()) {
                 copy_dir_recursive(&repo_scripts, &dir);
             }
         }
