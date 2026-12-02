@@ -598,9 +598,20 @@ fn check_game_version(state: State<'_, AppState>) -> Result<serde_json::Value, S
     Err("Could not determine game version".into())
 }
 
+fn expand_env_path(raw: &str) -> PathBuf {
+    let trimmed = raw.trim();
+    if let Some(rest) = trimmed.strip_prefix("%LOCALAPPDATA%").or_else(|| trimmed.strip_prefix("%localappdata%")) {
+        if let Ok(local) = std::env::var("LOCALAPPDATA") {
+            let rel = rest.trim_start_matches(['\\', '/']);
+            return PathBuf::from(local).join(rel);
+        }
+    }
+    PathBuf::from(trimmed)
+}
+
 fn resolve_scripts_dir(custom_dir: Option<String>) -> Result<PathBuf, String> {
     if let Some(d) = custom_dir.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) {
-        let p = PathBuf::from(d);
+        let p = expand_env_path(&d);
         std::fs::create_dir_all(&p).map_err(|e| e.to_string())?;
         return Ok(p);
     }
@@ -633,6 +644,82 @@ fn copy_dir_recursive(src: &std::path::Path, dst: &std::path::Path) {
             }
         }
     }
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ScriptPackageInfo {
+    id: String,
+    name: String,
+    developer: String,
+    version: String,
+    entry: String,
+    is_package: bool,
+    files: Vec<String>,
+}
+
+#[tauri::command]
+fn list_script_packages(dir: Option<String>) -> Result<Vec<ScriptPackageInfo>, String> {
+    let root = resolve_scripts_dir(dir)?;
+    let mut packages = Vec::new();
+    if let Ok(entries) = std::fs::read_dir(&root) {
+        for entry in entries.flatten() {
+            let p = entry.path();
+            if p.is_dir() {
+                let folder = entry.file_name().to_string_lossy().to_string();
+                let manifest_path = p.join("realmengine.script.json");
+                let mut name = folder.clone();
+                let mut developer = "Local".to_string();
+                let mut version = "1.0.0".to_string();
+                let mut entry_file = "index.mjs".to_string();
+                let mut is_pkg = false;
+                if let Ok(raw) = std::fs::read_to_string(&manifest_path) {
+                    if let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw) {
+                        is_pkg = true;
+                        if let Some(s) = val.get("name").and_then(|v| v.as_str()) { name = s.to_string(); }
+                        if let Some(s) = val.get("developer").and_then(|v| v.as_str()) { developer = s.to_string(); }
+                        if let Some(s) = val.get("version").and_then(|v| v.as_str()) { version = s.to_string(); }
+                        if let Some(s) = val.get("entry").and_then(|v| v.as_str()) { entry_file = s.to_string(); }
+                    }
+                }
+                let mut files = Vec::new();
+                if let Ok(sub) = std::fs::read_dir(&p) {
+                    for s in sub.flatten() {
+                        if s.path().is_file() {
+                            files.push(format!("{folder}/{}", s.file_name().to_string_lossy()));
+                        }
+                    }
+                }
+                files.sort();
+                if !files.is_empty() {
+                    let full_entry = format!("{folder}/{entry_file}");
+                    let resolved_entry = if files.contains(&full_entry) { full_entry } else { files[0].clone() };
+                    packages.push(ScriptPackageInfo {
+                        id: folder,
+                        name,
+                        developer,
+                        version,
+                        entry: resolved_entry,
+                        is_package: is_pkg,
+                        files,
+                    });
+                }
+            } else if p.is_file() {
+                let fname = entry.file_name().to_string_lossy().to_string();
+                packages.push(ScriptPackageInfo {
+                    id: fname.clone(),
+                    name: fname.clone(),
+                    developer: "User".to_string(),
+                    version: "1.0.0".to_string(),
+                    entry: fname.clone(),
+                    is_package: false,
+                    files: vec![fname],
+                });
+            }
+        }
+    }
+    packages.sort_by(|a, b| b.is_package.cmp(&a.is_package).then_with(|| a.name.cmp(&b.name)));
+    Ok(packages)
 }
 
 #[tauri::command]
@@ -1112,6 +1199,7 @@ fn main() {
             walk_to_portal,
             send_chat_command,
             list_local_scripts,
+            list_script_packages,
             read_local_script,
             save_local_script,
             set_window_toggle_hotkey,

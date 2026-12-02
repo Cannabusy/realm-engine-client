@@ -408,8 +408,6 @@ function StatusBar({ status }: { status: AppStatus }) {
       </div>
       <div className="status-sep" />
       <div className="status-item"><span className={dot(pluginsOk, !pluginsOk && status.gameRunning)} /><span>Plugins: {pluginsOk ? "active" : "waiting"}</span></div>
-      <div className="status-sep" />
-      <div className="status-item"><span style={{ color: "var(--mute)", fontFamily: "var(--f-data)" }}>v0.2.2</span></div>
 
     </div>
   );
@@ -568,9 +566,20 @@ interface PortalInfo {
   distance: number;
 }
 
+interface ScriptPackageInfo {
+  id: string;
+  name: string;
+  developer: string;
+  version: string;
+  entry: string;
+  isPackage: boolean;
+  files: string[];
+}
+
 function HomeTab({
   player, updater, accounts, gameData, portals,
   callouts, autoTpEnabled, setAutoTpEnabled, autoTpFilter, setAutoTpFilter,
+  selectedScript, scriptRunning, onRunScript, onStopScript, onOpenScripts,
 }: {
   player?: PlayerData;
   updater: GameUpdaterState;
@@ -582,6 +591,11 @@ function HomeTab({
   setAutoTpEnabled: (v: boolean) => void;
   autoTpFilter: string;
   setAutoTpFilter: (v: string) => void;
+  selectedScript: ScriptPackageInfo | null;
+  scriptRunning: boolean;
+  onRunScript: () => void;
+  onStopScript: () => void;
+  onOpenScripts: () => void;
 }) {
   const [accountSearch, setAccountSearch] = useState("");
   const [accountSort, setAccountSort] = useState("newest");
@@ -671,12 +685,19 @@ function HomeTab({
 
           {/* Script card */}
           <div className="card">
-            <div className="card-label">SCRIPT</div>
-            <div className="script-name">No script selected</div>
+            <div className="card-hdr">
+              <span className="card-label">SCRIPT</span>
+              {selectedScript && (
+                <span style={{ fontSize: 11, fontWeight: 700, color: scriptRunning ? "#4ade80" : "var(--mute)" }}>
+                  {scriptRunning ? "RUNNING" : `v${selectedScript.version}`}
+                </span>
+              )}
+            </div>
+            <div className="script-name">{selectedScript ? selectedScript.name : "No script selected"}</div>
             <div className="script-btns">
-              <button className="btn-kush btn-sm">Run</button>
-              <button className="btn-ghost-dank btn-sm btn-stop">Stop</button>
-              <button className="btn-ghost-dank btn-sm">Browse</button>
+              <button className="btn-kush btn-sm" onClick={onRunScript} disabled={!selectedScript}>Run</button>
+              <button className="btn-ghost-dank btn-sm btn-stop" onClick={onStopScript} disabled={!scriptRunning}>Stop</button>
+              <button className="btn-ghost-dank btn-sm" onClick={onOpenScripts}>Browse</button>
             </div>
             <div className="stats-grid">
               <div className="stat-cell"><span className="stat-label">TIME ONLINE</span><span className="stat-value">0s</span></div>
@@ -1781,62 +1802,58 @@ function AccountsTab() {
    SCRIPTS TAB
    ═══════════════════════════════════════════════════════════════════════════ */
 
-function ScriptsTab() {
-  const [files, setFiles] = useState<string[]>([]);
-  const [scriptsDir, setScriptsDir] = useState(() => localStorage.getItem("dank_scripts_dir") || "");
-  const [selectedFile, setSelectedFile] = useState("starter.txt");
+function ScriptsTab({
+  scriptsDir, setScriptsDir, selectedScript, setSelectedScript, scriptRunning, onRunScript, onStopScript,
+}: {
+  scriptsDir: string;
+  setScriptsDir: (d: string) => void;
+  selectedScript: ScriptPackageInfo | null;
+  setSelectedScript: (pkg: ScriptPackageInfo | null) => void;
+  scriptRunning: boolean;
+  onRunScript: (pkg?: ScriptPackageInfo) => void;
+  onStopScript: () => void;
+}) {
+  const [packages, setPackages] = useState<ScriptPackageInfo[]>([]);
+  const [activeFile, setActiveFile] = useState("starter.txt");
   const [content, setContent] = useState("// DankRealm Local Automation Script\n// One command per line: /loc, /recon, /con USEast, /tp <name>, walk <x> <y>\n/loc\n");
   const [statusMsg, setStatusMsg] = useState("");
 
   const refresh = useCallback((overrideDir?: string) => {
     const dir = (overrideDir !== undefined ? overrideDir : scriptsDir).trim() || null;
-    invoke<string[]>("list_local_scripts", { dir })
-      .then((list) => setFiles(list ?? []))
+    invoke<ScriptPackageInfo[]>("list_script_packages", { dir })
+      .then((list) => setPackages(list ?? []))
       .catch(() => setStatusMsg("Failed to list scripts directory"));
   }, [scriptsDir]);
 
   useEffect(() => { refresh(); }, [refresh]);
 
-  const loadScript = (name: string) => {
-    setSelectedFile(name);
+  const loadFile = useCallback((relPath: string) => {
+    setActiveFile(relPath);
     const dir = scriptsDir.trim() || null;
-    invoke<string>("read_local_script", { name, dir })
-      .then((txt) => { setContent(txt); setStatusMsg(`Loaded ${name}`); })
-      .catch(() => setStatusMsg("Failed to read script"));
+    invoke<string>("read_local_script", { name: relPath, dir })
+      .then((txt) => setContent(txt))
+      .catch(() => setStatusMsg("Failed to read script file"));
+  }, [scriptsDir]);
+
+  const selectPackage = (pkg: ScriptPackageInfo) => {
+    setSelectedScript(pkg);
+    loadFile(pkg.entry);
+    setStatusMsg(`Selected ${pkg.name}`);
   };
 
   const saveScript = () => {
-    if (!selectedFile.trim()) return;
+    if (!activeFile.trim()) return;
     const dir = scriptsDir.trim() || null;
-    invoke("save_local_script", { name: selectedFile.trim(), content, dir })
-      .then(() => { setStatusMsg(`Saved ${selectedFile}`); refresh(); })
+    invoke("save_local_script", { name: activeFile.trim(), content, dir })
+      .then(() => { setStatusMsg(`Saved ${activeFile}`); refresh(); })
       .catch(() => setStatusMsg("Failed to save script"));
   };
 
-  const runScript = async () => {
-    const lines = content.split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith("//") && !l.startsWith("#"));
-    let count = 0;
-    for (const line of lines) {
-      if (line.startsWith("/")) {
-        await invoke("send_chat_command", { command: line }).catch(() => {});
-        count++;
-      } else if (line.toLowerCase().startsWith("walk ")) {
-        const parts = line.split(/\s+/);
-        const x = Number(parts[1]), y = Number(parts[2]);
-        if (Number.isFinite(x) && Number.isFinite(y)) {
-          await invoke("walk_to_portal", { x, y }).catch(() => {});
-          count++;
-        }
-      }
-    }
-    setStatusMsg(`Executed ${count} script command(s)`);
-  };
-
   return (
-    <div className="scripts-tab animate-fade-in" style={{ display: "grid", gridTemplateColumns: "240px 1fr", gap: 14, height: "100%" }}>
+    <div className="scripts-tab animate-fade-in" style={{ display: "grid", gridTemplateColumns: "280px 1fr", gap: 14, height: "100%" }}>
       <div className="card" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
         <div className="card-hdr">
-          <span className="card-label">LOCAL SCRIPTS</span>
+          <span className="card-label">SCRIPTS ({packages.length})</span>
           <button className="btn-ghost-dank btn-xs" onClick={() => refresh()}>Refresh</button>
         </div>
         <div style={{ display: "flex", gap: 4 }}>
@@ -1845,39 +1862,77 @@ function ScriptsTab() {
             className="setting-text"
             style={{ flex: 1, fontSize: 11 }}
             value={scriptsDir}
-            onChange={(e) => {
-              setScriptsDir(e.target.value);
-              try { localStorage.setItem("dank_scripts_dir", e.target.value); } catch {}
-            }}
+            onChange={(e) => setScriptsDir(e.target.value)}
             placeholder="%LOCALAPPDATA%\DankRealm\scripts"
-            title="Custom scripts folder path (leave blank for default)"
+            title="Scripts directory (shared with Settings → Paths & Storage)"
           />
           <button className="btn-ghost-dank btn-xs" onClick={() => refresh(scriptsDir)}>Load</button>
         </div>
-        <div className="accounts-roster dank-scroll" style={{ flex: 1 }}>
-          {files.length === 0 ? (
-            <div className="empty-text">No scripts found in folder.</div>
+        <div className="accounts-roster dank-scroll" style={{ flex: 1, display: "flex", flexDirection: "column", gap: 6 }}>
+          {packages.length === 0 ? (
+            <div className="empty-text">No scripts found in directory.</div>
           ) : (
-            files.map((f) => (
-              <div
-                key={f}
-                className={`account-row${selectedFile === f ? " selected" : ""}`}
-                style={{ cursor: "pointer", background: selectedFile === f ? "rgba(95,212,255,0.12)" : undefined }}
-                onClick={() => loadScript(f)}
-              >
-                <span className="account-label" title={f}>{f}</span>
-              </div>
-            ))
+            packages.map((pkg) => {
+              const isSel = selectedScript?.id === pkg.id;
+              return (
+                <div
+                  key={pkg.id}
+                  onClick={() => selectPackage(pkg)}
+                  style={{
+                    cursor: "pointer",
+                    padding: "8px 10px",
+                    borderRadius: 8,
+                    border: isSel ? "1px solid var(--kush)" : "1px solid rgba(255,255,255,0.08)",
+                    background: isSel ? "rgba(116,255,33,0.08)" : "rgba(0,0,0,0.22)",
+                  }}
+                >
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
+                    <span style={{ fontWeight: 700, fontSize: 12.5, color: "var(--frost)" }}>{pkg.name}</span>
+                    <span style={{ fontSize: 10.5, color: "var(--mute)" }}>v{pkg.version}</span>
+                  </div>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 4 }}>
+                    <span style={{ fontSize: 11, color: "#9aa5b5" }}>{pkg.developer} · {pkg.files.length} file{pkg.files.length === 1 ? "" : "s"}</span>
+                    <button
+                      className={isSel && scriptRunning ? "btn-ghost-dank btn-xs btn-stop" : "btn-kush btn-xs"}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (isSel && scriptRunning) {
+                          onStopScript();
+                        } else {
+                          selectPackage(pkg);
+                          onRunScript(pkg);
+                        }
+                      }}
+                    >
+                      {isSel && scriptRunning ? "Stop" : "Play"}
+                    </button>
+                  </div>
+                </div>
+              );
+            })
           )}
         </div>
       </div>
 
       <div className="card" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
         <div className="card-hdr">
-          <input type="text" className="setting-text" style={{ width: 220 }} value={selectedFile} onChange={(e) => setSelectedFile(e.target.value)} placeholder="script_name.txt" />
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <span className="card-label">{selectedScript ? selectedScript.name.toUpperCase() : "NEW SCRIPT"}</span>
+            {selectedScript && selectedScript.files.length > 1 ? (
+              <select className="sort-select" style={{ maxWidth: 220 }} value={activeFile} onChange={(e) => loadFile(e.target.value)}>
+                {selectedScript.files.map((f) => <option key={f} value={f}>{f}</option>)}
+              </select>
+            ) : (
+              <input type="text" className="setting-text" style={{ width: 200 }} value={activeFile} onChange={(e) => setActiveFile(e.target.value)} placeholder="script_name.txt" />
+            )}
+          </div>
           <div style={{ display: "flex", gap: 6 }}>
             <button className="btn-ghost-dank btn-sm" onClick={saveScript}>Save</button>
-            <button className="btn-kush btn-sm" onClick={runScript}>Run Script</button>
+            {scriptRunning ? (
+              <button className="btn-ghost-dank btn-sm btn-stop" onClick={onStopScript}>Stop</button>
+            ) : (
+              <button className="btn-kush btn-sm" onClick={() => onRunScript(selectedScript ?? undefined)}>Run</button>
+            )}
           </div>
         </div>
         <textarea
@@ -1896,11 +1951,20 @@ function ScriptsTab() {
    SETTINGS TAB
    ═══════════════════════════════════════════════════════════════════════════ */
 
-function SettingsTab({ getExportJson, onImportConfig, onResetConfig }: { getExportJson: () => string; onImportConfig: (json: string) => void; onResetConfig: () => void }) {
+function SettingsTab({
+  getExportJson, onImportConfig, onResetConfig, saveDir, setSaveDir, scriptsDir, setScriptsDir,
+}: {
+  getExportJson: () => string;
+  onImportConfig: (json: string) => void;
+  onResetConfig: () => void;
+  saveDir: string;
+  setSaveDir: (v: string) => void;
+  scriptsDir: string;
+  setScriptsDir: (v: string) => void;
+}) {
   const [strain, setStrain] = useState(() => document.documentElement.getAttribute("data-strain") ?? "og");
   const [winHotkey, setWinHotkey] = useState(() => localStorage.getItem("dank_window_hotkey") || "");
   const [capturingWinKey, setCapturingWinKey] = useState(false);
-  const [saveDir, setSaveDir] = useState(() => localStorage.getItem("dank_save_dir") || "%LOCALAPPDATA%\\DankRealm\\");
   const [profileName, setProfileName] = useState("Default");
   const [profiles, setProfiles] = useState<Record<string, string>>(() => {
     try { return JSON.parse(localStorage.getItem("dank_profiles_v1") || "{}"); } catch { return {}; }
@@ -1925,10 +1989,6 @@ function SettingsTab({ getExportJson, onImportConfig, onResetConfig }: { getExpo
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
   }, [capturingWinKey]);
-
-  useEffect(() => {
-    try { localStorage.setItem("dank_save_dir", saveDir); } catch {}
-  }, [saveDir]);
 
   useEffect(() => {
     try { localStorage.setItem("dank_profiles_v1", JSON.stringify(profiles)); } catch {}
@@ -2004,8 +2064,11 @@ function SettingsTab({ getExportJson, onImportConfig, onResetConfig }: { getExpo
         <SettingRow label="Default save location">
           <input type="text" className="setting-text" style={{ width: 260 }} value={saveDir} onChange={(e) => setSaveDir(e.target.value)} />
         </SettingRow>
+        <SettingRow label="Scripts directory">
+          <input type="text" className="setting-text" style={{ width: 260 }} value={scriptsDir} onChange={(e) => setScriptsDir(e.target.value)} />
+        </SettingRow>
+        <SettingRow label="Metadata cache"><span className="setting-text-ro">%LOCALAPPDATA%/DankRealm/il2cpp-meta/</span></SettingRow>
         <SettingRow label="Game directory"><span className="setting-text-ro">Auto-detected</span></SettingRow>
-        <SettingRow label="Metadata &amp; scripts"><span className="setting-text-ro">%LOCALAPPDATA%/DankRealm/</span></SettingRow>
       </div>
       <div className="card" style={{ maxWidth: 640, marginTop: 12 }}>
         <div className="card-label">PROFILES &amp; BACKUP</div>
@@ -2295,6 +2358,45 @@ export default function App() {
   const [player, setPlayer] = useState<PlayerData | undefined>();
   const [portals, setPortals] = useState<PortalInfo[]>([]);
   const [realmHeroesLeft, setRealmHeroesLeft] = useState<number | null>(null);
+  const [saveDir, setSaveDir] = useState(() => localStorage.getItem("dank_save_dir") || "%LOCALAPPDATA%\\DankRealm\\");
+  const [scriptsDir, setScriptsDir] = useState(() => localStorage.getItem("dank_scripts_dir") || `${localStorage.getItem("dank_save_dir") || "%LOCALAPPDATA%\\DankRealm\\"}scripts`);
+  const [selectedScript, setSelectedScript] = useState<ScriptPackageInfo | null>(null);
+  const [scriptRunning, setScriptRunning] = useState(false);
+
+  useEffect(() => {
+    try { localStorage.setItem("dank_save_dir", saveDir); } catch {}
+  }, [saveDir]);
+
+  useEffect(() => {
+    try { localStorage.setItem("dank_scripts_dir", scriptsDir); } catch {}
+  }, [scriptsDir]);
+
+  const handleRunSelectedScript = useCallback(async (pkg?: ScriptPackageInfo) => {
+    const target = pkg ?? selectedScript;
+    if (!target) return;
+    setSelectedScript(target);
+    setScriptRunning(true);
+    try {
+      const txt = await invoke<string>("read_local_script", { name: target.entry, dir: scriptsDir.trim() || null });
+      const lines = txt.split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith("//") && !l.startsWith("#"));
+      for (const line of lines) {
+        if (line.startsWith("/")) {
+          await invoke("send_chat_command", { command: line }).catch(() => {});
+        } else if (line.toLowerCase().startsWith("walk ")) {
+          const parts = line.split(/\s+/);
+          const x = Number(parts[1]), y = Number(parts[2]);
+          if (Number.isFinite(x) && Number.isFinite(y)) {
+            await invoke("walk_to_portal", { x, y }).catch(() => {});
+          }
+        }
+      }
+    } catch {}
+  }, [selectedScript, scriptsDir]);
+
+  const handleStopSelectedScript = useCallback(() => {
+    setScriptRunning(false);
+    invoke("set_plugin_setting", { plugin: "follow", key: "walkTargetActive", value: false }).catch(() => {});
+  }, []);
   const [callouts, setCallouts] = useState<{ caller: string; text: string; ts: number }[]>([]);
   const [autoTpEnabled, setAutoTpEnabled] = useState(false);
   const [autoTpFilter, setAutoTpFilter] = useState("shatters,o3,cult,void,fungal,nest");
@@ -2632,6 +2734,11 @@ export default function App() {
                 setAutoTpEnabled={setAutoTpEnabled}
                 autoTpFilter={autoTpFilter}
                 setAutoTpFilter={setAutoTpFilter}
+                selectedScript={selectedScript}
+                scriptRunning={scriptRunning}
+                onRunScript={() => handleRunSelectedScript()}
+                onStopScript={handleStopSelectedScript}
+                onOpenScripts={() => setTab("scripts")}
               />
             )}
             {tab === "plugins" && (
@@ -2646,9 +2753,23 @@ export default function App() {
               />
             )}
             {tab === "accounts" && <AccountsTab />}
-            {tab === "scripts" && <ScriptsTab />}
+            {tab === "scripts" && (
+              <ScriptsTab
+                scriptsDir={scriptsDir}
+                setScriptsDir={setScriptsDir}
+                selectedScript={selectedScript}
+                setSelectedScript={setSelectedScript}
+                scriptRunning={scriptRunning}
+                onRunScript={handleRunSelectedScript}
+                onStopScript={handleStopSelectedScript}
+              />
+            )}
             {tab === "settings" && (
               <SettingsTab
+                saveDir={saveDir}
+                setSaveDir={setSaveDir}
+                scriptsDir={scriptsDir}
+                setScriptsDir={setScriptsDir}
                 getExportJson={() => JSON.stringify({
                   enabled: Object.fromEntries(plugins.map((p) => [p.id, p.enabled])),
                   values: pluginValues,
