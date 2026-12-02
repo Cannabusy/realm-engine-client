@@ -1008,10 +1008,22 @@ void TestTAB::RenderMovementSection()
     ImGui::TextColored(ImVec4(1.f, 0.45f, 0.45f, 1.f), "AUTO-DODGE");
     ImGui::Indent(8.f);
 
+    static int s_lastDodgePreset = static_cast<int>(DodgeMode::RePP);
+    if (g_dodgeMode != DodgeMode::Off)
+        s_lastDodgePreset = static_cast<int>(g_dodgeMode);
+
+    bool dodgeEnabled = (g_dodgeMode != DodgeMode::Off);
+    if (ImGui::Checkbox("Auto Dodge##dodgeEnableChk", &dodgeEnabled)) {
+        const int targetMode = dodgeEnabled ? s_lastDodgePreset : static_cast<int>(DodgeMode::Off);
+        ApplyDodgeModeWithEnter(static_cast<DodgeMode>(targetMode));
+        FeatureState::SetAutoDodgeMode(targetMode);
+    }
+
     int modeIdx = static_cast<int>(g_dodgeMode);
     const char* modeLabels[] = { "Off", "RE-Plus", "RE-Sim (Grid)", "RE-Sim (Quadtree)", "zDodge", "RE++", "PJDodge", "Unified" };
     ImGui::SetNextItemWidth(240.f);
     if (ImGui::Combo("Mode##dodgeModeCombo", &modeIdx, modeLabels, IM_ARRAYSIZE(modeLabels))) {
+        if (modeIdx != 0) s_lastDodgePreset = modeIdx;
         ApplyDodgeModeWithEnter(static_cast<DodgeMode>(modeIdx));
         FeatureState::SetAutoDodgeMode(modeIdx);
     }

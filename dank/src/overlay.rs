@@ -103,6 +103,7 @@ struct DankOverlayApp {
     key_was_down: HashMap<i32, bool>,
     menu_toggle_key: (egui::Key, i32, String),
     pending_bind: Option<PendingHudBind>,
+    last_dodge_preset: i64,
 }
 
 impl DankOverlayApp {
@@ -125,6 +126,7 @@ impl DankOverlayApp {
             key_was_down: HashMap::new(),
             menu_toggle_key,
             pending_bind: None,
+            last_dodge_preset: 5,
         }
     }
 
@@ -132,14 +134,12 @@ impl DankOverlayApp {
         {
             let state = self.app.state::<AppState>();
             let mut s = state.inner.lock().unwrap();
+            s.last_sent_features.insert(key.to_string(), val.clone());
             if key.starts_with("_ui_") {
                 crate::apply_proxy_plugin_kv(&mut s, key, &val);
-            } else {
-                s.last_sent_features.insert(key.to_string(), val.clone());
-                if s.dll_connected {
-                    if let Some(bridge) = &s.bridge {
-                        let _ = bridge.send_feature_value(key, &val);
-                    }
+            } else if s.dll_connected {
+                if let Some(bridge) = &s.bridge {
+                    let _ = bridge.send_feature_value(key, &val);
                 }
             }
         }
@@ -526,12 +526,18 @@ impl eframe::App for DankOverlayApp {
                                 self.slider_f32(ui, "Max Walk Dist", "bagLooterMaxDist", 1.0..=25.0, 12.0);
                                 self.checkbox(ui, "Auto Loot (Proxy)", "_ui_autoLootEnabled");
                                 self.checkbox(ui, "Public Bag Delay", "_ui_publicDelay");
+                                self.checkbox(ui, "Loot HP Pots", "_ui_lootHpPots");
+                                self.checkbox(ui, "Loot MP Pots", "_ui_lootMpPots");
+                                self.checkbox(ui, "Overfill HP Pots", "_ui_overfillHpPots");
+                                self.checkbox(ui, "Overfill MP Pots", "_ui_overfillMpPots");
                                 self.checkbox(ui, "Loot UTs", "_ui_lootUts");
                                 self.checkbox(ui, "Loot Stat Pots", "_ui_lootStatPots");
                                 self.checkbox(ui, "Loot Marks", "_ui_lootMarks");
                                 self.checkbox(ui, "Loot Eggs", "_ui_lootEggs");
                                 self.checkbox(ui, "Stack Consumables", "_ui_stackConsumables");
+                                self.checkbox(ui, "Disable When AFK", "_ui_disableWhenAfk");
                                 self.checkbox(ui, "Big Loot Bags", "_ui_bigLootBags");
+                                self.slider_i64(ui, "Bag Scale %", "_ui_bagScale", 100..=300, 175);
                                 self.slider_i64(ui, "Min Weapon Tier", "_ui_minWeaponTier", 0..=14, 14);
                                 self.slider_i64(ui, "Min Ability Tier", "_ui_minAbilityTier", 0..=7, 7);
                                 self.slider_i64(ui, "Min Armor Tier", "_ui_minArmorTier", 0..=15, 14);
@@ -642,6 +648,14 @@ impl eframe::App for DankOverlayApp {
                                 self.slider_f32(ui, "Dodge Hitbox Scale", "dodgeHitScale", 0.5..=2.0, 1.0);
                                 ui.separator();
                                 let dodge = self.get_i64("autoDodgeMode", 0);
+                                if dodge != 0 {
+                                    self.last_dodge_preset = dodge;
+                                }
+                                let mut dodge_on = dodge != 0;
+                                if ui.checkbox(&mut dodge_on, "Auto Dodge").changed() {
+                                    let target = if dodge_on { self.last_dodge_preset } else { 0 };
+                                    self.set_feature("autoDodgeMode", serde_json::json!(target));
+                                }
                                 ui.label("Auto Dodge Mode:");
                                 ui.horizontal_wrapped(|ui| {
                                     for (m, name) in [

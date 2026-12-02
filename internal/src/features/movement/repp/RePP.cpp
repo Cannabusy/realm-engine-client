@@ -41,6 +41,9 @@ constexpr float    kSharpFlipDot  = -0.15f;
 bool     g_haveCommittedDir = false;
 Vec2     g_committedDir{};
 uint64_t g_lastCommitMs = 0;
+bool     g_haveLastCmdPos = false;
+Vec2     g_lastCmdPos{};
+int      g_stuckFrames = 0;
 
 std::mutex    g_debugMutex;
 
@@ -83,6 +86,35 @@ void ResetCommit()
     g_haveCommittedDir = false;
     g_committedDir = {};
     g_lastCommitMs = 0;
+    g_haveLastCmdPos = false;
+    g_stuckFrames = 0;
+}
+
+// Attempt CallMoveTo on the full target; if the game refuses (e.g. grazing a
+// wall corner), fall back to axis-aligned slides so the player doesn't wedge.
+bool TryMoveWithSlide(void* player, Vec2 from, Vec2& inOutTarget)
+{
+    if (DodgeRuntime::CallMoveTo(player, inOutTarget.x, inOutTarget.y))
+        return true;
+
+    const float dx = inOutTarget.x - from.x;
+    const float dy = inOutTarget.y - from.y;
+    const Vec2 slideX{ inOutTarget.x, from.y };
+    const Vec2 slideY{ from.x, inOutTarget.y };
+
+    auto tryAxis = [&](Vec2 candidate) {
+        return !Sensors::IsWallAt(candidate.x, candidate.y) &&
+               DodgeRuntime::CallMoveTo(player, candidate.x, candidate.y);
+    };
+
+    if (std::fabs(dx) >= std::fabs(dy)) {
+        if (std::fabs(dx) > 1e-4f && tryAxis(slideX)) { inOutTarget = slideX; return true; }
+        if (std::fabs(dy) > 1e-4f && tryAxis(slideY)) { inOutTarget = slideY; return true; }
+    } else {
+        if (std::fabs(dy) > 1e-4f && tryAxis(slideY)) { inOutTarget = slideY; return true; }
+        if (std::fabs(dx) > 1e-4f && tryAxis(slideX)) { inOutTarget = slideX; return true; }
+    }
+    return false;
 }
 
 float MoveBudget(float tilesPerSec, float dt, float maxMoveTiles)
@@ -246,11 +278,24 @@ void Tick(void* player, float px, float py, float dt)
     if (!plan.shouldMove) ResetCommit();
 
     if (plan.shouldMove) {
+        if (g_haveLastCmdPos && LenSq(Sub(req.player, g_lastCmdPos)) < 1e-6f) {
+            if (++g_stuckFrames >= 3) {
+                g_haveCommittedDir = false;
+                g_lastCommitMs = 0;
+            }
+        } else {
+            g_stuckFrames = 0;
+        }
+        g_lastCmdPos = req.player;
+        g_haveLastCmdPos = true;
+
         moveTarget = ResolveMoveTarget(req.player, plan.target, moveBudget, req.frameMs, settings, req.sensors);
         // CCD-exact tight commit — shorten the step if the full move would graze.
         moveTarget = Commit::Refine(req.player, moveTarget, settings, req.sensors, moveBudget, req.frameMs);
-        if (!DodgeRuntime::CallMoveTo(player, moveTarget.x, moveTarget.y))
+        if (!TryMoveWithSlide(player, req.player, moveTarget)) {
+            ResetCommit();
             status = FrameStatus::MovementFailed;
+        }
     }
 
     if (settings.debugOverlay) {

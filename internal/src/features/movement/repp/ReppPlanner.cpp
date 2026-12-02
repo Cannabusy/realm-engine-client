@@ -160,9 +160,10 @@ bool EscapingEnemy(const Blocker& b, Vec2 player, Vec2 cand)
 }
 
 CandidateRejectReason RejectAt(Vec2 cand, Vec2 player, float arrivalMs, float holdMs,
-                               const Settings& s, const SensorSnapshot& sn, bool hazardBlocks)
+                               const Settings& s, const SensorSnapshot& sn,
+                               bool hazardBlocks, bool wallBlocks = true)
 {
-    if (Sensors::IsWallAt(cand.x, cand.y)) return CandidateRejectReason::Wall;
+    if (wallBlocks && Sensors::IsWallAt(cand.x, cand.y)) return CandidateRejectReason::Wall;
     // Hazard blocks endpoints (never STOP on damaging ground) and intermediate
     // sweep points when we are NOT already escaping a hazard. While sliding off a
     // hazard we stand on, passing through hazard cells is tolerated (hazardBlocks
@@ -236,13 +237,15 @@ bool IsSweepSafe(Vec2 from, Vec2 to, const Settings& settings, const SensorSnaps
     // and mid-path projectile crossings are missed.
     const float speed = SpeedTilesPerMs(moveBudget, std::max(1.f, frameMs));
     const bool onHazard = settings.avoidHazards && Sensors::IsHazardAt(from.x, from.y);
+    const bool onWall   = Sensors::IsWallAt(from.x, from.y);
     for (int i = 1; i <= kSweepSteps; ++i) {
         const float f = static_cast<float>(i) / static_cast<float>(kSweepSteps);
         const Vec2 p = Add(from, Mul(Sub(to, from), f));
         const float arrivalMs = dist > 0.f ? (dist * f) / speed : 0.f;
         const bool endpoint = (i == kSweepSteps);
         const bool hazardBlocks = endpoint ? true : !onHazard;
-        if (RejectAt(p, from, arrivalMs, 0.f, settings, sensors, hazardBlocks) != CandidateRejectReason::None)
+        const bool wallBlocks   = endpoint ? true : !onWall;
+        if (RejectAt(p, from, arrivalMs, 0.f, settings, sensors, hazardBlocks, wallBlocks) != CandidateRejectReason::None)
             return false;
     }
     return true;

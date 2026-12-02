@@ -26,7 +26,8 @@ bool IsHazardAt(HazardMemo& memo, float worldX, float worldY)
 bool IsWallAt(float worldX, float worldY)
 {
     if (!IsFinitePoint(worldX, worldY)) return true;  // unknown → treat as blocked
-    return TestTAB::IsWalkPositionBlocked(worldX, worldY);
+    return TestTAB::IsWalkPositionBlocked(worldX, worldY) ||
+           TestTAB::IsWalkCircleBlocked(worldX, worldY);
 }
 
 bool CanOccupy(HazardMemo& memo, float worldX, float worldY, bool safeWalk)
