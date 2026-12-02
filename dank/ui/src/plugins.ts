@@ -321,10 +321,9 @@ export const PLUGIN_DEFINITIONS: PluginDef[] = [
   },
   {
     id: "glow", name: "Glow", category: "Visual", enabled: false, implType: "proxy",
-    description: "Red or purple player glow via stat rewriting.",
+    description: "Custom player glow color via stat rewriting.",
     settings: [
-      { key: "_ui_enableGlow", label: "Red Glow", type: "boolean", default: true },
-      { key: "_ui_purpleGlow", label: "Purple Glow", type: "boolean", default: false },
+      { key: "_ui_glowColor", label: "Glow color", type: "select", default: "0", options: ["Red", "Purple", "Aqua", "Green", "Yellow", "Orange", "Blue", "Pink"] },
     ],
   },
   {
@@ -392,6 +391,8 @@ export const PLUGIN_DEFINITIONS: PluginDef[] = [
       { key: "_ui_localPlayerSize", label: "Local player size", type: "range", default: 100, min: 20, max: 150, step: 5 },
       { key: "_ui_petVisibility", label: "Pet visibility", type: "select", default: "0", options: ["Show All Pets", "Hide Ally Pets", "Hide All Pets"] },
       { key: "_ui_stripParticles", label: "Strip particles", type: "boolean", default: true },
+      { key: "_ui_keepTelegraphEffects", label: "Keep AoE / boss telegraphs", type: "boolean", default: true },
+      { key: "_ui_stripExpPopups", label: "Hide +EXP popups", type: "boolean", default: false },
       { key: "_ui_stripProjectileVisuals", label: "Strip ally projectiles", type: "boolean", default: true },
     ],
   },

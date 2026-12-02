@@ -343,7 +343,7 @@ function Sidebar({ active, onSelect }: { active: TabId; onSelect: (id: TabId) =>
    TOP BAR
    ═══════════════════════════════════════════════════════════════════════════ */
 
-function TopBar({ status, onLaunch }: { status: AppStatus; onLaunch: () => void }) {
+function TopBar({ status, onLaunch, realmHeroesLeft }: { status: AppStatus; onLaunch: () => void; realmHeroesLeft: number | null }) {
   const [copiedLogs, setCopiedLogs] = useState(false);
   const label = status.gameRunning ? (status.dllInjected ? "Connected" : "Injecting…") : "Launch Exalt";
   const handleCopyLogs = async () => {
@@ -372,6 +372,11 @@ function TopBar({ status, onLaunch }: { status: AppStatus; onLaunch: () => void 
         <button className="topbar-quick-btn" onClick={handleCopyLogs} title="Copy recent diagnostic logs to clipboard">
           {copiedLogs ? "Copied!" : "Copy Logs"}
         </button>
+        {realmHeroesLeft !== null && (
+          <span style={{ fontSize: 11.5, fontWeight: 700, padding: "4px 9px", borderRadius: 6, background: "rgba(250, 204, 21, 0.14)", color: "#facc15", border: "1px solid rgba(250, 204, 21, 0.35)" }}>
+            Heroes Left: {realmHeroesLeft}
+          </span>
+        )}
       </div>
 
     </div>
@@ -563,31 +568,28 @@ interface PortalInfo {
   distance: number;
 }
 
-function HomeTab({ player, updater, accounts, gameData, portals }: { player?: PlayerData; updater: GameUpdaterState; accounts: AccountInfo[]; gameData: GameData | null; portals: PortalInfo[] }) {
+function HomeTab({
+  player, updater, accounts, gameData, portals,
+  callouts, autoTpEnabled, setAutoTpEnabled, autoTpFilter, setAutoTpFilter,
+}: {
+  player?: PlayerData;
+  updater: GameUpdaterState;
+  accounts: AccountInfo[];
+  gameData: GameData | null;
+  portals: PortalInfo[];
+  callouts: { caller: string; text: string; ts: number }[];
+  autoTpEnabled: boolean;
+  setAutoTpEnabled: (v: boolean) => void;
+  autoTpFilter: string;
+  setAutoTpFilter: (v: string) => void;
+}) {
   const [accountSearch, setAccountSearch] = useState("");
   const [accountSort, setAccountSort] = useState("newest");
   const [portalSearch, setPortalSearch] = useState("");
   const [cmdInput, setCmdInput] = useState("");
-  const [callouts, setCallouts] = useState<{ caller: string; text: string; ts: number }[]>([]);
-  const [autoTpEnabled, setAutoTpEnabled] = useState(false);
-  const [autoTpFilter, setAutoTpFilter] = useState("shatters,o3,cult,void,fungal,nest");
-
-  useEffect(() => {
-    const unlisten = listen<{ caller: string; text: string; ts: number }>("chat-callout", (ev) => {
-      setCallouts((prev) => [ev.payload, ...prev].slice(0, 25));
-      if (autoTpEnabled) {
-        const filters = autoTpFilter.split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
-        const lower = ev.payload.text.toLowerCase();
-        if (filters.length === 0 || filters.some((f) => lower.includes(f))) {
-          invoke("send_chat_command", { command: `/tp ${ev.payload.caller}` }).catch(() => {});
-        }
-      }
-    });
-    return () => { unlisten.then((fn) => fn()); };
-  }, [autoTpEnabled, autoTpFilter]);
 
   const COMMAND_HINTS = [
-    "/loc", "/recon", "/pq", "/tp ", "/con USEast", "/con USWest3", "/con EUWest",
+    "/loc", "/recon", "/pq", "/tp ", "/enter ", "/con USEast", "/con USWest3", "/con EUWest",
     "/con EUEast", "/con USMidWest", "/con Australia", "/con Asia", "/goto ", "/follow ",
   ];
   const cmdMatches = cmdInput.trim().startsWith("/")
@@ -805,6 +807,13 @@ function HomeTab({ player, updater, accounts, gameData, portals }: { player?: Pl
                         onClick={() => invoke("walk_to_portal", { x: p.x, y: p.y }).catch(() => {})}
                       >
                         Walk
+                      </button>
+                      <button
+                        className="btn-kush btn-xs"
+                        onClick={() => invoke("send_chat_command", { command: `/enterid ${p.objectId}` }).catch(() => {})}
+                        title="Send USEPORTAL (47) to enter portal"
+                      >
+                        Enter
                       </button>
                     </div>
                   ))}
@@ -1585,6 +1594,29 @@ function AccountsTab() {
       <div className="eam-toolbar">
         <div className="eam-toolbar-left">
           <button className="btn-kush btn-sm" onClick={() => setShowAdd(true)}>+ Add Account</button>
+          <button
+            className="btn-ghost-dank btn-sm"
+            onClick={() => {
+              navigator.clipboard?.writeText(JSON.stringify(accounts, null, 2)).catch(() => {});
+            }}
+            title="Copy account roster JSON to clipboard"
+          >
+            Export JSON
+          </button>
+          <button
+            className="btn-ghost-dank btn-sm"
+            onClick={() => {
+              const raw = window.prompt("Paste exported accounts JSON:");
+              if (!raw) return;
+              try {
+                const parsed = JSON.parse(raw);
+                if (Array.isArray(parsed)) setAccounts(parsed);
+              } catch {}
+            }}
+            title="Import account roster JSON"
+          >
+            Import JSON
+          </button>
           <select className="sort-select" value={groupFilter} onChange={(e) => { setGroupFilter(e.target.value); setPage(1); }}>
             {groups.map((g) => <option key={g} value={g}>Group: {g}</option>)}
           </select>
@@ -1812,8 +1844,11 @@ function syncPluginToBackend(plugin: PluginDef, vals: Record<string, any>) {
 
   // Proxy-only plugins
   if (plugin.id === "glow") {
-    sendProxySetting("_ui_enableGlow", on ? !!v("_ui_enableGlow", true) : false);
-    sendProxySetting("_ui_purpleGlow", on ? !!v("_ui_purpleGlow", false) : false);
+    if (on) {
+      sendProxySetting("_ui_glowColor", v("_ui_glowColor", "0"));
+    } else {
+      sendProxySetting("_ui_glowColor", -1);
+    }
     return;
   }
   if (plugin.id === "anti-debuffs") {
@@ -2033,6 +2068,24 @@ export default function App() {
   const [status, setStatus] = useState<AppStatus>(DEFAULT_STATUS);
   const [player, setPlayer] = useState<PlayerData | undefined>();
   const [portals, setPortals] = useState<PortalInfo[]>([]);
+  const [realmHeroesLeft, setRealmHeroesLeft] = useState<number | null>(null);
+  const [callouts, setCallouts] = useState<{ caller: string; text: string; ts: number }[]>([]);
+  const [autoTpEnabled, setAutoTpEnabled] = useState(false);
+  const [autoTpFilter, setAutoTpFilter] = useState("shatters,o3,cult,void,fungal,nest");
+
+  useEffect(() => {
+    const unlisten = listen<{ caller: string; text: string; ts: number }>("chat-callout", (ev) => {
+      setCallouts((prev) => [ev.payload, ...prev].slice(0, 25));
+      if (autoTpEnabled) {
+        const filters = autoTpFilter.split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
+        const lower = ev.payload.text.toLowerCase();
+        if (filters.length === 0 || filters.some((f) => lower.includes(f))) {
+          invoke("send_chat_command", { command: `/tp ${ev.payload.caller}` }).catch(() => {});
+        }
+      }
+    });
+    return () => { unlisten.then((fn) => fn()); };
+  }, [autoTpEnabled, autoTpFilter]);
   const [updater, setUpdater] = useState<GameUpdaterState>(DEFAULT_UPDATER);
   const [accounts] = useState<AccountInfo[]>([]);
   const [gameData, setGameData] = useState<GameData | null>(null);
@@ -2106,6 +2159,8 @@ export default function App() {
       followEntityActive: "follow",
       _ui_bigLootBags: "big-loot-bags",
       _ui_bigPortals: "big-portals",
+      endgameOverlay: "endgame-callouts",
+      aoeDangerOverlay: "aoe-danger",
       socketHotkeyActive: "socket",
       _ui_autoLootEnabled: "auto-loot",
       _ui_autoEatEnabled: "auto-eat",
@@ -2299,6 +2354,7 @@ export default function App() {
         setPortals([]);
       }),
       listen<PortalInfo[]>("portals-update", (e) => setPortals(e.payload ?? [])),
+      listen<number | null>("realm-heroes-left", (e) => setRealmHeroesLeft(e.payload ?? null)),
     ];
 
     return () => {
@@ -2332,9 +2388,22 @@ export default function App() {
       <div className="app-body">
         <Sidebar active={tab} onSelect={setTab} />
         <div className="main-col">
-          <TopBar status={status} onLaunch={handleLaunch} />
+          <TopBar status={status} onLaunch={handleLaunch} realmHeroesLeft={realmHeroesLeft} />
           <div className="content-area dank-scroll">
-            {tab === "home" && <HomeTab player={player} updater={updater} accounts={accounts} gameData={gameData} portals={portals} />}
+            {tab === "home" && (
+              <HomeTab
+                player={player}
+                updater={updater}
+                accounts={accounts}
+                gameData={gameData}
+                portals={portals}
+                callouts={callouts}
+                autoTpEnabled={autoTpEnabled}
+                setAutoTpEnabled={setAutoTpEnabled}
+                autoTpFilter={autoTpFilter}
+                setAutoTpFilter={setAutoTpFilter}
+              />
+            )}
             {tab === "plugins" && (
               <PluginsTab
                 plugins={plugins}

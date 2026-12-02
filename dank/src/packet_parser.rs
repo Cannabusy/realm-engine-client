@@ -309,6 +309,7 @@ pub enum GlowMode {
     Off,
     Red,
     Purple,
+    Custom(i32),
 }
 
 /// Configuration for proxy-side plugins that modify packets in-flight.
@@ -329,6 +330,8 @@ pub struct ProxyPluginConfig {
     // Anti-Lag
     pub anti_lag_enabled: bool,
     pub strip_particles: bool,
+    pub keep_telegraph_effects: bool,
+    pub strip_exp_popups: bool,
     pub strip_projectile_visuals: bool,
     pub hide_other_players: bool,
     pub show_guild_players: bool,
@@ -441,6 +444,8 @@ impl Default for ProxyPluginConfig {
             displayed_guild: String::new(),
             anti_lag_enabled: false,
             strip_particles: true,
+            keep_telegraph_effects: true,
+            strip_exp_popups: false,
             strip_projectile_visuals: true,
             hide_other_players: false,
             show_guild_players: true,
@@ -595,6 +600,7 @@ const PKT_UPDATE: u8 = 42;
 const PKT_TEXT: u8 = 44;
 const PKT_RECONNECT: u8 = 45;
 const PKT_DEATH: u8 = 46;
+const PKT_USEPORTAL: u8 = 47;
 const PKT_ALLYSHOOT: u8 = 49;
 const PKT_INVENTORYSWAP: u8 = 55;
 const PKT_MOVE: u8 = 62;
@@ -603,6 +609,8 @@ const PKT_GOTOACK: u8 = 65;
 const PKT_HELLO: u8 = 74;
 const PKT_DAMAGE: u8 = 75;
 const PKT_QUESTOBJID: u8 = 82;
+const PKT_REALM_HERO_LEFT_MSG: u8 = 84;
+const PKT_NOTIFICATION: u8 = 67;
 const PKT_PLAYERHIT: u8 = 90;
 const PKT_MAPINFO: u8 = 92;
 const PKT_CREATESUCCESS: u8 = 101;
@@ -950,6 +958,8 @@ pub enum ParsedEvent {
         hex: String,
         ascii: String,
     },
+    /// Remaining Realm heroes / quests count from S→C REALM_HERO_LEFT_MSG (84).
+    RealmHeroesLeft(i32),
 }
 
 /// Upsert an integer stat in a stats list. Returns true if modified.
@@ -1214,7 +1224,16 @@ impl ProxySession {
 
     fn should_suppress_server_packet(&self, pkt_id: u8, body: &[u8]) -> bool {
         if pkt_id == PKT_SHOWEFFECT && self.plugin_config.anti_lag_enabled && self.plugin_config.strip_particles {
+            let effect_type = body.first().copied().unwrap_or(0);
+            if self.plugin_config.keep_telegraph_effects && matches!(effect_type, 4 | 5 | 23 | 39) {
+                return false;
+            }
             return true;
+        }
+        if pkt_id == PKT_NOTIFICATION && self.plugin_config.anti_lag_enabled && self.plugin_config.strip_exp_popups {
+            if body.windows(13).any(|w| w == b"s.plus_symbol") || body.windows(3).any(|w| w == b"exp") {
+                return true;
+            }
         }
         if pkt_id == PKT_ALLYSHOOT && self.plugin_config.anti_lag_enabled && self.plugin_config.strip_projectile_visuals {
             return true;
@@ -1718,6 +1737,9 @@ impl ProxySession {
                 let val = if current_supporter > 0 { current_supporter } else { PURPLE_GLOW_VALUE };
                 changed |= upsert_int_stat(stats, STAT_SUPPORTER, val);
             }
+            GlowMode::Custom(rgb) => {
+                changed |= upsert_int_stat(stats, STAT_GLOWING, rgb);
+            }
             GlowMode::Off => {}
         }
 
@@ -1756,8 +1778,12 @@ impl ProxySession {
                 let mut r = PacketReader::new(body);
                 self.quest_object_id = Some(r.read_i32());
             }
+            PKT_REALM_HERO_LEFT_MSG if body.len() >= 4 => {
+                let mut r = PacketReader::new(body);
+                events.push(ParsedEvent::RealmHeroesLeft(r.read_i32()));
+            }
             PKT_FAILURE => { /* TODO: handle failure messages */ }
-            PKT_ALLYSHOOT | PKT_SHOWEFFECT | PKT_PONG | PKT_USEITEM | PKT_INVENTORYSWAP | 67 | 69 | 84 | 114 | 120 | 165 | 169 => {}
+            PKT_ALLYSHOOT | PKT_SHOWEFFECT | PKT_PONG | PKT_USEITEM | PKT_INVENTORYSWAP | PKT_NOTIFICATION | 69 | 114 | 120 | 165 | 169 => {}
             _ => {
                 if self.seen_unknown_s2c.insert(id) {
                     let (hex, ascii) = format_packet_preview(body);
@@ -2976,7 +3002,7 @@ impl ClientPacketSession {
             if !matches!(
                 pkt_id,
                 PKT_TELEPORT | PKT_PLAYERTEXT | PKT_USEITEM | PKT_PLAYERSHOOT | PKT_PONG
-                | 47 | PKT_INVENTORYSWAP | 61 | PKT_MOVE | PKT_GOTOACK | PKT_HELLO
+                | PKT_USEPORTAL | PKT_INVENTORYSWAP | 61 | PKT_MOVE | PKT_GOTOACK | PKT_HELLO
                 | 81 | PKT_PLAYERHIT | PKT_ESCAPE | 122
             ) && self.seen_unknown_c2s.insert(pkt_id) {
                 let (hex, ascii) = format_packet_preview(body);
@@ -3002,7 +3028,7 @@ impl ClientPacketSession {
                 }
                 if trimmed.starts_with('/') {
                     let cmd = trimmed.split_whitespace().next().unwrap_or("").to_ascii_lowercase();
-                    if matches!(cmd.as_str(), "/con" | "/goto" | "/tp" | "/pq" | "/loc" | "/recon" | "/follow") {
+                    if matches!(cmd.as_str(), "/con" | "/goto" | "/tp" | "/pq" | "/loc" | "/recon" | "/follow" | "/enter" | "/enterid") {
                         events.push(ParsedEvent::ChatCommand(trimmed.to_string()));
                         continue;
                     }
@@ -3137,6 +3163,19 @@ impl ClientPacketSession {
         let mut pkt = Vec::with_capacity(total_len as usize);
         pkt.extend_from_slice(&total_len.to_be_bytes());
         pkt.push(PKT_TELEPORT);
+        pkt.extend_from_slice(&body);
+        self.server_send_cipher.cipher(&mut pkt, 5);
+        pkt
+    }
+    /// Build an encrypted USEPORTAL (47) packet to enter a portal by object ID.
+    pub fn build_use_portal_packet(&mut self, object_id: i32) -> Vec<u8> {
+        let mut w = PacketWriter::new();
+        w.write_i32(object_id);
+        let body = w.finish();
+        let total_len = (5 + body.len()) as u32;
+        let mut pkt = Vec::with_capacity(total_len as usize);
+        pkt.extend_from_slice(&total_len.to_be_bytes());
+        pkt.push(PKT_USEPORTAL);
         pkt.extend_from_slice(&body);
         self.server_send_cipher.cipher(&mut pkt, 5);
         pkt

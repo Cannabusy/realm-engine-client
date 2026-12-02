@@ -602,6 +602,40 @@ async fn handle_client_chat_cmd(
                     let pkt = send_local(session, &msg);
                     return client_write.write_all(&pkt).await.is_ok();
                 }
+                "/enterid" => {
+                    if let Ok(oid) = arg.parse::<i32>() {
+                        let mut guard = c2s_shared.lock().await;
+                        let pkt = guard.1.build_use_portal_packet(oid);
+                        return guard.0.write_all(&pkt).await.is_ok();
+                    }
+                }
+                "/enter" => {
+                    let needle = arg.to_ascii_lowercase();
+                    let px = session.player.x;
+                    let py = session.player.y;
+                    let portal = session
+                        .entities
+                        .values()
+                        .filter(|e| e.is_portal && !e.name.is_empty())
+                        .filter(|e| needle.is_empty() || e.name.to_ascii_lowercase().contains(&needle))
+                        .min_by(|a, b| {
+                            let da = (a.x - px).powi(2) + (a.y - py).powi(2);
+                            let db = (b.x - px).powi(2) + (b.y - py).powi(2);
+                            da.partial_cmp(&db).unwrap_or(std::cmp::Ordering::Equal)
+                        })
+                        .map(|e| (e.object_id, e.name.clone()));
+                    if let Some((oid, pname)) = portal {
+                        let mut guard = c2s_shared.lock().await;
+                        let pkt = guard.1.build_use_portal_packet(oid);
+                        if guard.0.write_all(&pkt).await.is_err() {
+                            return false;
+                        }
+                        let note = send_local(session, &format!("Entering portal: {pname}"));
+                        return client_write.write_all(&note).await.is_ok();
+                    }
+                    let pkt = send_local(session, "No matching portal found nearby.");
+                    return client_write.write_all(&pkt).await.is_ok();
+                }
                 _ => {}
             }
         }
@@ -797,6 +831,7 @@ fn process_server_events(
             }
             ParsedEvent::MapInfo { width, height, name, display_name } => {
                 let _ = app.emit("portals-update", &Vec::<crate::packet_parser::PortalInfo>::new());
+                let _ = app.emit("realm-heroes-left", serde_json::Value::Null);
                 if let Some(state) = app.try_state::<AppState>() {
                     let mut s = state.inner.lock().unwrap();
                     s.walking_to_bag = false;
@@ -986,6 +1021,9 @@ fn process_server_events(
             | ParsedEvent::ChatCommand(_)
             | ParsedEvent::BlockedIpLeak
             | ParsedEvent::NewPacketDiscovered { .. } => {}
+            ParsedEvent::RealmHeroesLeft(count) => {
+                let _ = app.emit("realm-heroes-left", *count);
+            }
         }
     }
 

@@ -374,6 +374,20 @@ pub fn apply_proxy_plugin_kv(s: &mut Inner, key: &str, value: &serde_json::Value
                 config.glow_mode = packet_parser::GlowMode::Off;
             }
         }
+        "_ui_glowColor" => {
+            let idx = value.as_str().and_then(|v| v.parse::<i32>().ok()).or_else(|| value.as_i64().map(|v| v as i32)).unwrap_or(0);
+            config.glow_mode = match idx {
+                0 => packet_parser::GlowMode::Red,
+                1 => packet_parser::GlowMode::Purple,
+                2 => packet_parser::GlowMode::Custom(0x00FFFF), // Aqua
+                3 => packet_parser::GlowMode::Custom(0x22C55E), // Green
+                4 => packet_parser::GlowMode::Custom(0xFACC15), // Yellow
+                5 => packet_parser::GlowMode::Custom(0xFB923C), // Orange
+                6 => packet_parser::GlowMode::Custom(0x3B82F6), // Blue
+                7 => packet_parser::GlowMode::Custom(0xF472B6), // Pink
+                _ => packet_parser::GlowMode::Off,
+            };
+        }
         // Anti-debuff flags: each maps to a bitmask bit
         // Effects (stat 29) bitmasks
         "_ui_ignoreQuiet"       => toggle_mask(&mut config.anti_debuff_effects1_mask, 0x0000_0002, &value),
@@ -407,6 +421,8 @@ pub fn apply_proxy_plugin_kv(s: &mut Inner, key: &str, value: &serde_json::Value
         // Anti-Lag
         "_ui_antiLagEnabled"    => config.anti_lag_enabled = value.as_bool().unwrap_or(false),
         "_ui_stripParticles"    => config.strip_particles = value.as_bool().unwrap_or(true),
+        "_ui_keepTelegraphEffects" => config.keep_telegraph_effects = value.as_bool().unwrap_or(true),
+        "_ui_stripExpPopups"    => config.strip_exp_popups = value.as_bool().unwrap_or(false),
         "_ui_stripProjectileVisuals" => config.strip_projectile_visuals = value.as_bool().unwrap_or(true),
         "_ui_hideOtherPlayers"  => config.hide_other_players = value.as_bool().unwrap_or(false),
         "_ui_showGuildPlayers"  => config.show_guild_players = value.as_bool().unwrap_or(true),
