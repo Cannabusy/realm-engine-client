@@ -704,14 +704,13 @@ impl PlayerState {
             // Receiving ANY backpack stat means the character has a backpack.
             s if s >= STAT_BACKPACK0 && s <= STAT_BACKPACK0 + 15 => {
                 self.backpack[(s - STAT_BACKPACK0) as usize] = int_val;
-                if !self.has_backpack {
+                if !self.has_backpack && (int_val > 0 || s < STAT_BACKPACK0 + 8) {
                     self.has_backpack = true;
                     eprintln!("[parser] Backpack detected from slot stat {}", s);
                 }
-                // Determine tier from which slots are populated (0=none, 8=bp, 16=bp+ext)
-                if s >= STAT_BACKPACK0 + 8 {
+                if s >= STAT_BACKPACK0 + 8 && int_val > 0 {
                     self.backpack_tier = self.backpack_tier.max(16);
-                } else {
+                } else if int_val > 0 {
                     self.backpack_tier = self.backpack_tier.max(8);
                 }
             }
@@ -921,6 +920,8 @@ pub struct ProxySession {
     pending_loot_dest: HashMap<i32, Instant>,
     backpack_rejected: bool,
     pending_backpack_swap_at: Option<Instant>,
+    ext_backpack_rejected: bool,
+    pending_ext_backpack_swap_at: Option<Instant>,
 }
 
 /// Target server for a pending RECONNECT.
@@ -963,6 +964,8 @@ impl ProxySession {
             pending_loot_dest: HashMap::new(),
             backpack_rejected: false,
             pending_backpack_swap_at: None,
+            ext_backpack_rejected: false,
+            pending_ext_backpack_swap_at: None,
         }
     }
 
@@ -1774,7 +1777,7 @@ impl ProxySession {
         }
         self.swapped_bag_slots.retain(|_, t| now.duration_since(*t).as_millis() < 2500);
         self.pending_loot_dest.retain(|_, t| now.duration_since(*t).as_millis() < 2500);
-        if self.player.backpack.iter().any(|&x| x > 0) {
+        if self.player.backpack[..8].iter().any(|&x| x > 0) {
             self.backpack_rejected = false;
             self.pending_backpack_swap_at = None;
         } else if let Some(t) = self.pending_backpack_swap_at {
@@ -1782,6 +1785,16 @@ impl ProxySession {
                 self.backpack_rejected = true;
                 self.pending_backpack_swap_at = None;
                 eprintln!("[auto-loot] backpack slot rejected/unavailable — disabling backpack loot for this map");
+            }
+        }
+        if self.player.backpack[8..].iter().any(|&x| x > 0) {
+            self.ext_backpack_rejected = false;
+            self.pending_ext_backpack_swap_at = None;
+        } else if let Some(t) = self.pending_ext_backpack_swap_at {
+            if now.duration_since(t).as_millis() >= 1500 {
+                self.ext_backpack_rejected = true;
+                self.pending_ext_backpack_swap_at = None;
+                eprintln!("[auto-loot] extended backpack (slots 20..27) rejected — disabling");
             }
         }
         if self.player.quick_slots[2].0 > 0 {
@@ -1897,8 +1910,10 @@ impl ProxySession {
 
         self.swapped_bag_slots.insert((bag_id, bag_slot), now);
         self.pending_loot_dest.insert(dest_slot, now);
-        if dest_slot >= 12 && dest_slot < 1_000_000 {
+        if dest_slot >= 12 && dest_slot < 20 {
             self.pending_backpack_swap_at = Some(now);
+        } else if dest_slot >= 20 && dest_slot < 28 {
+            self.pending_ext_backpack_swap_at = Some(now);
         }
         self.last_loot_swap_at = Some(now);
         crate::dlog!("[auto-loot] INVSWAP bag={} slot={} item={} -> player slot={}", bag_id, bag_slot, bag_item, dest_slot);
@@ -1927,7 +1942,11 @@ impl ProxySession {
             }
         }
         if self.player.has_backpack && !self.backpack_rejected {
-            let bp_len = (self.player.backpack_tier.clamp(0, 16) as usize).max(8);
+            let has_ext = !self.ext_backpack_rejected
+                && (self.player.backpack_tier >= 16
+                    || self.player.backpack_tier == 2
+                    || self.player.backpack[8..].iter().any(|&x| x > 0));
+            let bp_len = if has_ext { 16 } else { 8 };
             for i in 0..bp_len {
                 let slot = 12 + i as i32;
                 if self.player.backpack[i] <= 0 && !self.pending_loot_dest.contains_key(&slot) {
@@ -1976,6 +1995,8 @@ impl ProxySession {
         self.pending_loot_dest.clear();
         self.backpack_rejected = false;
         self.pending_backpack_swap_at = None;
+        self.ext_backpack_rejected = false;
+        self.pending_ext_backpack_swap_at = None;
         self.in_safe_zone = matches!(
             name.as_str(),
             "Nexus" | "Vault" | "Pet Yard" | "Daily Quest Room" | "Cloth Bazaar"
