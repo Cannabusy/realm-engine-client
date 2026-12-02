@@ -382,11 +382,17 @@ impl eframe::App for DankOverlayApp {
             return;
         }
 
-        let active_w2s = self.interactive
-            || aim.as_ref().is_some_and(|a| a.armed)
+        let has_w2s = aim.as_ref().is_some_and(|a| a.armed)
             || threats.as_ref().is_some_and(|t| !t.threats.is_empty())
             || cam.as_ref().is_some_and(|c| c.walk_active);
-        ctx.request_repaint_after(Duration::from_millis(if active_w2s { 16 } else { 80 }));
+        let repaint_ms = if self.interactive {
+            16
+        } else if has_w2s {
+            33
+        } else {
+            100
+        };
+        ctx.request_repaint_after(Duration::from_millis(repaint_ms));
 
         // 4. Foreground painter: FPS badge + W2S KillAura reticle + Threat alert
         let fg = ctx.layer_painter(egui::LayerId::new(
@@ -509,6 +515,7 @@ impl eframe::App for DankOverlayApp {
                                 self.checkbox(ui, "Bag Looter (Walk)", "bagLooterEnabled");
                                 self.slider_f32(ui, "Max Walk Dist", "bagLooterMaxDist", 1.0..=25.0, 12.0);
                                 self.checkbox(ui, "Auto Loot (Proxy)", "_ui_autoLootEnabled");
+                                self.checkbox(ui, "Public Bag Delay", "_ui_publicDelay");
                                 self.checkbox(ui, "Loot UTs", "_ui_lootUts");
                                 self.checkbox(ui, "Loot Stat Pots", "_ui_lootStatPots");
                                 self.checkbox(ui, "Loot Marks", "_ui_lootMarks");
@@ -571,8 +578,17 @@ impl eframe::App for DankOverlayApp {
                                 self.checkbox(ui, "Auto Eat", "_ui_autoEatEnabled");
                                 self.slider_i64(ui, "Eat HP %", "_ui_autoEatHpPct", 10..=95, 40);
                                 self.slider_i64(ui, "Eat MP %", "_ui_autoEatMpPct", 10..=95, 25);
+                                self.slider_i64(ui, "Eat Cooldown (ms)", "_ui_autoEatCooldownMs", 150..=2000, 400);
+                                self.checkbox(ui, "Eat From Inventory", "_ui_autoEatFromInventory");
+                                self.checkbox(ui, "Eat From QuickSlots", "_ui_autoEatFromQuickSlots");
+                                self.checkbox(ui, "Eat Safe Zone Pause", "_ui_autoEatSafeZonePause");
                                 self.checkbox(ui, "Auto Ability", "autoAbilityEnabled");
+                                self.slider_i64(ui, "Min MP Left %", "autoAbilityMpPct", 0..=95, 25);
                                 self.slider_i64(ui, "Heal HP %", "_ui_minAutohealHpPct", 10..=99, 80);
+                                self.slider_i64(ui, "Min Enemy HP %", "_ui_minEnemyHpPct", 0..=99, 0);
+                                self.slider_i64(ui, "Ability Cooldown (ms)", "_ui_customAbilityCooldownMs", 200..=3000, 1000);
+                                self.checkbox(ui, "Heal Allies (Priest)", "_ui_healAllies");
+                                self.checkbox(ui, "Ability Safe Pause", "_ui_safeZonePause");
                                 ui.separator();
                                 ui.label("Anti-Debuffs:");
                                 self.checkbox(ui, "Ignore Quiet", "_ui_ignoreQuiet");
@@ -589,11 +605,23 @@ impl eframe::App for DankOverlayApp {
                         OverlayTab::Combat => {
                             egui::ScrollArea::vertical().max_height(340.0).show(ui, |ui| {
                                 self.checkbox(ui, "Auto Aim", "autoAimEnabled");
+                                let aim_mode = self.get_i64("autoAimMode", 0);
+                                ui.horizontal(|ui| {
+                                    ui.label("Aim Mode:");
+                                    for (m, lbl) in [(0, "Closest"), (1, "High HP"), (2, "Mouse")] {
+                                        if ui.selectable_label(aim_mode == m, lbl).clicked() {
+                                            self.set_feature("autoAimMode", serde_json::json!(m));
+                                        }
+                                    }
+                                });
                                 self.checkbox(ui, "Prioritize Bosses", "autoAimPrioritizeBosses");
                                 self.checkbox(ui, "Ignore Walls", "autoAimIgnoreWalls");
+                                self.checkbox(ui, "Ignore Scenery", "autoAimIgnoreScenery");
                                 self.checkbox(ui, "Shoot Invulnerable", "autoAimShootInvulnerable");
+                                self.checkbox(ui, "Shoot Stealthed", "autoAimShootWhileStealthed");
                                 self.checkbox(ui, "Mouse Bounding", "autoAimMouseBoundingEnabled");
                                 self.slider_f32(ui, "Mouse Radius", "autoAimMouseBoundingRange", 0.5..=25.0, 6.0);
+                                self.slider_f32(ui, "Lead Bias", "autoAimRangeLeadBias", 0.0..=5.0, 1.0);
                                 self.checkbox(ui, "Auto Fire", "autoFireEnabled");
                                 self.checkbox(ui, "KillAura", "killauraEnabled");
                                 self.slider_f32(ui, "KillAura Range", "killauraRangeTiles", 2.0..=15.0, 8.0);
@@ -601,6 +629,7 @@ impl eframe::App for DankOverlayApp {
                                 self.slider_i64(ui, "Nexus HP %", "autoNexusHpPct", 5..=80, 25);
                                 self.checkbox(ui, "Nexus Proj Predict", "autoNexusProjPredict");
                                 self.checkbox(ui, "Nexus Tile Predict", "autoNexusTilePredict");
+                                self.slider_f32(ui, "Dodge Hitbox Scale", "dodgeHitScale", 0.5..=2.0, 1.0);
                                 ui.separator();
                                 let dodge = self.get_i64("autoDodgeMode", 0);
                                 ui.label("Auto Dodge Mode:");

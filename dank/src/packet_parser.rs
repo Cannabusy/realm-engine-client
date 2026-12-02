@@ -918,6 +918,9 @@ pub struct ProxySession {
     in_safe_zone: bool,
     third_quickslot_locked: bool,
     pending_quickslot2_swap_at: Option<Instant>,
+    pending_loot_dest: HashMap<i32, Instant>,
+    backpack_rejected: bool,
+    pending_backpack_swap_at: Option<Instant>,
 }
 
 /// Target server for a pending RECONNECT.
@@ -957,6 +960,9 @@ impl ProxySession {
             in_safe_zone: false,
             third_quickslot_locked: false,
             pending_quickslot2_swap_at: None,
+            pending_loot_dest: HashMap::new(),
+            backpack_rejected: false,
+            pending_backpack_swap_at: None,
         }
     }
 
@@ -1767,6 +1773,17 @@ impl ProxySession {
             }
         }
         self.swapped_bag_slots.retain(|_, t| now.duration_since(*t).as_millis() < 2500);
+        self.pending_loot_dest.retain(|_, t| now.duration_since(*t).as_millis() < 2500);
+        if self.player.backpack.iter().any(|&x| x > 0) {
+            self.backpack_rejected = false;
+            self.pending_backpack_swap_at = None;
+        } else if let Some(t) = self.pending_backpack_swap_at {
+            if now.duration_since(t).as_millis() >= 1500 {
+                self.backpack_rejected = true;
+                self.pending_backpack_swap_at = None;
+                eprintln!("[auto-loot] backpack slot rejected/unavailable — disabling backpack loot for this map");
+            }
+        }
         if self.player.quick_slots[2].0 > 0 {
             self.third_quickslot_locked = false;
             self.pending_quickslot2_swap_at = None;
@@ -1879,6 +1896,10 @@ impl ProxySession {
         };
 
         self.swapped_bag_slots.insert((bag_id, bag_slot), now);
+        self.pending_loot_dest.insert(dest_slot, now);
+        if dest_slot >= 12 && dest_slot < 1_000_000 {
+            self.pending_backpack_swap_at = Some(now);
+        }
         self.last_loot_swap_at = Some(now);
         crate::dlog!("[auto-loot] INVSWAP bag={} slot={} item={} -> player slot={}", bag_id, bag_slot, bag_item, dest_slot);
         events.push(ParsedEvent::LootSwap(LootSwapRequest {
@@ -1900,15 +1921,17 @@ impl ProxySession {
             }
         }
         for i in 0..8 {
-            if self.player.inventory[i] <= 0 {
-                return Some((4 + i as i32, -1));
+            let slot = 4 + i as i32;
+            if self.player.inventory[i] <= 0 && !self.pending_loot_dest.contains_key(&slot) {
+                return Some((slot, -1));
             }
         }
-        if self.player.has_backpack {
+        if self.player.has_backpack && !self.backpack_rejected {
             let bp_len = (self.player.backpack_tier.clamp(0, 16) as usize).max(8);
             for i in 0..bp_len {
-                if self.player.backpack[i] <= 0 {
-                    return Some((12 + i as i32, -1));
+                let slot = 12 + i as i32;
+                if self.player.backpack[i] <= 0 && !self.pending_loot_dest.contains_key(&slot) {
+                    return Some((slot, -1));
                 }
             }
         }
@@ -1950,6 +1973,9 @@ impl ProxySession {
         self.entities.clear();
         self.projectiles.clear();
         self.swapped_bag_slots.clear();
+        self.pending_loot_dest.clear();
+        self.backpack_rejected = false;
+        self.pending_backpack_swap_at = None;
         self.in_safe_zone = matches!(
             name.as_str(),
             "Nexus" | "Vault" | "Pet Yard" | "Daily Quest Room" | "Cloth Bazaar"

@@ -74,12 +74,11 @@ void PublishCameraTelemetry(float fps)
 	static ULONGLONG s_lastRefreshMs = 0;
 	static ULONGLONG s_lastCamPushMs = 0;
 	const ULONGLONG nowMs = GetTickCount64();
-	if (nowMs - s_lastRefreshMs >= 16) {
+	if (nowMs - s_lastRefreshMs >= 50) {
 		s_lastRefreshMs = nowMs;
 		CameraTAB::ForceRefresh();
 	}
-	if (nowMs - s_lastCamPushMs >= 8) {
-		s_lastCamPushMs = nowMs;
+	if (nowMs - s_lastCamPushMs >= 16) {
 		IpcCamera cam{};
 		const CamState::Snapshot& cs = CamState::Get();
 		if (cs.valid && cs.zoom > 0.5f) {
@@ -111,7 +110,17 @@ void PublishCameraTelemetry(float fps)
 		cam.bagActive = (BagLooter::GetActiveBagId() != 0) ? 1 : 0;
 		cam.walkX = FeatureState::GetWalkTargetX();
 		cam.walkY = FeatureState::GetWalkTargetY();
-		IpcBridge_PublishCamera(cam);
+
+		static IpcCamera s_prevCam{};
+		const bool changed = (cam.camX != s_prevCam.camX || cam.camY != s_prevCam.camY
+			|| cam.angleDeg != s_prevCam.angleDeg || cam.zoom != s_prevCam.zoom
+			|| cam.pixelX != s_prevCam.pixelX || cam.pixelY != s_prevCam.pixelY
+			|| cam.walkActive != s_prevCam.walkActive || cam.bagActive != s_prevCam.bagActive);
+		if (changed || (nowMs - s_lastCamPushMs >= 250)) {
+			s_lastCamPushMs = nowMs;
+			s_prevCam = cam;
+			IpcBridge_PublishCamera(cam);
+		}
 	}
 	static ULONGLONG s_lastDbgPushMs = 0;
 	if (nowMs - s_lastDbgPushMs >= 500) {

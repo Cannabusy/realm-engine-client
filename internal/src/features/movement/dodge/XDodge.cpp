@@ -525,7 +525,7 @@ static void CatalogObserve(const std::vector<WorldProjectile>& projs)
         && !g_drawProjPredEnabled.load(std::memory_order_relaxed)) return;
     const uint64_t nowMs = GetTickCount64();
     for (const auto& b : projs) {
-        if (!b.valid) continue;
+        if (!b.valid || !b.canHitPlayer) continue;
         PredSlot* s = PredSlotFor(b.bulletId);
         if (!s) continue;
         // Compare a matured prediction to the live actual position.
@@ -610,7 +610,7 @@ static void CaptureProjPredictionViz(const std::vector<WorldProjectile>& projs,
                               ? horizonMs / static_cast<float>(kVizProjSamples - 1)
                               : horizonMs;
     for (const auto& b : projs) {
-        if (!b.valid) continue;
+        if (!b.valid || !b.canHitPlayer) continue;
         if (g_vizProjCount >= kMaxVizProjs) break;
         const float elapsed = static_cast<float>(
             nowMs > b.spawnTick ? nowMs - b.spawnTick : 0u);
@@ -729,7 +729,7 @@ static void BuildGrid(const std::vector<WorldProjectile>& projs, float px, float
     // ── Projectile danger per time step ───────────────────────────────────
     const uint64_t nowMs = GetTickCount64();
     for (const auto& b : projs) {
-        if (!b.valid) continue;
+        if (!b.valid || !b.canHitPlayer) continue;
 
         // Effective Chebyshev half-size (runtime field → spawn → 0.5 default)
         const float baseH = ProjChebyshevHalf(b);
@@ -836,7 +836,7 @@ static void BuildGrid(const std::vector<WorldProjectile>& projs, float px, float
     // the perp bias self-disables in crossfire. Snapshot-only; no game read.
     double sx = 0.0, sy = 0.0, sw = 0.0;
     for (const auto& b : projs) {
-        if (!b.valid) continue;
+        if (!b.valid || !b.canHitPlayer) continue;
         const float ddx = b.x - px, ddy = b.y - py;
         const float dist = std::sqrt(ddx * ddx + ddy * ddy);
         const float w = static_cast<float>(b.damage > 0 ? b.damage : 1)
