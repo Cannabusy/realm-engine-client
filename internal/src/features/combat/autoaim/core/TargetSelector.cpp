@@ -122,14 +122,13 @@ Result Select(const Config& cfg,
     }
 
     float maxRange = AutoAimSelectionRangeTiles(weapon, cfg.rangeLeadBias);
-    if (useMouseRef && cfg.mouseBoundingEnabled && cfg.mouseBoundingRange > 0.f
-        && cfg.mouseBoundingRange < maxRange)
-        maxRange = cfg.mouseBoundingRange;
-    // SHRINK-ONLY, same shape as the mouse bound above: a cap may pull the
-    // radius in, never push it out past what the weapon can actually reach.
+    // SHRINK-ONLY: a cap may pull the player-to-enemy weapon radius in,
+    // never push it out past what the weapon can actually reach.
     if (cfg.maxRangeCapTiles > 0.f && cfg.maxRangeCapTiles < maxRange)
         maxRange = cfg.maxRangeCapTiles;
-    const float maxRangeSq = maxRange * maxRange;
+    const float maxWeaponRangeSq = maxRange * maxRange;
+    const bool useMouseBound = useMouseRef && cfg.mouseBoundingEnabled && cfg.mouseBoundingRange > 0.f;
+    const float mouseBoundSq = useMouseBound ? (cfg.mouseBoundingRange * cfg.mouseBoundingRange) : 0.f;
 
     // ── Four-tier accumulation ───────────────────────────────────────────────
     TierState quest, normal, fallback, invuln;
@@ -145,9 +144,12 @@ Result Select(const Config& cfg,
         if (e.isInvulnerable && !cfg.shootInvulnerable) goto next_entry;
 
         {
+            const float pdx = e.x - playerX, pdy = e.y - playerY;
+            if (pdx * pdx + pdy * pdy > maxWeaponRangeSq) goto next_entry;
+
             const float dx = e.x - refX, dy = e.y - refY;
             const float distSq = dx * dx + dy * dy;
-            if (distSq > maxRangeSq) goto next_entry;
+            if (useMouseBound && distSq > mouseBoundSq) goto next_entry;
 
             const bool isQuest      = IsQuestType(e.objType);
             const bool whitelisted  = IsWhitelistedType(e.objType);

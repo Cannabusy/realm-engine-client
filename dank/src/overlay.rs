@@ -92,10 +92,12 @@ struct DankOverlayApp {
     offsets_filter: String,
     keybinds: HashMap<String, (egui::Key, i32, String)>,
     key_was_down: HashMap<i32, bool>,
+    menu_toggle_key: (egui::Key, i32, String),
 }
 
 impl DankOverlayApp {
     fn new(app: AppHandle) -> Self {
+        let (keybinds, menu_toggle_key) = load_hud_keybinds();
         Self {
             app,
             interactive: false,
@@ -109,8 +111,9 @@ impl DankOverlayApp {
             hud_rect: None,
             offsets_issues_only: false,
             offsets_filter: String::new(),
-            keybinds: HashMap::new(),
+            keybinds,
             key_was_down: HashMap::new(),
+            menu_toggle_key,
         }
     }
 
@@ -186,9 +189,12 @@ impl DankOverlayApp {
         if resp.inner.hovered() && !ui.ctx().wants_keyboard_input() {
             let clear = ui.input(|i| i.key_pressed(egui::Key::Backspace) || i.key_pressed(egui::Key::Delete));
             if clear {
-                self.keybinds.remove(key);
+                if self.keybinds.remove(key).is_some() {
+                    save_hud_keybinds(&self.keybinds, &self.menu_toggle_key);
+                }
             } else if let Some((ek, vk, kname)) = detect_pressed_bind_key(ui.ctx()) {
                 self.keybinds.insert(key.to_string(), (ek, vk, kname));
+                save_hud_keybinds(&self.keybinds, &self.menu_toggle_key);
             }
         }
     }
@@ -272,11 +278,11 @@ impl eframe::App for DankOverlayApp {
         #[cfg(not(windows))]
         let is_fg = true;
 
-        // 3. Hotkey: Insert toggles interactive HUD + poll bound feature hotkeys while game/overlay has focus
+        // 3. Hotkey: menu_toggle_key toggles interactive HUD + poll bound feature hotkeys while game/overlay has focus
         #[cfg(windows)]
         {
-            const VK_INSERT: i32 = 0x2D;
-            let down = unsafe { (GetAsyncKeyState(VK_INSERT) as u16 & 0x8000) != 0 };
+            let toggle_vk = self.menu_toggle_key.1;
+            let down = unsafe { (GetAsyncKeyState(toggle_vk) as u16 & 0x8000) != 0 };
             if is_fg && down && !self.last_insert_down {
                 self.interactive = !self.interactive;
             }
@@ -521,6 +527,8 @@ impl eframe::App for DankOverlayApp {
                         }
                         OverlayTab::Combat => {
                             self.checkbox(ui, "Auto Aim", "autoAimEnabled");
+                            self.checkbox(ui, "Mouse Bounding", "autoAimMouseBoundingEnabled");
+                            self.slider_f32(ui, "Mouse Radius", "autoAimMouseBoundingRange", 0.5..=25.0, 6.0);
                             self.checkbox(ui, "Auto Fire", "autoFireEnabled");
                             self.checkbox(ui, "KillAura", "killauraEnabled");
                             self.slider_f32(ui, "KillAura Range", "killauraRangeTiles", 2.0..=15.0, 8.0);
@@ -556,6 +564,22 @@ impl eframe::App for DankOverlayApp {
                             self.slider_i64(ui, "Entrance ID", "entranceOverrideId", 0..=500, 0);
                         }
                         OverlayTab::Test => {
+                            let menu_bind_resp = ui.horizontal(|ui| {
+                                ui.label("HUD Toggle Key (hover + press key):");
+                                ui.colored_label(
+                                    egui::Color32::from_rgb(140, 255, 58),
+                                    format!("[{}]", self.menu_toggle_key.2),
+                                );
+                            });
+                            if menu_bind_resp.response.hovered() && !ui.ctx().wants_keyboard_input() {
+                                if ui.input(|i| i.key_pressed(egui::Key::Backspace) || i.key_pressed(egui::Key::Delete)) {
+                                    self.menu_toggle_key = (egui::Key::Insert, 0x2D, "Insert".to_string());
+                                    save_hud_keybinds(&self.keybinds, &self.menu_toggle_key);
+                                } else if let Some((ek, vk, kname)) = detect_pressed_bind_key(ui.ctx()) {
+                                    self.menu_toggle_key = (ek, vk, kname);
+                                    save_hud_keybinds(&self.keybinds, &self.menu_toggle_key);
+                                }
+                            }
                             self.slider_i64(ui, "Target FPS (-1=unlim)", "targetFrameRate", -1..=240, -1);
                             ui.separator();
                             if let Some(ref d) = dbg_snap {
@@ -705,19 +729,19 @@ fn apply_dank_theme(ctx: &egui::Context) {
     visuals.window_fill = bg_panel;
     visuals.panel_fill = bg_panel;
     visuals.extreme_bg_color = egui::Color32::from_rgb(6, 10, 5);
-    visuals.window_stroke = egui::Stroke::new(1.0, line);
-    visuals.window_rounding = egui::Rounding::same(6.0);
+    visuals.window_stroke = egui::Stroke::new(1.0_f32, line);
+    visuals.window_rounding = egui::Rounding::same(6.0_f32);
     visuals.selection.bg_fill = egui::Color32::from_rgb(36, 68, 20);
-    visuals.selection.stroke = egui::Stroke::new(1.0, kush);
+    visuals.selection.stroke = egui::Stroke::new(1.0_f32, kush);
     visuals.widgets.noninteractive.bg_fill = bg_panel;
-    visuals.widgets.noninteractive.fg_stroke = egui::Stroke::new(1.0, frost);
+    visuals.widgets.noninteractive.fg_stroke = egui::Stroke::new(1.0_f32, frost);
     visuals.widgets.inactive.bg_fill = bg_elev;
-    visuals.widgets.inactive.bg_stroke = egui::Stroke::new(1.0, line);
-    visuals.widgets.inactive.fg_stroke = egui::Stroke::new(1.0, frost);
+    visuals.widgets.inactive.bg_stroke = egui::Stroke::new(1.0_f32, line);
+    visuals.widgets.inactive.fg_stroke = egui::Stroke::new(1.0_f32, frost);
     visuals.widgets.hovered.bg_fill = egui::Color32::from_rgb(26, 42, 19);
-    visuals.widgets.hovered.bg_stroke = egui::Stroke::new(1.0, kush);
+    visuals.widgets.hovered.bg_stroke = egui::Stroke::new(1.0_f32, kush);
     visuals.widgets.active.bg_fill = egui::Color32::from_rgb(34, 58, 22);
-    visuals.widgets.active.bg_stroke = egui::Stroke::new(1.0, kush);
+    visuals.widgets.active.bg_stroke = egui::Stroke::new(1.0_f32, kush);
     ctx.set_visuals(visuals);
 }
 
@@ -736,6 +760,9 @@ fn detect_pressed_bind_key(ctx: &egui::Context) -> Option<(egui::Key, i32, Strin
         (egui::Key::F4, 0x73, "F4"), (egui::Key::F5, 0x74, "F5"), (egui::Key::F6, 0x75, "F6"),
         (egui::Key::F7, 0x76, "F7"), (egui::Key::F8, 0x77, "F8"), (egui::Key::F9, 0x78, "F9"),
         (egui::Key::F10, 0x79, "F10"), (egui::Key::F11, 0x7A, "F11"), (egui::Key::F12, 0x7B, "F12"),
+        (egui::Key::Insert, 0x2D, "Insert"), (egui::Key::Home, 0x24, "Home"),
+        (egui::Key::End, 0x23, "End"), (egui::Key::PageUp, 0x21, "PageUp"),
+        (egui::Key::PageDown, 0x22, "PageDown"),
     ];
     ctx.input(|i| {
         for &(ek, vk, name) in TABLE {
@@ -745,6 +772,76 @@ fn detect_pressed_bind_key(ctx: &egui::Context) -> Option<(egui::Key, i32, Strin
         }
         None
     })
+}
+
+fn key_from_name(name: &str) -> Option<(egui::Key, i32, String)> {
+    const TABLE: &[(egui::Key, i32, &str)] = &[
+        (egui::Key::A, 0x41, "A"), (egui::Key::B, 0x42, "B"), (egui::Key::C, 0x43, "C"),
+        (egui::Key::D, 0x44, "D"), (egui::Key::E, 0x45, "E"), (egui::Key::F, 0x46, "F"),
+        (egui::Key::G, 0x47, "G"), (egui::Key::H, 0x48, "H"), (egui::Key::I, 0x49, "I"),
+        (egui::Key::J, 0x4A, "J"), (egui::Key::K, 0x4B, "K"), (egui::Key::L, 0x4C, "L"),
+        (egui::Key::M, 0x4D, "M"), (egui::Key::N, 0x4E, "N"), (egui::Key::O, 0x4F, "O"),
+        (egui::Key::P, 0x50, "P"), (egui::Key::Q, 0x51, "Q"), (egui::Key::R, 0x52, "R"),
+        (egui::Key::S, 0x53, "S"), (egui::Key::T, 0x54, "T"), (egui::Key::U, 0x55, "U"),
+        (egui::Key::V, 0x56, "V"), (egui::Key::W, 0x57, "W"), (egui::Key::X, 0x58, "X"),
+        (egui::Key::Y, 0x59, "Y"), (egui::Key::Z, 0x5A, "Z"),
+        (egui::Key::F1, 0x70, "F1"), (egui::Key::F2, 0x71, "F2"), (egui::Key::F3, 0x72, "F3"),
+        (egui::Key::F4, 0x73, "F4"), (egui::Key::F5, 0x74, "F5"), (egui::Key::F6, 0x75, "F6"),
+        (egui::Key::F7, 0x76, "F7"), (egui::Key::F8, 0x77, "F8"), (egui::Key::F9, 0x78, "F9"),
+        (egui::Key::F10, 0x79, "F10"), (egui::Key::F11, 0x7A, "F11"), (egui::Key::F12, 0x7B, "F12"),
+        (egui::Key::Insert, 0x2D, "Insert"), (egui::Key::Home, 0x24, "Home"),
+        (egui::Key::End, 0x23, "End"), (egui::Key::PageUp, 0x21, "PageUp"),
+        (egui::Key::PageDown, 0x22, "PageDown"),
+    ];
+    TABLE
+        .iter()
+        .find(|&&(_, _, n)| n.eq_ignore_ascii_case(name))
+        .map(|&(ek, vk, n)| (ek, vk, n.to_string()))
+}
+
+fn load_hud_keybinds() -> (HashMap<String, (egui::Key, i32, String)>, (egui::Key, i32, String)) {
+    let default_menu = (egui::Key::Insert, 0x2D, "Insert".to_string());
+    let path = crate::dankrealm_dir().join("hud-keybinds.json");
+    let Ok(raw) = std::fs::read_to_string(&path) else {
+        return (HashMap::new(), default_menu);
+    };
+    let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw) else {
+        return (HashMap::new(), default_menu);
+    };
+    let menu = val
+        .get("menuToggle")
+        .and_then(|v| v.as_str())
+        .and_then(key_from_name)
+        .unwrap_or(default_menu);
+    let mut map = HashMap::new();
+    if let Some(obj) = val.get("features").and_then(|v| v.as_object()) {
+        for (k, v) in obj {
+            if let Some(name) = v.as_str() {
+                if let Some(parsed) = key_from_name(name) {
+                    map.insert(k.clone(), parsed);
+                }
+            }
+        }
+    }
+    (map, menu)
+}
+
+fn save_hud_keybinds(
+    keybinds: &HashMap<String, (egui::Key, i32, String)>,
+    menu_toggle: &(egui::Key, i32, String),
+) {
+    let path = crate::dankrealm_dir().join("hud-keybinds.json");
+    let mut feats = serde_json::Map::new();
+    for (k, (_, _, name)) in keybinds {
+        feats.insert(k.clone(), serde_json::json!(name));
+    }
+    let payload = serde_json::json!({
+        "menuToggle": menu_toggle.2,
+        "features": feats,
+    });
+    if let Ok(s) = serde_json::to_string_pretty(&payload) {
+        let _ = std::fs::write(path, s);
+    }
 }
 
 #[cfg(windows)]

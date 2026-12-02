@@ -692,6 +692,56 @@ function PluginsTab({
   const [category, setCategory] = useState("All categories");
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [damageHits, setDamageHits] = useState<{ source: string; damage: number; kill: boolean; ts: number }[]>([]);
+  const [hoverBindTarget, setHoverBindTarget] = useState<string | null>(null);
+  const [keybinds, setKeybinds] = useState<Record<string, string>>(() => {
+    try { return JSON.parse(localStorage.getItem("dank_ui_keybinds") || "{}"); } catch { return {}; }
+  });
+
+  useEffect(() => {
+    try { localStorage.setItem("dank_ui_keybinds", JSON.stringify(keybinds)); } catch {}
+  }, [keybinds]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      const k = e.key.length === 1 ? e.key.toUpperCase() : e.key;
+      const bindable = /^[A-Z0-9]$/.test(k) || /^F([1-9]|1[0-2])$/.test(k);
+      if (hoverBindTarget) {
+        if (e.key === "Backspace" || e.key === "Delete") {
+          e.preventDefault();
+          setKeybinds((prev) => {
+            const next = { ...prev };
+            delete next[hoverBindTarget];
+            return next;
+          });
+          return;
+        }
+        if (bindable) {
+          e.preventDefault();
+          setKeybinds((prev) => ({ ...prev, [hoverBindTarget]: k }));
+          return;
+        }
+      }
+      if (!bindable) return;
+      for (const [target, bound] of Object.entries(keybinds)) {
+        if (bound !== k) continue;
+        if (target.startsWith("plugin:")) {
+          onTogglePlugin(target.slice(7));
+        } else if (target.startsWith("setting:")) {
+          const rest = target.slice(8);
+          const dot = rest.indexOf(".");
+          if (dot > 0) {
+            const pid = rest.slice(0, dot);
+            const skey = rest.slice(dot + 1);
+            onSetValue(pid, skey, !values[`${pid}.${skey}`]);
+          }
+        }
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [hoverBindTarget, keybinds, onTogglePlugin, onSetValue, values]);
 
   useEffect(() => {
     const unlisten = listen<{ source: string; damage: number; kill: boolean; ts: number }>("damage-sniffer-hit", (ev) => {
@@ -744,11 +794,20 @@ function PluginsTab({
         </div>
         <div className="plugin-list dank-scroll">
           {filtered.map((p) => (
-            <div key={p.id} className={`plugin-item${selected === p.id ? " selected" : ""}`} onClick={() => setSelected(p.id)}>
+            <div
+              key={p.id}
+              className={`plugin-item${selected === p.id ? " selected" : ""}`}
+              onClick={() => setSelected(p.id)}
+              onMouseEnter={() => setHoverBindTarget(`plugin:${p.id}`)}
+              onMouseLeave={() => setHoverBindTarget((cur) => (cur === `plugin:${p.id}` ? null : cur))}
+            >
               <button className={`plugin-fav${favorites.has(p.id) ? " faved" : ""}`} onClick={(e) => { e.stopPropagation(); toggleFav(p.id); }} title="Favorite">
                 {favorites.has(p.id) ? Icons.star : Icons.starOutline}
               </button>
               <span className="plugin-name">{p.name}</span>
+              {keybinds[`plugin:${p.id}`] && (
+                <span style={{ fontSize: 10, color: "#8cff3a", marginRight: 6, fontFamily: "monospace" }}>[{keybinds[`plugin:${p.id}`]}]</span>
+              )}
               <Toggle checked={p.enabled} onChange={() => onTogglePlugin(p.id)} />
             </div>
           ))}
@@ -763,9 +822,14 @@ function PluginsTab({
                 <h2 className="plugin-detail-title">{active.name}</h2>
                 <span className="plugin-category-badge">{active.category}</span>
               </div>
-              <div className="plugin-hotkey-row">
+              <div
+                className="plugin-hotkey-row"
+                onMouseEnter={() => setHoverBindTarget(`plugin:${active.id}`)}
+                onMouseLeave={() => setHoverBindTarget((cur) => (cur === `plugin:${active.id}` ? null : cur))}
+                title="Hover and press A-Z or F1-F12 to bind, Backspace to clear"
+              >
                 <span className="plugin-hotkey-label">HOTKEY</span>
-                <button className="btn-ghost-dank btn-sm">Set</button>
+                <button className="btn-ghost-dank btn-sm">{keybinds[`plugin:${active.id}`] ?? "Hover+Key"}</button>
               </div>
             </div>
             {active.description && <p className="plugin-desc">{active.description}</p>}
@@ -781,7 +845,14 @@ function PluginsTab({
                           {s.section}
                         </div>
                       )}
-                      <PluginSettingRow setting={s} pluginId={active.id} value={values[`${active.id}.${s.key}`]} onChange={onSetValue} />
+                      <PluginSettingRow
+                        setting={s}
+                        pluginId={active.id}
+                        value={values[`${active.id}.${s.key}`]}
+                        onChange={onSetValue}
+                        boundKey={keybinds[`setting:${active.id}.${s.key}`]}
+                        onHoverBind={(t) => setHoverBindTarget(t)}
+                      />
                     </div>
                   );
                 })}
@@ -829,12 +900,21 @@ function PluginsTab({
 }
 
 /** Renders a single plugin setting based on its type. */
-function PluginSettingRow({ setting, pluginId, value, onChange }: { setting: PluginSetting; pluginId: string; value: any; onChange: (pid: string, key: string, val: any) => void }) {
+function PluginSettingRow({ setting, pluginId, value, onChange, boundKey, onHoverBind }: { setting: PluginSetting; pluginId: string; value: any; onChange: (pid: string, key: string, val: any) => void; boundKey?: string; onHoverBind?: (t: string | null) => void }) {
   const s = setting;
   const val = value ?? s.default;
 
   if (s.type === "boolean") {
-    return <SettingRow label={s.label}><Toggle checked={!!val} onChange={(v) => onChange(pluginId, s.key, v)} /></SettingRow>;
+    const target = `setting:${pluginId}.${s.key}`;
+    return (
+      <div
+        onMouseEnter={() => onHoverBind?.(target)}
+        onMouseLeave={() => onHoverBind?.(null)}
+        title="Hover and press A-Z or F1-F12 to bind, Backspace to clear"
+      >
+        <SettingRow label={boundKey ? `${s.label} [${boundKey}]` : s.label}><Toggle checked={!!val} onChange={(v) => onChange(pluginId, s.key, v)} /></SettingRow>
+      </div>
+    );
   }
   if (s.type === "number") {
     return (

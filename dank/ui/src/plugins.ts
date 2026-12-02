@@ -51,7 +51,7 @@ export const PLUGIN_DEFINITIONS: PluginDef[] = [
       { key: "autoAimShootWhileStealthed", label: "Shoot while stealthed", type: "boolean", default: true },
       { key: "projectileNoclipEnabled", label: "Projectile noclip", type: "boolean", default: false },
       { key: "autoAimMouseBoundingEnabled", label: "Mouse bounding", type: "boolean", default: true, advanced: true },
-      { key: "autoAimMouseBoundingRange", label: "Mouse bounding range", type: "range", default: 2, min: 0.5, max: 10, step: 0.5, advanced: true },
+      { key: "autoAimMouseBoundingRange", label: "Mouse bounding range", type: "range", default: 6, min: 0.5, max: 25, step: 0.5, advanced: true },
       { key: "autoAimRangeLeadBias", label: "Extra lead range", type: "range", default: 1, min: 0, max: 5, step: 0.25, advanced: true },
     ],
   },

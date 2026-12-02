@@ -916,6 +916,8 @@ pub struct ProxySession {
     last_eat_at: Option<Instant>,
     last_tick_id: i32,
     in_safe_zone: bool,
+    third_quickslot_locked: bool,
+    pending_quickslot2_swap_at: Option<Instant>,
 }
 
 /// Target server for a pending RECONNECT.
@@ -953,6 +955,8 @@ impl ProxySession {
             last_eat_at: None,
             last_tick_id: 0,
             in_safe_zone: false,
+            third_quickslot_locked: false,
+            pending_quickslot2_swap_at: None,
         }
     }
 
@@ -1586,7 +1590,7 @@ impl ProxySession {
             return;
         }
         let now = Instant::now();
-        let cd_ms = self.plugin_config.auto_eat_cooldown_ms.max(150) as u128;
+        let cd_ms = self.plugin_config.auto_eat_cooldown_ms.max(250) as u128;
         if let Some(last) = self.last_eat_at {
             if now.duration_since(last).as_millis() < cd_ms {
                 return;
@@ -1762,7 +1766,17 @@ impl ProxySession {
                 return;
             }
         }
-        self.swapped_bag_slots.retain(|_, t| now.duration_since(*t).as_millis() < 1000);
+        self.swapped_bag_slots.retain(|_, t| now.duration_since(*t).as_millis() < 2500);
+        if self.player.quick_slots[2].0 > 0 {
+            self.third_quickslot_locked = false;
+            self.pending_quickslot2_swap_at = None;
+        } else if let Some(t) = self.pending_quickslot2_swap_at {
+            if now.duration_since(t).as_millis() >= 1500 {
+                self.third_quickslot_locked = true;
+                self.pending_quickslot2_swap_at = None;
+                eprintln!("[auto-loot] 3rd quickslot appears locked — disabling slot 2 stacking");
+            }
+        }
 
         let px = self.player.x;
         let py = self.player.y;
@@ -1814,6 +1828,9 @@ impl ProxySession {
                     let id = self.player.inventory[i];
                     if id > 0 && (is_hp_consumable(id) || is_mp_consumable(id)) {
                         if let Some((qslot, qitem)) = self.find_quickslot_dest(id) {
+                            if qslot == 1_000_002 && qitem <= 0 {
+                                self.pending_quickslot2_swap_at = Some(now);
+                            }
                             self.swapped_bag_slots.insert((self.player.object_id, slot), now);
                             self.last_loot_swap_at = Some(now);
                             events.push(ParsedEvent::LootSwap(LootSwapRequest {
@@ -1910,8 +1927,11 @@ impl ProxySession {
                 };
             }
         }
-        // 2. Otherwise use an empty quickslot
+        // 2. Otherwise use an unlocked empty quickslot
         for (idx, &(qid, _qty)) in self.player.quick_slots.iter().enumerate() {
+            if idx == 2 && self.third_quickslot_locked {
+                continue;
+            }
             if qid <= 0 {
                 return Some((1_000_000 + idx as i32, -1));
             }
