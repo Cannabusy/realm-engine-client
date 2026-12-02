@@ -296,8 +296,14 @@ async fn set_plugin_setting(
 #[tauri::command]
 fn set_proxy_plugin(key: String, value: serde_json::Value, state: State<'_, AppState>) -> Result<(), String> {
     let mut s = state.inner.lock().unwrap();
+    apply_proxy_plugin_kv(&mut s, &key, &value);
+    Ok(())
+}
+
+pub fn apply_proxy_plugin_kv(s: &mut AppStateInner, key: &str, value: &serde_json::Value) {
+    s.last_sent_features.insert(key.to_string(), value.clone());
     let config = &mut s.proxy_plugin_config;
-    match key.as_str() {
+    match key {
         // Glow
         "_ui_enableGlow" => {
             let red = value.as_bool().unwrap_or(false);
@@ -422,7 +428,6 @@ fn set_proxy_plugin(key: String, value: serde_json::Value, state: State<'_, AppS
     }
     eprintln!("[proxy-plugin] {key} = {value} → glow={:?}, debuff1=0x{:08X}, debuff2=0x{:08X}",
         config.glow_mode, config.anti_debuff_effects1_mask, config.anti_debuff_effects2_mask);
-    Ok(())
 }
 
 fn toggle_mask(mask: &mut u32, bit: u32, value: &serde_json::Value) {

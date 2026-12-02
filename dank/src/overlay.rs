@@ -77,6 +77,15 @@ pub fn spawn(app: AppHandle) {
     });
 }
 
+#[derive(Clone)]
+struct PendingHudBind {
+    key: String,
+    label: String,
+    is_menu_toggle: bool,
+    proposed: (egui::Key, i32, String),
+    conflict_label: Option<String>,
+}
+
 struct DankOverlayApp {
     app: AppHandle,
     interactive: bool,
@@ -93,6 +102,7 @@ struct DankOverlayApp {
     keybinds: HashMap<String, (egui::Key, i32, String)>,
     key_was_down: HashMap<i32, bool>,
     menu_toggle_key: (egui::Key, i32, String),
+    pending_bind: Option<PendingHudBind>,
 }
 
 impl DankOverlayApp {
@@ -114,6 +124,7 @@ impl DankOverlayApp {
             keybinds,
             key_was_down: HashMap::new(),
             menu_toggle_key,
+            pending_bind: None,
         }
     }
 
@@ -121,10 +132,14 @@ impl DankOverlayApp {
         {
             let state = self.app.state::<AppState>();
             let mut s = state.inner.lock().unwrap();
-            s.last_sent_features.insert(key.to_string(), val.clone());
-            if s.dll_connected {
-                if let Some(bridge) = &s.bridge {
-                    let _ = bridge.send_feature_value(key, &val);
+            if key.starts_with("_ui_") {
+                crate::apply_proxy_plugin_kv(&mut s, key, &val);
+            } else {
+                s.last_sent_features.insert(key.to_string(), val.clone());
+                if s.dll_connected {
+                    if let Some(bridge) = &s.bridge {
+                        let _ = bridge.send_feature_value(key, &val);
+                    }
                 }
             }
         }
@@ -172,29 +187,39 @@ impl DankOverlayApp {
             if let Some((_, _, name)) = self.keybinds.get(key) {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.colored_label(
-                        egui::Color32::from_rgb(140, 255, 58),
+                        egui::Color32::from_rgb(95, 212, 255),
                         format!("[{}]", name),
                     );
                 });
-            } else if cb.hovered() {
+            } else if cb.hovered() && self.pending_bind.is_none() {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.colored_label(
-                        egui::Color32::from_rgb(134, 153, 122),
+                        egui::Color32::from_rgb(138, 148, 166),
                         "[press key]",
                     );
                 });
             }
             cb
         });
-        if resp.inner.hovered() && !ui.ctx().wants_keyboard_input() {
+        if resp.inner.hovered() && self.pending_bind.is_none() && !ui.ctx().wants_keyboard_input() {
             let clear = ui.input(|i| i.key_pressed(egui::Key::Backspace) || i.key_pressed(egui::Key::Delete));
             if clear {
                 if self.keybinds.remove(key).is_some() {
                     save_hud_keybinds(&self.keybinds, &self.menu_toggle_key);
                 }
             } else if let Some((ek, vk, kname)) = detect_pressed_bind_key(ui.ctx()) {
-                self.keybinds.insert(key.to_string(), (ek, vk, kname));
-                save_hud_keybinds(&self.keybinds, &self.menu_toggle_key);
+                let conflict = self
+                    .keybinds
+                    .iter()
+                    .find(|(k, (_, other_vk, _))| *other_vk == vk && k.as_str() != key)
+                    .map(|(k, _)| k.clone());
+                self.pending_bind = Some(PendingHudBind {
+                    key: key.to_string(),
+                    label: label.to_string(),
+                    is_menu_toggle: false,
+                    proposed: (ek, vk, kname),
+                    conflict_label: conflict,
+                });
             }
         }
     }
@@ -438,11 +463,11 @@ impl eframe::App for DankOverlayApp {
             }
         }
 
-        // 5. Interactive 6-tab egui HUD (toggled via Insert)
+        // 5. Interactive 6-tab egui HUD
         if self.interactive {
-            let win_resp = egui::Window::new("DankRealm HUD (Insert)")
+            let win_resp = egui::Window::new("DankRealm")
                 .default_pos([12.0, 40.0])
-                .default_width(420.0)
+                .default_width(430.0)
                 .show(ctx, |ui| {
                     ui.horizontal_wrapped(|ui| {
                         for (tab, label) in [
@@ -480,8 +505,16 @@ impl eframe::App for DankOverlayApp {
                                 ui.label(format!("Map: {}   Pos: ({:.2}, {:.2})", p.map_name, p.x, p.y));
                             }
                             ui.separator();
-                            self.checkbox(ui, "Bag Looter", "bagLooterEnabled");
+                            self.checkbox(ui, "Bag Looter (Walk)", "bagLooterEnabled");
                             self.slider_f32(ui, "Max Walk Dist", "bagLooterMaxDist", 1.0..=25.0, 12.0);
+                            self.checkbox(ui, "Auto Loot (Proxy)", "_ui_autoLootEnabled");
+                            self.checkbox(ui, "Loot UTs", "_ui_lootUts");
+                            self.checkbox(ui, "Loot Stat Pots", "_ui_lootStatPots");
+                            self.checkbox(ui, "Loot Marks", "_ui_lootMarks");
+                            self.checkbox(ui, "Loot Eggs", "_ui_lootEggs");
+                            self.checkbox(ui, "Stack Consumables", "_ui_stackConsumables");
+                            self.checkbox(ui, "Big Loot Bags", "_ui_bigLootBags");
+                            ui.separator();
                             self.checkbox(ui, "Player Collider", "colliderEnabled");
                             self.slider_f32(ui, "Collider Mult", "colliderMultiplier", 0.1..=1.5, 0.5);
                             self.checkbox(ui, "Projectile Noclip", "projectileNoclipEnabled");
@@ -524,16 +557,25 @@ impl eframe::App for DankOverlayApp {
                             } else {
                                 ui.label("Waiting for player snapshot…");
                             }
+                            ui.separator();
+                            self.checkbox(ui, "Auto Eat", "_ui_autoEatEnabled");
+                            self.slider_i64(ui, "Eat HP %", "_ui_autoEatHpPct", 10..=95, 40);
+                            self.slider_i64(ui, "Eat MP %", "_ui_autoEatMpPct", 10..=95, 25);
+                            self.checkbox(ui, "Auto Ability", "_ui_autoAbilityEnabled");
+                            self.slider_i64(ui, "Heal HP %", "_ui_minAutohealHpPct", 10..=99, 80);
                         }
                         OverlayTab::Combat => {
                             self.checkbox(ui, "Auto Aim", "autoAimEnabled");
+                            self.checkbox(ui, "Prioritize Bosses", "autoAimPrioritizeBosses");
                             self.checkbox(ui, "Mouse Bounding", "autoAimMouseBoundingEnabled");
                             self.slider_f32(ui, "Mouse Radius", "autoAimMouseBoundingRange", 0.5..=25.0, 6.0);
                             self.checkbox(ui, "Auto Fire", "autoFireEnabled");
                             self.checkbox(ui, "KillAura", "killauraEnabled");
                             self.slider_f32(ui, "KillAura Range", "killauraRangeTiles", 2.0..=15.0, 8.0);
                             self.checkbox(ui, "Auto Nexus", "autoNexusEnabled");
+                            self.slider_i64(ui, "Nexus HP %", "autoNexusHpPct", 5..=80, 25);
                             self.checkbox(ui, "Nexus Proj Predict", "autoNexusProjPredict");
+                            self.checkbox(ui, "Nexus Tile Predict", "autoNexusTilePredict");
                             ui.separator();
                             let dodge = self.get_i64("autoDodgeMode", 0);
                             ui.label("Auto Dodge Mode:");
@@ -554,6 +596,9 @@ impl eframe::App for DankOverlayApp {
                             });
                         }
                         OverlayTab::Visuals => {
+                            self.checkbox(ui, "Red Glow", "_ui_enableGlow");
+                            self.checkbox(ui, "Purple Glow", "_ui_purpleGlow");
+                            ui.separator();
                             self.checkbox(ui, "Skin Override", "skinOverrideEnabled");
                             self.slider_i64(ui, "Skin ID", "skinOverrideId", 0..=65535, 0);
                             self.checkbox(ui, "Pet Skin Override", "petSkinOverrideEnabled");
@@ -567,17 +612,22 @@ impl eframe::App for DankOverlayApp {
                             let menu_bind_resp = ui.horizontal(|ui| {
                                 ui.label("HUD Toggle Key (hover + press key):");
                                 ui.colored_label(
-                                    egui::Color32::from_rgb(140, 255, 58),
+                                    egui::Color32::from_rgb(95, 212, 255),
                                     format!("[{}]", self.menu_toggle_key.2),
                                 );
                             });
-                            if menu_bind_resp.response.hovered() && !ui.ctx().wants_keyboard_input() {
+                            if menu_bind_resp.response.hovered() && self.pending_bind.is_none() && !ui.ctx().wants_keyboard_input() {
                                 if ui.input(|i| i.key_pressed(egui::Key::Backspace) || i.key_pressed(egui::Key::Delete)) {
                                     self.menu_toggle_key = (egui::Key::Insert, 0x2D, "Insert".to_string());
                                     save_hud_keybinds(&self.keybinds, &self.menu_toggle_key);
                                 } else if let Some((ek, vk, kname)) = detect_pressed_bind_key(ui.ctx()) {
-                                    self.menu_toggle_key = (ek, vk, kname);
-                                    save_hud_keybinds(&self.keybinds, &self.menu_toggle_key);
+                                    self.pending_bind = Some(PendingHudBind {
+                                        key: "menuToggle".to_string(),
+                                        label: "HUD Toggle".to_string(),
+                                        is_menu_toggle: true,
+                                        proposed: (ek, vk, kname),
+                                        conflict_label: None,
+                                    });
                                 }
                             }
                             self.slider_i64(ui, "Target FPS (-1=unlim)", "targetFrameRate", -1..=240, -1);
@@ -683,8 +733,58 @@ impl eframe::App for DankOverlayApp {
             if let Some(inner) = win_resp {
                 self.hud_rect = Some(inner.response.rect);
             }
+
+            // Keybind Confirmation Modal (Escape to cancel, Confirm / Unbind)
+            if let Some(pb) = self.pending_bind.clone() {
+                if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+                    self.pending_bind = None;
+                } else {
+                    let modal_resp = egui::Window::new("Confirm Keybind")
+                        .collapsible(false)
+                        .resizable(false)
+                        .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+                        .show(ctx, |ui| {
+                            ui.label(format!("Bind \"{}\" to [{}]?", pb.label, pb.proposed.2));
+                            if let Some(ref c) = pb.conflict_label {
+                                ui.colored_label(
+                                    egui::Color32::from_rgb(255, 190, 90),
+                                    format!("Replaces existing bind on \"{}\"", c),
+                                );
+                            }
+                            ui.add_space(6.0);
+                            ui.horizontal(|ui| {
+                                if ui.button("Confirm").clicked() || ctx.input(|i| i.key_pressed(egui::Key::Enter)) {
+                                    if pb.is_menu_toggle {
+                                        self.menu_toggle_key = pb.proposed;
+                                    } else {
+                                        if let Some(c) = pb.conflict_label {
+                                            self.keybinds.remove(&c);
+                                        }
+                                        self.keybinds.insert(pb.key, pb.proposed);
+                                    }
+                                    save_hud_keybinds(&self.keybinds, &self.menu_toggle_key);
+                                    self.pending_bind = None;
+                                }
+                                if !pb.is_menu_toggle && self.keybinds.contains_key(&pb.key) && ui.button("Unbind").clicked() {
+                                    self.keybinds.remove(&pb.key);
+                                    save_hud_keybinds(&self.keybinds, &self.menu_toggle_key);
+                                    self.pending_bind = None;
+                                }
+                                if ui.button("Cancel (Esc)").clicked() {
+                                    self.pending_bind = None;
+                                }
+                            });
+                        });
+                    if let Some(m) = modal_resp {
+                        if let Some(r) = self.hud_rect {
+                            self.hud_rect = Some(r.union(m.response.rect));
+                        }
+                    }
+                }
+            }
         } else {
             self.hud_rect = None;
+            self.pending_bind = None;
         }
     }
 }
@@ -720,28 +820,28 @@ pub fn world_to_screen(cam: &CameraSnapshot, ppp: f32, wx: f32, wy: f32) -> Opti
 
 fn apply_dank_theme(ctx: &egui::Context) {
     let mut visuals = egui::Visuals::dark();
-    let bg_panel = egui::Color32::from_rgb(12, 19, 9);
-    let bg_elev = egui::Color32::from_rgb(18, 28, 14);
-    let line = egui::Color32::from_rgb(34, 51, 26);
-    let kush = egui::Color32::from_rgb(140, 255, 58);
-    let frost = egui::Color32::from_rgb(234, 246, 224);
+    let bg_panel = egui::Color32::from_rgba_unmultiplied(16, 18, 24, 228);
+    let bg_elev = egui::Color32::from_rgb(26, 30, 40);
+    let line = egui::Color32::from_rgb(48, 56, 72);
+    let accent = egui::Color32::from_rgb(95, 212, 255);
+    let frost = egui::Color32::from_rgb(232, 236, 244);
 
     visuals.window_fill = bg_panel;
     visuals.panel_fill = bg_panel;
-    visuals.extreme_bg_color = egui::Color32::from_rgb(6, 10, 5);
+    visuals.extreme_bg_color = egui::Color32::from_rgb(10, 12, 16);
     visuals.window_stroke = egui::Stroke::new(1.0_f32, line);
     visuals.window_rounding = egui::Rounding::same(6.0_f32);
-    visuals.selection.bg_fill = egui::Color32::from_rgb(36, 68, 20);
-    visuals.selection.stroke = egui::Stroke::new(1.0_f32, kush);
+    visuals.selection.bg_fill = egui::Color32::from_rgb(28, 54, 74);
+    visuals.selection.stroke = egui::Stroke::new(1.0_f32, accent);
     visuals.widgets.noninteractive.bg_fill = bg_panel;
     visuals.widgets.noninteractive.fg_stroke = egui::Stroke::new(1.0_f32, frost);
     visuals.widgets.inactive.bg_fill = bg_elev;
     visuals.widgets.inactive.bg_stroke = egui::Stroke::new(1.0_f32, line);
     visuals.widgets.inactive.fg_stroke = egui::Stroke::new(1.0_f32, frost);
-    visuals.widgets.hovered.bg_fill = egui::Color32::from_rgb(26, 42, 19);
-    visuals.widgets.hovered.bg_stroke = egui::Stroke::new(1.0_f32, kush);
-    visuals.widgets.active.bg_fill = egui::Color32::from_rgb(34, 58, 22);
-    visuals.widgets.active.bg_stroke = egui::Stroke::new(1.0_f32, kush);
+    visuals.widgets.hovered.bg_fill = egui::Color32::from_rgb(34, 40, 54);
+    visuals.widgets.hovered.bg_stroke = egui::Stroke::new(1.0_f32, accent);
+    visuals.widgets.active.bg_fill = egui::Color32::from_rgb(40, 50, 68);
+    visuals.widgets.active.bg_stroke = egui::Stroke::new(1.0_f32, accent);
     ctx.set_visuals(visuals);
 }
 

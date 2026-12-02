@@ -692,7 +692,9 @@ function PluginsTab({
   const [category, setCategory] = useState("All categories");
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [damageHits, setDamageHits] = useState<{ source: string; damage: number; kill: boolean; ts: number }[]>([]);
-  const [hoverBindTarget, setHoverBindTarget] = useState<string | null>(null);
+  const [hoverBindTarget, setHoverBindTarget] = useState<{ target: string; label: string } | null>(null);
+  const [capturingTarget, setCapturingTarget] = useState<{ target: string; label: string } | null>(null);
+  const [pendingBind, setPendingBind] = useState<{ target: string; label: string; key: string; conflict?: string } | null>(null);
   const [keybinds, setKeybinds] = useState<Record<string, string>>(() => {
     try { return JSON.parse(localStorage.getItem("dank_ui_keybinds") || "{}"); } catch { return {}; }
   });
@@ -703,23 +705,50 @@ function PluginsTab({
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        if (pendingBind || capturingTarget) {
+          e.preventDefault();
+          setPendingBind(null);
+          setCapturingTarget(null);
+        }
+        return;
+      }
+      if (pendingBind) {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          setKeybinds((prev) => {
+            const next = { ...prev };
+            for (const [tk, tv] of Object.entries(next)) {
+              if (tv === pendingBind.key) delete next[tk];
+            }
+            next[pendingBind.target] = pendingBind.key;
+            return next;
+          });
+          setPendingBind(null);
+        }
+        return;
+      }
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
       const k = e.key.length === 1 ? e.key.toUpperCase() : e.key;
       const bindable = /^[A-Z0-9]$/.test(k) || /^F([1-9]|1[0-2])$/.test(k);
-      if (hoverBindTarget) {
+      const activeTarget = capturingTarget ?? hoverBindTarget;
+      if (activeTarget) {
         if (e.key === "Backspace" || e.key === "Delete") {
           e.preventDefault();
           setKeybinds((prev) => {
             const next = { ...prev };
-            delete next[hoverBindTarget];
+            delete next[activeTarget.target];
             return next;
           });
+          setCapturingTarget(null);
           return;
         }
         if (bindable) {
           e.preventDefault();
-          setKeybinds((prev) => ({ ...prev, [hoverBindTarget]: k }));
+          const conflict = Object.entries(keybinds).find(([tk, tv]) => tv === k && tk !== activeTarget.target)?.[0];
+          setPendingBind({ target: activeTarget.target, label: activeTarget.label, key: k, conflict });
+          setCapturingTarget(null);
           return;
         }
       }
@@ -741,7 +770,7 @@ function PluginsTab({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [hoverBindTarget, keybinds, onTogglePlugin, onSetValue, values]);
+  }, [hoverBindTarget, capturingTarget, pendingBind, keybinds, onTogglePlugin, onSetValue, values]);
 
   useEffect(() => {
     const unlisten = listen<{ source: string; damage: number; kill: boolean; ts: number }>("damage-sniffer-hit", (ev) => {
@@ -798,15 +827,15 @@ function PluginsTab({
               key={p.id}
               className={`plugin-item${selected === p.id ? " selected" : ""}`}
               onClick={() => setSelected(p.id)}
-              onMouseEnter={() => setHoverBindTarget(`plugin:${p.id}`)}
-              onMouseLeave={() => setHoverBindTarget((cur) => (cur === `plugin:${p.id}` ? null : cur))}
+              onMouseEnter={() => setHoverBindTarget({ target: `plugin:${p.id}`, label: p.name })}
+              onMouseLeave={() => setHoverBindTarget((cur) => (cur?.target === `plugin:${p.id}` ? null : cur))}
             >
               <button className={`plugin-fav${favorites.has(p.id) ? " faved" : ""}`} onClick={(e) => { e.stopPropagation(); toggleFav(p.id); }} title="Favorite">
                 {favorites.has(p.id) ? Icons.star : Icons.starOutline}
               </button>
               <span className="plugin-name">{p.name}</span>
               {keybinds[`plugin:${p.id}`] && (
-                <span style={{ fontSize: 10, color: "#8cff3a", marginRight: 6, fontFamily: "monospace" }}>[{keybinds[`plugin:${p.id}`]}]</span>
+                <span style={{ fontSize: 10, color: "#5fd4ff", marginRight: 6, fontFamily: "monospace" }}>[{keybinds[`plugin:${p.id}`]}]</span>
               )}
               <Toggle checked={p.enabled} onChange={() => onTogglePlugin(p.id)} />
             </div>
@@ -824,12 +853,17 @@ function PluginsTab({
               </div>
               <div
                 className="plugin-hotkey-row"
-                onMouseEnter={() => setHoverBindTarget(`plugin:${active.id}`)}
-                onMouseLeave={() => setHoverBindTarget((cur) => (cur === `plugin:${active.id}` ? null : cur))}
-                title="Hover and press A-Z or F1-F12 to bind, Backspace to clear"
+                onMouseEnter={() => setHoverBindTarget({ target: `plugin:${active.id}`, label: active.name })}
+                onMouseLeave={() => setHoverBindTarget((cur) => (cur?.target === `plugin:${active.id}` ? null : cur))}
+                title="Click Set or hover + press A-Z / F1-F12 to bind"
               >
                 <span className="plugin-hotkey-label">HOTKEY</span>
-                <button className="btn-ghost-dank btn-sm">{keybinds[`plugin:${active.id}`] ?? "Hover+Key"}</button>
+                <button
+                  className="btn-ghost-dank btn-sm"
+                  onClick={() => setCapturingTarget({ target: `plugin:${active.id}`, label: active.name })}
+                >
+                  {capturingTarget?.target === `plugin:${active.id}` ? "Press key… (Esc)" : (keybinds[`plugin:${active.id}`] ?? "Set")}
+                </button>
               </div>
             </div>
             {active.description && <p className="plugin-desc">{active.description}</p>}
@@ -851,7 +885,7 @@ function PluginsTab({
                         value={values[`${active.id}.${s.key}`]}
                         onChange={onSetValue}
                         boundKey={keybinds[`setting:${active.id}.${s.key}`]}
-                        onHoverBind={(t) => setHoverBindTarget(t)}
+                        onHoverBind={(t, lbl) => setHoverBindTarget(t && lbl ? { target: t, label: lbl } : null)}
                       />
                     </div>
                   );
@@ -895,12 +929,56 @@ function PluginsTab({
           <div className="empty-text">Select a plugin to view its settings.</div>
         )}
       </main>
+
+      {pendingBind && (
+        <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 9999 }}>
+          <div style={{ background: "#141820", border: "1px solid #303848", borderRadius: 8, padding: 18, minWidth: 300, boxShadow: "0 12px 32px rgba(0,0,0,0.5)" }}>
+            <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 8, color: "#e8ecf4" }}>Confirm Keybind</div>
+            <div style={{ fontSize: 13, color: "#b8c0d0", marginBottom: 8 }}>
+              Bind <strong style={{ color: "#fff" }}>{pendingBind.label}</strong> to <code style={{ color: "#5fd4ff" }}>[{pendingBind.key}]</code>?
+            </div>
+            {pendingBind.conflict && (
+              <div style={{ fontSize: 12, color: "#f59e0b", marginBottom: 10 }}>
+                Replaces existing bind on {pendingBind.conflict}
+              </div>
+            )}
+            <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
+              {keybinds[pendingBind.target] && (
+                <button
+                  className="btn-ghost-dank btn-sm"
+                  onClick={() => {
+                    setKeybinds((prev) => { const n = { ...prev }; delete n[pendingBind.target]; return n; });
+                    setPendingBind(null);
+                  }}
+                >
+                  Unbind
+                </button>
+              )}
+              <button className="btn-ghost-dank btn-sm" onClick={() => setPendingBind(null)}>Cancel (Esc)</button>
+              <button
+                className="btn-primary-dank btn-sm"
+                onClick={() => {
+                  setKeybinds((prev) => {
+                    const n = { ...prev };
+                    for (const [tk, tv] of Object.entries(n)) { if (tv === pendingBind.key) delete n[tk]; }
+                    n[pendingBind.target] = pendingBind.key;
+                    return n;
+                  });
+                  setPendingBind(null);
+                }}
+              >
+                Confirm
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
 
 /** Renders a single plugin setting based on its type. */
-function PluginSettingRow({ setting, pluginId, value, onChange, boundKey, onHoverBind }: { setting: PluginSetting; pluginId: string; value: any; onChange: (pid: string, key: string, val: any) => void; boundKey?: string; onHoverBind?: (t: string | null) => void }) {
+function PluginSettingRow({ setting, pluginId, value, onChange, boundKey, onHoverBind }: { setting: PluginSetting; pluginId: string; value: any; onChange: (pid: string, key: string, val: any) => void; boundKey?: string; onHoverBind?: (t: string | null, lbl?: string) => void }) {
   const s = setting;
   const val = value ?? s.default;
 
@@ -908,7 +986,7 @@ function PluginSettingRow({ setting, pluginId, value, onChange, boundKey, onHove
     const target = `setting:${pluginId}.${s.key}`;
     return (
       <div
-        onMouseEnter={() => onHoverBind?.(target)}
+        onMouseEnter={() => onHoverBind?.(target, s.label)}
         onMouseLeave={() => onHoverBind?.(null)}
         title="Hover and press A-Z or F1-F12 to bind, Backspace to clear"
       >
@@ -1349,6 +1427,51 @@ export default function App() {
       .finally(() => {
         configLoadedRef.current = true;
       });
+  }, []);
+
+  // Sync toggles changed in the in-game egui overlay back into React state + plugin-config.json
+  useEffect(() => {
+    const FEATURE_TO_PLUGIN: Record<string, string> = {
+      autoAimEnabled: "auto-aim",
+      autoFireEnabled: "auto-fire",
+      killauraEnabled: "killaura",
+      autoNexusEnabled: "auto-nexus",
+      colliderEnabled: "player-collider",
+      bagLooterEnabled: "auto-loot",
+      _ui_autoLootEnabled: "auto-loot",
+      _ui_autoEatEnabled: "auto-eat",
+      _ui_autoAbilityEnabled: "auto-ability",
+      _ui_enableGlow: "glow",
+      _ui_purpleGlow: "glow",
+      cameraZoomActive: "camera",
+      cameraAngleActive: "camera",
+      cameraCenteringActive: "camera",
+      skinOverrideEnabled: "cosmetics",
+      petSkinOverrideEnabled: "cosmetics",
+      titleOverrideEnabled: "cosmetics",
+      entranceOverrideEnabled: "cosmetics",
+    };
+    const unlisten = listen<{ key: string; value: any }>("overlay-feature-changed", (ev) => {
+      const { key, value } = ev.payload;
+      setPluginValues((prev) => {
+        const next = { ...prev };
+        for (const p of PLUGIN_DEFINITIONS) {
+          if (p.settings.some((s) => s.key === key)) {
+            next[`${p.id}.${key}`] = value;
+          }
+        }
+        return next;
+      });
+      if (key === "autoDodgeMode") {
+        setPlugins((prev) => prev.map((p) => (p.id === "auto-dodge" ? { ...p, enabled: Number(value) > 0 } : p)));
+      } else {
+        const pid = FEATURE_TO_PLUGIN[key];
+        if (pid) {
+          setPlugins((prev) => prev.map((p) => (p.id === pid ? { ...p, enabled: !!value } : p)));
+        }
+      }
+    });
+    return () => { unlisten.then((fn) => fn()); };
   }, []);
 
   // Debounced save of plugin config whenever plugins, values, or favorites change
