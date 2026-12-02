@@ -760,7 +760,7 @@ impl eframe::App for DankOverlayApp {
                                         if let Some(c) = pb.conflict_label {
                                             self.keybinds.remove(&c);
                                         }
-                                        self.keybinds.insert(pb.key, pb.proposed);
+                                        self.keybinds.insert(pb.key.clone(), pb.proposed);
                                     }
                                     save_hud_keybinds(&self.keybinds, &self.menu_toggle_key);
                                     self.pending_bind = None;

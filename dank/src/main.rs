@@ -300,7 +300,7 @@ fn set_proxy_plugin(key: String, value: serde_json::Value, state: State<'_, AppS
     Ok(())
 }
 
-pub fn apply_proxy_plugin_kv(s: &mut AppStateInner, key: &str, value: &serde_json::Value) {
+pub fn apply_proxy_plugin_kv(s: &mut Inner, key: &str, value: &serde_json::Value) {
     s.last_sent_features.insert(key.to_string(), value.clone());
     let config = &mut s.proxy_plugin_config;
     match key {
