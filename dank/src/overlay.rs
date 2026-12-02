@@ -801,7 +801,10 @@ fn key_from_name(name: &str) -> Option<(egui::Key, i32, String)> {
 
 fn load_hud_keybinds() -> (HashMap<String, (egui::Key, i32, String)>, (egui::Key, i32, String)) {
     let default_menu = (egui::Key::Insert, 0x2D, "Insert".to_string());
-    let path = crate::dankrealm_dir().join("hud-keybinds.json");
+    let Some(dir) = crate::logger::dankrealm_dir() else {
+        return (HashMap::new(), default_menu);
+    };
+    let path = dir.join("hud-keybinds.json");
     let Ok(raw) = std::fs::read_to_string(&path) else {
         return (HashMap::new(), default_menu);
     };
@@ -830,7 +833,10 @@ fn save_hud_keybinds(
     keybinds: &HashMap<String, (egui::Key, i32, String)>,
     menu_toggle: &(egui::Key, i32, String),
 ) {
-    let path = crate::dankrealm_dir().join("hud-keybinds.json");
+    let Some(dir) = crate::logger::dankrealm_dir() else {
+        return;
+    };
+    let path = dir.join("hud-keybinds.json");
     let mut feats = serde_json::Map::new();
     for (k, (_, _, name)) in keybinds {
         feats.insert(k.clone(), serde_json::json!(name));

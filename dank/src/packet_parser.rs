@@ -1762,7 +1762,7 @@ impl ProxySession {
         }
         let now = Instant::now();
         if let Some(last) = self.last_loot_swap_at {
-            if now.duration_since(last).as_millis() < 350 {
+            if now.duration_since(last).as_millis() < 550 {
                 return;
             }
         }
@@ -2470,22 +2470,115 @@ fn should_loot_item(item_id: i32, cfg: &ProxyPluginConfig) -> bool {
         if cfg.loot_eggs && name.ends_with(" Egg") {
             return true;
         }
-        if cfg.loot_uts && *bag_type >= 6 {
-            return true;
+        // Exact tiered gear check (strips " SB" suffix): never lets T10-T13/T5-T6 leak into UT filter!
+        if let Some((cat, tier)) = classify_tiered_item(name) {
+            return match cat {
+                GearCategory::Weapon => tier >= cfg.min_weapon_tier,
+                GearCategory::Ability => tier >= cfg.min_ability_tier,
+                GearCategory::Armor => tier >= cfg.min_armor_tier,
+                GearCategory::Ring => tier >= cfg.min_ring_tier,
+            };
         }
-        // Tiered gear heuristic from bag_type when user lowers min_*_tier thresholds:
-        // Pink=1 (low), Purple=2 (mid T7-9), Cyan=4 (T10-12), Red/Top=7
-        let min_gear = cfg.min_weapon_tier.min(cfg.min_armor_tier);
-        let min_acc = cfg.min_ability_tier.min(cfg.min_ring_tier);
-        if *bag_type >= 1 && (min_gear <= 5 || min_acc <= 3) {
-            return true;
-        }
-        if *bag_type >= 2 && (min_gear <= 9 || min_acc <= 4) {
-            return true;
-        }
-        if *bag_type >= 4 && (min_gear <= 12 || min_acc <= 6) {
+        if cfg.loot_uts && *bag_type >= 5 && !is_non_ut_loot(name) {
             return true;
         }
     }
     false
+}
+
+#[derive(Clone, Copy)]
+enum GearCategory {
+    Weapon,
+    Ability,
+    Armor,
+    Ring,
+}
+
+fn is_non_ut_loot(name: &str) -> bool {
+    name.contains("Key")
+        || name.contains("Skin")
+        || name.contains("Dye")
+        || name.contains("Cloth")
+        || name.contains("Mystery")
+        || name.contains("Blueprint")
+        || name.contains("Schematic")
+        || name.contains("Egg")
+        || name.contains("Mark of ")
+        || name.contains("Elixir")
+        || name.contains("Tincture")
+        || name.contains("Effusion")
+        || name.contains("Gumball")
+        || name.contains("Pet Food")
+        || name.contains("Shard")
+        || name == "Unknown Item"
+}
+
+fn classify_tiered_item(raw_name: &str) -> Option<(GearCategory, i32)> {
+    let name = raw_name.strip_suffix(" SB").unwrap_or(raw_name);
+    // Tiered Weapons (T8..T14 + common mid/low)
+    let weapon_tier = match name {
+        "Short Sword" | "Steel Dagger" | "Shortbow" | "Energy Staff" | "Fire Wand" | "Rusty Katana" => Some(0),
+        "Broad Sword" | "Dirk" | "Reinforced Bow" | "Force Wand" | "Staff of Magic" | "Kendo Stick" => Some(1),
+        "Saber" | "Blue Steel Dagger" | "Crossbow" | "Power Wand" | "Firebrand Staff" | "Plain Katana" => Some(2),
+        "Long Sword" | "Dusky Rose Dagger" | "Greywood Bow" | "Missile Wand" | "Comet Staff" | "Thunder Katana" => Some(3),
+        "Falchion" | "Silver Dagger" | "Ironwood Bow" | "Eldritch Wand" | "Serpentine Staff" | "Lineage Katana" => Some(4),
+        "Fire Sword" | "Golden Dagger" | "Fire Bow" | "Hell's Fire Wand" | "Meteor Staff" | "Night Edge" => Some(5),
+        "Glass Sword" | "Obsidian Dagger" | "Double Bow" | "Wand of Dark Magic" | "Slayer Staff" | "Sky Edge" => Some(6),
+        "Golden Sword" | "Poison Fang Dagger" | "Heavy Crossbow" | "Wand of Arcane Flame" | "Avenger Staff" | "Buster Katana" => Some(7),
+        "Ravenheart Sword" | "Mithril Dagger" | "Golden Bow" | "Wand of Death" | "Staff of Destruction" | "Demon Edge" => Some(8),
+        "Dragonsoul Sword" | "Fire Dagger" | "Verdant Bow" | "Wand of Deep Sorcery" | "Staff of Horror" | "Jewel Eye Katana" => Some(9),
+        "Archon Sword" | "Emeraldshard Dagger" | "Bow of Fey Magic" | "Wand of Shadow" | "Staff of Diabolic Secrets" | "Muramasa" => Some(10),
+        "Skysplitter Sword" | "Agateclaw Dagger" | "Bow of Innocent Blood" | "Wand of Ancient Warning" | "Staff of the Astral Knowledge" | "Ichimonji" => Some(11),
+        "Sword of Acclaim" | "Dagger of Foul Malevolence" | "Bow of Covert Havoc" | "Wand of Recompense" | "Staff of the Cosmic Whole" | "Masamune" => Some(12),
+        "Sword of Splendor" | "Dagger of Sinister Deeds" | "Bow of Eternal Frost" | "Wand of Evocation" | "Staff of the Fundamental Core" | "Sadamune" => Some(13),
+        "Sword of Majesty" | "Dagger of Dire Hatred" | "Bow of Mystical Energy" | "Wand of the Fallen" | "Staff of the Vital Unity" | "Kusanagi" => Some(14),
+        _ => None,
+    };
+    if let Some(t) = weapon_tier {
+        return Some((GearCategory::Weapon, t));
+    }
+
+    // Tiered Armors (T7..T15)
+    let armor_tier = match name {
+        "Mithril Chainmail" | "Studded Leather Armor" | "Robe of the Apprentice" => Some(7),
+        "Dragonscale Armor" | "Drake Hide Armor" | "Robe of the Acolyte" => Some(8),
+        "Desolation Armor" | "Roc Leather Armor" | "Robe of the Student" => Some(9),
+        "Vengeance Armor" | "Hippogriff Hide Armor" | "Robe of the Conjurer" => Some(10),
+        "Abyssal Armor" | "Griffon Hide Armor" | "Robe of the Adept" => Some(11),
+        "Acropolis Armor" | "Hydra Skin Armor" | "Robe of the Shadow Magus" => Some(12),
+        "Dominion Armor" | "Wyrmhide Armor" | "Robe of the Grand Sorcerer" => Some(13),
+        "Annihilation Armor" | "Leviathan Armor" | "Robe of the Star Mother" => Some(14),
+        "Mercy's Bane" | "Tenacious Armor" | "Robe of the Eldritch Warlock" => Some(15),
+        _ => None,
+    };
+    if let Some(t) = armor_tier {
+        return Some((GearCategory::Armor, t));
+    }
+
+    // Tiered Rings (T1..T7)
+    if name.starts_with("Ring of Minor ") { return Some((GearCategory::Ring, 1)); }
+    if name.starts_with("Ring of ") && !name.contains("Greater") && !name.contains("Superior") && !name.contains("Paramount") && !name.contains("Exalted") && !name.contains("Unbound") && !name.contains("Boundless") && !name.contains("Decades") && !name.contains("the ") {
+        if matches!(name, "Ring of Attack" | "Ring of Defense" | "Ring of Speed" | "Ring of Vitality" | "Ring of Wisdom" | "Ring of Dexterity" | "Ring of Health" | "Ring of Magic") {
+            return Some((GearCategory::Ring, 1));
+        }
+    }
+    if name.starts_with("Ring of Greater ") { return Some((GearCategory::Ring, 2)); }
+    if name.starts_with("Ring of Superior ") { return Some((GearCategory::Ring, 3)); }
+    if name.starts_with("Ring of Paramount ") { return Some((GearCategory::Ring, 4)); }
+    if name.starts_with("Ring of Exalted ") { return Some((GearCategory::Ring, 5)); }
+    if name.starts_with("Ring of Unbound ") { return Some((GearCategory::Ring, 6)); }
+    if name.starts_with("Ring of Boundless ") { return Some((GearCategory::Ring, 7)); }
+
+    // Tiered Abilities (T4..T7)
+    let ability_tier = match name {
+        "Golden Quiver" | "Golden Helm" | "Golden Shield" | "Seal of the Holy Warrior" | "Cloak of Endless Twilight" | "Nightwing Venom" | "Lifedrinker Skull" | "Dragonstalker Trap" | "Banishment Orb" | "Prism of Phantoms" | "Scepter of Skybolts" | "Ice Star" | "Jade Storm" | "Heroic Lute" | "Regal Mace" | "Imperial Sheath" | "Magic Nova Spell" | "Tome of Divine Favor" => Some(5),
+        "Quiver of Elvish Mastery" | "Helm of the Great General" | "Mithril Shield" | "Seal of the Blessed Champion" | "Cloak of Ghostly Concealment" | "Baneserpent Poison" | "Bloodsucker Skull" | "Giantcatcher Trap" | "Planefetter Orb" | "Prism of Apparitions" | "Scepter of Storms" | "Nightmare Star" | "Ryu's Blade" | "Warchief Lute" | "Mythril Mace" | "Kitsune Sheath" | "Elemental Detonation Spell" | "Tome of Holy Guidance" => Some(6),
+        "Quiver of the Shadows" | "Helm of the Dominator" | "Colossus Shield" | "Seal of the Divine" | "Cloak of the Darkened Sun" | "Toxin of the Viper" | "Skull of the Undead King" | "Trap of the Vile Spirit" | "Orb of Aether" | "Prism of Deception" | "Scepter of Fulmination" | "Star of Enlightenment" | "Wakizashi of Crossing Fires" | "Lute of the High Heavens" | "Mace of the Depths" | "Sheath of the Bloodied" | "Penetrating Blast Spell" | "Tome of the Ancients" => Some(7),
+        _ => None,
+    };
+    if let Some(t) = ability_tier {
+        return Some((GearCategory::Ability, t));
+    }
+
+    None
 }
