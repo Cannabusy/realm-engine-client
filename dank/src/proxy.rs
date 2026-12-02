@@ -165,12 +165,31 @@ async fn handle_connection(client: TcpStream, app: AppHandle) -> io::Result<()> 
     // ── Client → Server: decrypt, inspect HELLO/PLAYERHIT/PLAYERSHOOT, re-encrypt ──
     let c2s_writer = Arc::clone(&c2s_shared);
     let app_c2s = app.clone();
+    let escape_notify = app
+        .try_state::<AppState>()
+        .map(|st| st.inner.lock().unwrap().escape_notify.clone());
     let c2s = tokio::spawn(async move {
         let mut buf = vec![0u8; 65536];
         loop {
-            let n = match client_read.read(&mut buf).await {
-                Ok(0) | Err(_) => break,
-                Ok(n) => n,
+            let n = tokio::select! {
+                res = client_read.read(&mut buf) => match res {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => n,
+                },
+                _ = async {
+                    if let Some(ref notify) = escape_notify {
+                        notify.notified().await;
+                    } else {
+                        std::future::pending::<()>().await;
+                    }
+                } => {
+                    let mut guard = c2s_writer.lock().await;
+                    let pkt = guard.1.build_escape_packet();
+                    if guard.0.write_all(&pkt).await.is_err() {
+                        break;
+                    }
+                    continue;
+                }
             };
 
             let (killaura_origin, log_client) = if let Some(state) = app_c2s.try_state::<AppState>() {
@@ -231,6 +250,51 @@ async fn handle_connection(client: TcpStream, app: AppHandle) -> io::Result<()> 
     eprintln!("[proxy] connection closed");
 
     Ok(())
+}
+
+/// Compute total predicted incoming damage over `horizon_ms`, accounting for
+/// Armor Broken, Exposed, Cursed, and Invulnerable/Invincible status effects.
+pub fn compute_predicted_damage(
+    player: &crate::packet_parser::PlayerState,
+    threats: &crate::ipc_bridge::ThreatSnapshot,
+    horizon_ms: f32,
+) -> i32 {
+    if (player.effects & 0x0240_0000) != 0 {
+        return 0;
+    }
+    let armor_broken = (player.effects & 0x0400_0000) != 0;
+    let exposed = (player.effects2 & 0x0002_0000) != 0;
+    let cursed = (player.effects2 & 0x0000_0040) != 0;
+    let eff_def = if armor_broken {
+        0
+    } else if exposed {
+        (player.def - 20).max(0)
+    } else {
+        player.def
+    };
+
+    let mut incoming_dmg = 0i32;
+    for t in &threats.threats {
+        if t.t_hit_ms >= 0.0 && t.t_hit_ms <= horizon_ms {
+            let raw = t.fallback_damage;
+            let mut applied = if t.fallback_armor_piercing {
+                raw
+            } else {
+                (raw - eff_def).max((raw as f32 * 0.1) as i32)
+            };
+            if cursed {
+                applied = ((applied as f32) * 1.25).ceil() as i32;
+            }
+            incoming_dmg += applied.max(0);
+        }
+    }
+    if threats.ground_raw_damage > 0
+        && threats.ground_t_hit_ms >= 0.0
+        && threats.ground_t_hit_ms <= horizon_ms
+    {
+        incoming_dmg += threats.ground_raw_damage;
+    }
+    incoming_dmg
 }
 
 fn is_safe_zone_map(map_name: &str) -> bool {
@@ -349,24 +413,7 @@ fn process_server_events(
                             if let Some(ref threats) = s.latest_threats {
                                 if threats.received_at.elapsed().as_millis() <= 250 {
                                     let horizon = s.proxy_plugin_config.auto_nexus_pred_time_ms as f32;
-                                    let mut incoming_dmg = 0i32;
-                                    for t in &threats.threats {
-                                        if t.t_hit_ms >= 0.0 && t.t_hit_ms <= horizon {
-                                            let raw = t.fallback_damage;
-                                            let applied = if t.fallback_armor_piercing {
-                                                raw
-                                            } else {
-                                                (raw - player.def).max((raw as f32 * 0.1) as i32)
-                                            };
-                                            incoming_dmg += applied.max(0);
-                                        }
-                                    }
-                                    if threats.ground_raw_damage > 0
-                                        && threats.ground_t_hit_ms >= 0.0
-                                        && threats.ground_t_hit_ms <= horizon
-                                    {
-                                        incoming_dmg += threats.ground_raw_damage;
-                                    }
+                                    let incoming_dmg = compute_predicted_damage(&player, threats, horizon);
                                     predicted_hp -= incoming_dmg as f32;
                                     if incoming_dmg > 0 {
                                         crate::dlog!(

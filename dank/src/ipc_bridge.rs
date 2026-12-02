@@ -543,6 +543,28 @@ fn accept_one_blocking(app: &AppHandle, handle: &BridgeHandle) -> io::Result<()>
                     if let Some(snap) = decode_threats(payload) {
                         let state = app.state::<crate::AppState>();
                         let mut s = state.inner.lock().unwrap();
+                        if s.proxy_plugin_config.auto_nexus_enabled
+                            && s.proxy_plugin_config.auto_nexus_proj_predict
+                        {
+                            if let Some(ref p) = s.proxy_player {
+                                if p.alive && p.max_hp > 0 && !matches!(
+                                    p.map_name.as_str(),
+                                    "Nexus" | "Vault" | "Guild Hall" | "Pet Yard" | "Daily Quest Room" | "Cloth Bazaar"
+                                ) {
+                                    let horizon = s.proxy_plugin_config.auto_nexus_pred_time_ms as f32;
+                                    let incoming = crate::proxy::compute_predicted_damage(p, &snap, horizon);
+                                    let thresh = (p.max_hp as f32)
+                                        * (s.proxy_plugin_config.auto_nexus_hp_pct as f32 / 100.0);
+                                    if incoming > 0 && ((p.hp - incoming) as f32) <= thresh {
+                                        crate::dlog!(
+                                            "[auto-nexus] INSTANT threat-bus escape hp={}/{} incoming={} pred={} thresh={:.0}",
+                                            p.hp, p.max_hp, incoming, p.hp - incoming, thresh
+                                        );
+                                        s.escape_notify.notify_one();
+                                    }
+                                }
+                            }
+                        }
                         s.latest_threats = Some(snap);
                     }
                 }

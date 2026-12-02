@@ -162,6 +162,7 @@ export const PLUGIN_DEFINITIONS: PluginDef[] = [
     id: "auto-ability", name: "Auto Ability", category: "Combat", enabled: false, implType: "hybrid",
     description: "Automatically uses your ability when conditions are met.",
     settings: [
+      { key: "_ui_abilityClassPreset", label: "Class preset", type: "select", default: "0", options: ["Auto (By Class)", "Healer (HP Threshold)", "Self-Buff (Cooldown)", "Targeted DPS"] },
       { key: "autoAbilityMpPct", label: "Minimum MP Left (%)", type: "range", default: 25, min: 0, max: 100, step: 5 },
       { key: "_ui_minEnemyHpPct", label: "Minimum Enemy HP (%)", type: "range", default: 0, min: 0, max: 100, step: 5 },
       { key: "_ui_minAutohealHpPct", label: "Minimum Autoheal HP (%)", type: "range", default: 80, min: 10, max: 100, step: 5 },

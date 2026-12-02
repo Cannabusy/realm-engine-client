@@ -68,6 +68,7 @@ pub struct Inner {
     /// Proxy-side plugin config (glow, anti-debuffs, spoofing, etc.).
     pub proxy_plugin_config: packet_parser::ProxyPluginConfig,
     pub keybinds_dirty: bool,
+    pub escape_notify: std::sync::Arc<tokio::sync::Notify>,
 }
 
 impl Default for Inner {
@@ -91,6 +92,7 @@ impl Default for Inner {
             latest_debug: None,
             proxy_plugin_config: packet_parser::ProxyPluginConfig::default(),
             keybinds_dirty: false,
+            escape_notify: std::sync::Arc::new(tokio::sync::Notify::new()),
         }
     }
 }
@@ -404,6 +406,7 @@ pub fn apply_proxy_plugin_kv(s: &mut Inner, key: &str, value: &serde_json::Value
         "_ui_minEnemyHpPct"         => config.auto_ability_min_enemy_hp_pct = value.as_i64().unwrap_or(0) as i32,
         "_ui_customAbilityCooldownMs" => config.auto_ability_cooldown_ms = value.as_i64().unwrap_or(1000) as i32,
         "_ui_abilityTargetMode"     => config.auto_ability_target_mode = value.as_str().and_then(|s| s.parse().ok()).or_else(|| value.as_i64().map(|v| v as i32)).unwrap_or(2),
+        "_ui_abilityClassPreset"    => config.auto_ability_class_preset = value.as_str().and_then(|s| s.parse().ok()).or_else(|| value.as_i64().map(|v| v as i32)).unwrap_or(0),
         "_ui_healAllies"            => config.auto_ability_heal_allies = value.as_bool().unwrap_or(true),
         "_ui_abilityKey"            => config.auto_ability_key = value.as_str().unwrap_or("RMB").to_string(),
         "_ui_skipScenery" | "_ui_minEnemyGroupSize"

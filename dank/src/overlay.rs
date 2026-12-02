@@ -714,6 +714,7 @@ impl eframe::App for DankOverlayApp {
 
                                 ui.collapsing("Auto Ability", |ui| {
                                     self.checkbox(ui, "Enable Auto Ability", "autoAbilityEnabled");
+                                    self.select_i64(ui, "Class preset", "_ui_abilityClassPreset", &["Auto (By Class)", "Healer (HP Threshold)", "Self-Buff (Cooldown)", "Targeted DPS"], 0);
                                     self.slider_i64(ui, "Minimum MP Left (%)", "autoAbilityMpPct", 0..=100, 25);
                                     self.slider_i64(ui, "Minimum Enemy HP (%)", "_ui_minEnemyHpPct", 0..=100, 0);
                                     self.slider_i64(ui, "Minimum Autoheal HP (%)", "_ui_minAutohealHpPct", 10..=100, 80);

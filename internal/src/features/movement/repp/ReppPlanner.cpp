@@ -150,6 +150,18 @@ float Clearance(Vec2 p, float arrivalMs, float holdMs, const Settings& s, const 
     return best == 9999.f ? 10.f : best;
 }
 
+// Total incoming projectile damage at `p` over the arrival+hold window.
+// Used by the SlideAssist fallback to minimize burst damage when taking a hit is unavoidable.
+float IncomingDamageAt(Vec2 p, float arrivalMs, float holdMs, const Settings& s, const SensorSnapshot& sn)
+{
+    float total = 0.f;
+    for (int i = 0; i < ThreatCount(sn); ++i) {
+        if (ThreatHitsAt(sn.threats[i], p, s, arrivalMs, holdMs))
+            total += std::max(1.f, sn.threats[i].damage);
+    }
+    return total;
+}
+
 // Generalized escape rule: if the player currently overlaps a danger (enemy body
 // or hazard ground) and the candidate strictly reduces that overlap, the move is
 // allowed even though the candidate still registers as "inside".
@@ -344,7 +356,9 @@ PlanResult Evaluate(const PlanRequest& req)
             // prefer the candidate that makes the most progress off the source
             // tile (so a fully-flooded room still steers toward the edge).
             const bool candHazard = s.avoidHazards && Sensors::IsHazardAt(cand.x, cand.y);
+            const float incomingDmg = IncomingDamageAt(cand, arrMs, kArrivalHoldMs, s, sn);
             const float fScore = (candHazard ? 0.f : 1000.f)
+                               - incomingDmg * 10.f
                                + std::clamp(clr, -2.f, 10.f) * 2.f
                                + (playerOnHazard ? Len(Sub(cand, player)) * 3.f : 0.f);
             if (!haveFb || fScore > fbScore) { fallback = c; fbScore = fScore; haveFb = true; }

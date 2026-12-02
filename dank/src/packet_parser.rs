@@ -381,6 +381,7 @@ pub struct ProxyPluginConfig {
     pub auto_ability_safe_zone_pause: bool,
     pub auto_ability_heal_allies: bool,
     pub auto_ability_key: String,
+    pub auto_ability_class_preset: i32,
     // Auto Eat
     pub auto_eat_enabled: bool,
     pub auto_eat_hp_enabled: bool,
@@ -460,6 +461,7 @@ impl Default for ProxyPluginConfig {
             auto_ability_safe_zone_pause: true,
             auto_ability_heal_allies: true,
             auto_ability_key: "RMB".to_string(),
+            auto_ability_class_preset: 0,
             auto_eat_enabled: false,
             auto_eat_hp_enabled: true,
             auto_eat_hp_pct: 40,
@@ -617,6 +619,8 @@ pub struct PlayerState {
     pub backpack: [i32; 16],
     pub quick_slots: [(i32, i32); 3],
     pub skin: i32,
+    pub effects: u32,
+    pub effects2: u32,
     pub alive: bool,
     pub object_type: u16,
     pub server: String,
@@ -653,6 +657,8 @@ impl Default for PlayerState {
             backpack: [-1; 16],
             quick_slots: [(-1, 0); 3],
             skin: 0,
+            effects: 0,
+            effects2: 0,
             alive: false,
             object_type: 0,
             server: String::new(),
@@ -676,6 +682,8 @@ impl PlayerState {
             STAT_WISDOM => self.wis = int_val,
             STAT_DEXTERITY => self.dex = int_val,
             STAT_STARS => self.stars = int_val,
+            STAT_EFFECTS => self.effects = int_val as u32,
+            STAT_EFFECTS2 => self.effects2 = int_val as u32,
             STAT_NAME => self.name = str_val.to_string(),
             STAT_CURRENT_FAME => self.fame = int_val,
             STAT_GUILD_NAME => self.guild = str_val.to_string(),
@@ -1797,6 +1805,7 @@ impl ProxySession {
             || self.player.equipment[1] <= 0
             || self.player.max_mp <= 0
             || self.player.max_hp <= 0
+            || (self.player.effects2 & 0x0001_0000) != 0 // Silenced
         {
             return;
         }
@@ -1812,25 +1821,52 @@ impl ProxySession {
             return;
         }
 
+        // Resolve class preset: 0=Auto, 1=Healer, 2=Self-Buff, 3=Targeted DPS
+        let preset = match self.plugin_config.auto_ability_class_preset {
+            1..=3 => self.plugin_config.auto_ability_class_preset,
+            _ => match self.player.object_type {
+                784 | 799 | 800 => 1, // Priest, Paladin, Necromancer
+                768 | 797 | 804 | 806 | 818 => 2, // Rogue, Warrior, Bard, Ninja, Kensei
+                _ => 3, // Targeted DPS / Debuff
+            },
+        };
+
         let hp_pct = (self.player.hp * 100) / self.player.max_hp;
-        let is_healer = matches!(self.player.object_type, 784 | 799 | 800); // Priest, Paladin, Necromancer
         let px = self.player.x;
         let py = self.player.y;
-        let ally_needs_heal = is_healer && self.plugin_config.auto_ability_heal_allies && self.entities.values().any(|ent| {
-            if !ent.is_player || ent.max_hp <= 0 || ent.hp <= 0 {
-                return false;
+
+        if preset == 1 {
+            let ally_needs_heal = self.plugin_config.auto_ability_heal_allies && self.entities.values().any(|ent| {
+                if !ent.is_player || ent.max_hp <= 0 || ent.hp <= 0 {
+                    return false;
+                }
+                let dx = ent.x - px;
+                let dy = ent.y - py;
+                if dx * dx + dy * dy > 36.0 { // within 6 tiles
+                    return false;
+                }
+                ((ent.hp * 100) / ent.max_hp) < self.plugin_config.auto_ability_min_heal_hp_pct
+            });
+            if hp_pct < self.plugin_config.auto_ability_min_heal_hp_pct || ally_needs_heal {
+                // Necromancer (800) needs an enemy target to lifesteal; Priest/Paladin cast at self
+                if self.player.object_type != 800 {
+                    self.last_ability_at = Some(now);
+                    crate::dlog!("[auto-ability] native heal hp={}/{} ({}%) ally_heal={}",
+                        self.player.hp, self.player.max_hp, hp_pct, ally_needs_heal);
+                    events.push(ParsedEvent::UseAbility(UseAbilityRequest {
+                        slot: 1,
+                        item_id: self.player.equipment[1],
+                        x: px,
+                        y: py,
+                    }));
+                    return;
+                }
+            } else if self.player.object_type == 784 {
+                return;
             }
-            let dx = ent.x - px;
-            let dy = ent.y - py;
-            if dx * dx + dy * dy > 36.0 { // within 6 tiles
-                return false;
-            }
-            ((ent.hp * 100) / ent.max_hp) < self.plugin_config.auto_ability_min_heal_hp_pct
-        });
-        if is_healer && (hp_pct < self.plugin_config.auto_ability_min_heal_hp_pct || ally_needs_heal) {
+        } else if preset == 2 {
+            // Self-Buff classes (Warrior, Rogue, Bard, Ninja, Kensei): cast at self on cooldown
             self.last_ability_at = Some(now);
-            crate::dlog!("[auto-ability] native heal hp={}/{} ({}%) ally_heal={}",
-                self.player.hp, self.player.max_hp, hp_pct, ally_needs_heal);
             events.push(ParsedEvent::UseAbility(UseAbilityRequest {
                 slot: 1,
                 item_id: self.player.equipment[1],
@@ -1839,14 +1875,11 @@ impl ProxySession {
             }));
             return;
         }
-        // For Priest, only cast when below heal HP threshold (don't waste MP at full HP)
-        if self.player.object_type == 784 {
-            return;
-        }
 
-        // Find best enemy target within 10 tiles
+        // Targeted DPS / Necromancer / Paladin offensive cast
         let min_enemy_hp_pct = self.plugin_config.auto_ability_min_enemy_hp_pct;
         let mode = self.plugin_config.auto_ability_target_mode;
+        let max_range_sq = if self.player.object_type == 798 { 25.0_f32 } else { 110.0_f32 }; // Knight 5t, others ~10.5t
         let mut best: Option<(f32, i32, f32, f32)> = None;
         for ent in self.entities.values() {
             if ent.is_player || ent.hp <= 0 || ent.max_hp <= 0 || is_bag_type(ent.object_type) {
@@ -1859,7 +1892,7 @@ impl ProxySession {
             let dx = ent.x - px;
             let dy = ent.y - py;
             let d2 = dx * dx + dy * dy;
-            if d2 > 100.0 {
+            if d2 > max_range_sq {
                 continue;
             }
             let better = match best {
