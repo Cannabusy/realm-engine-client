@@ -19,7 +19,7 @@
 //! - Server → Client: `c91d9eec420160730d825604e0`
 
 use serde::Serialize;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::time::Instant;
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -332,6 +332,7 @@ pub struct ProxyPluginConfig {
     pub strip_projectile_visuals: bool,
     pub hide_other_players: bool,
     pub show_guild_players: bool,
+    pub min_stars_to_show: i32,
     pub ally_player_size: i32,
     pub local_player_size: i32,
     pub pet_visibility: i32, // 0=Show All, 1=Hide Ally, 2=Hide All
@@ -346,6 +347,8 @@ pub struct ProxyPluginConfig {
     pub auto_nexus_burst_guard: bool,
     pub auto_nexus_proj_predict: bool,
     pub auto_nexus_pred_time_ms: i32,
+    pub auto_reconnect_on_nexus: bool,
+    pub suppress_player_hit: bool,
     // Killaura
     pub killaura_enabled: bool,
     pub killaura_rewrite_outbound: bool,
@@ -361,20 +364,30 @@ pub struct ProxyPluginConfig {
     pub public_delay: bool,
     pub loot_hp_pots: bool,
     pub loot_mp_pots: bool,
+    pub overfill_hp_pots: bool,
+    pub overfill_mp_pots: bool,
     pub loot_stat_pots: bool,
     pub loot_uts: bool,
+    pub loot_sts: bool,
     pub loot_marks: bool,
     pub loot_eggs: bool,
+    pub big_portals: bool,
+    pub portal_scale: i32,
     pub min_weapon_tier: i32,
     pub min_ability_tier: i32,
     pub min_armor_tier: i32,
     pub min_ring_tier: i32,
     pub stack_consumables: bool,
+    pub loot_wishlist: Vec<String>,
+    pub loot_blacklist: Vec<String>,
+    pub walk_to_bag_loot: bool,
+    pub walk_to_bag_max_dist: f32,
     // Auto Ability
     pub auto_ability_enabled: bool,
     pub auto_ability_mp_pct: i32,
     pub auto_ability_min_heal_hp_pct: i32,
     pub auto_ability_min_enemy_hp_pct: i32,
+    pub auto_ability_min_enemy_group_size: i32,
     pub auto_ability_cooldown_ms: i32,
     pub auto_ability_target_mode: i32,
     pub auto_ability_self_needs_target: bool,
@@ -382,6 +395,14 @@ pub struct ProxyPluginConfig {
     pub auto_ability_heal_allies: bool,
     pub auto_ability_key: String,
     pub auto_ability_class_preset: i32,
+    pub auto_ability_offset_penetrating_blast: bool,
+    pub auto_ability_mystic_orb_target_self: bool,
+    pub auto_ability_auto_drink_mp_after_quiet: bool,
+    pub auto_ability_show_notifs: bool,
+    pub auto_ability_skip_scenery: bool,
+    pub auto_ability_buff_refresh: bool,
+    pub auto_ability_mundane_safe: bool,
+    pub auto_ability_ignore_cubes: bool,
     // Auto Eat
     pub auto_eat_enabled: bool,
     pub auto_eat_hp_enabled: bool,
@@ -392,13 +413,18 @@ pub struct ProxyPluginConfig {
     pub auto_eat_from_inventory: bool,
     pub auto_eat_from_quickslots: bool,
     pub auto_eat_safe_zone_pause: bool,
+    pub auto_eat_thirsty_safe: bool,
     pub qs_keys: [String; 3],
     // Diagnostics
     pub packet_logger_enabled: bool,
     pub log_server: bool,
     pub log_client: bool,
+    pub packet_dump_hex: bool,
     pub damage_sniffer_enabled: bool,
     pub log_hits: bool,
+    // Anti-AFK
+    pub anti_afk_enabled: bool,
+    pub anti_afk_interval_sec: i32,
 }
 
 impl Default for ProxyPluginConfig {
@@ -418,6 +444,7 @@ impl Default for ProxyPluginConfig {
             strip_projectile_visuals: true,
             hide_other_players: false,
             show_guild_players: true,
+            min_stars_to_show: 0,
             ally_player_size: 100,
             local_player_size: 100,
             pet_visibility: 0,
@@ -430,6 +457,8 @@ impl Default for ProxyPluginConfig {
             auto_nexus_burst_guard: true,
             auto_nexus_proj_predict: true,
             auto_nexus_pred_time_ms: 250,
+            auto_reconnect_on_nexus: false,
+            suppress_player_hit: false,
             killaura_enabled: false,
             killaura_rewrite_outbound: false,
             killaura_spoof_player_pos: true,
@@ -442,19 +471,29 @@ impl Default for ProxyPluginConfig {
             public_delay: false,
             loot_hp_pots: true,
             loot_mp_pots: false,
+            overfill_hp_pots: false,
+            overfill_mp_pots: false,
             loot_stat_pots: true,
             loot_uts: true,
+            loot_sts: true,
             loot_marks: false,
             loot_eggs: false,
+            big_portals: false,
+            portal_scale: 200,
             min_weapon_tier: 14,
             min_ability_tier: 7,
             min_armor_tier: 14,
             min_ring_tier: 7,
             stack_consumables: true,
+            loot_wishlist: Vec::new(),
+            loot_blacklist: Vec::new(),
+            walk_to_bag_loot: false,
+            walk_to_bag_max_dist: 12.0,
             auto_ability_enabled: false,
             auto_ability_mp_pct: 25,
             auto_ability_min_heal_hp_pct: 80,
             auto_ability_min_enemy_hp_pct: 0,
+            auto_ability_min_enemy_group_size: 0,
             auto_ability_cooldown_ms: 1000,
             auto_ability_target_mode: 2,
             auto_ability_self_needs_target: true,
@@ -462,6 +501,14 @@ impl Default for ProxyPluginConfig {
             auto_ability_heal_allies: true,
             auto_ability_key: "RMB".to_string(),
             auto_ability_class_preset: 0,
+            auto_ability_offset_penetrating_blast: false,
+            auto_ability_mystic_orb_target_self: false,
+            auto_ability_auto_drink_mp_after_quiet: false,
+            auto_ability_show_notifs: false,
+            auto_ability_skip_scenery: true,
+            auto_ability_buff_refresh: true,
+            auto_ability_mundane_safe: false,
+            auto_ability_ignore_cubes: false,
             auto_eat_enabled: false,
             auto_eat_hp_enabled: true,
             auto_eat_hp_pct: 40,
@@ -471,12 +518,16 @@ impl Default for ProxyPluginConfig {
             auto_eat_from_inventory: true,
             auto_eat_from_quickslots: true,
             auto_eat_safe_zone_pause: true,
+            auto_eat_thirsty_safe: false,
             qs_keys: ["F".to_string(), "V".to_string(), "C".to_string()],
             packet_logger_enabled: false,
             log_server: true,
             log_client: false,
+            packet_dump_hex: false,
             damage_sniffer_enabled: false,
             log_hits: false,
+            anti_afk_enabled: false,
+            anti_afk_interval_sec: 240,
         }
     }
 }
@@ -531,6 +582,8 @@ const STAT_QUICKSLOT0: u8 = 116;
 // ═══════════════════════════════════════════════════════════════════════════
 
 const PKT_FAILURE: u8 = 0;
+const PKT_TELEPORT: u8 = 1;
+const PKT_PLAYERTEXT: u8 = 9;
 const PKT_NEWTICK: u8 = 10;
 const PKT_SHOWEFFECT: u8 = 11;
 const PKT_USEITEM: u8 = 13;
@@ -549,6 +602,7 @@ const PKT_AOE: u8 = 64;
 const PKT_GOTOACK: u8 = 65;
 const PKT_HELLO: u8 = 74;
 const PKT_DAMAGE: u8 = 75;
+const PKT_QUESTOBJID: u8 = 82;
 const PKT_PLAYERHIT: u8 = 90;
 const PKT_MAPINFO: u8 = 92;
 const PKT_CREATESUCCESS: u8 = 101;
@@ -617,6 +671,7 @@ pub struct PlayerState {
     pub has_backpack: bool,
     pub backpack_tier: i32,
     pub backpack: [i32; 16],
+    pub pet_instance_id: i32,
     pub quick_slots: [(i32, i32); 3],
     pub skin: i32,
     pub effects: u32,
@@ -655,6 +710,7 @@ impl Default for PlayerState {
             has_backpack: false,
             backpack_tier: 0,
             backpack: [-1; 16],
+            pet_instance_id: 0,
             quick_slots: [(-1, 0); 3],
             skin: 0,
             effects: 0,
@@ -696,6 +752,7 @@ impl PlayerState {
                 eprintln!("[parser] HasBackpack = {} (raw={})", self.has_backpack, int_val);
             }
             STAT_SKIN => self.skin = int_val,
+            STAT_PET_INSTANCE_ID => self.pet_instance_id = int_val,
             STAT_BACKPACK_TIER => {
                 self.backpack_tier = int_val;
                 eprintln!("[parser] BackpackTier = {}", int_val);
@@ -747,9 +804,25 @@ pub struct TrackedEntity {
     pub guild: String,
     pub base_size: i32,
     pub bag_slots: [i32; 8],
+    pub effects: u32,
+    pub effects2: u32,
     pub spawned_at: Instant,
     pub is_player: bool,
+    pub stars: i32,
     pub is_pet: bool,
+    pub is_portal: bool,
+    pub pet_instance_id: i32,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PortalInfo {
+    pub object_id: i32,
+    pub object_type: u16,
+    pub name: String,
+    pub x: f32,
+    pub y: f32,
+    pub distance: f32,
 }
 
 #[derive(Debug, Clone)]
@@ -793,6 +866,10 @@ pub enum ParsedEvent {
     NewTick,
     /// Player stats changed (emitted on every UPDATE/NEWTICK that touches our object).
     PlayerUpdate(PlayerState),
+    /// Visible portals in the current map (throttled ~500ms).
+    PortalList(Vec<PortalInfo>),
+    /// Filtered loot-bag pathfinding target (Some((x, y)) to walk, None to clear).
+    WalkToBag(Option<(f32, f32)>),
     /// Entered a new map.
     MapInfo {
         width: i32,
@@ -851,8 +928,28 @@ pub enum ParsedEvent {
         damage: u16,
         kill: bool,
     },
+    /// Outgoing damage dealt by the local player (for Boss-Split DPS analytics).
+    OutgoingDamage {
+        target_id: i32,
+        target_name: String,
+        damage: u16,
+        kill: bool,
+        is_boss: bool,
+    },
     /// Keybind/mouse trigger for Auto-Eat quickslots & Auto-Ability (safe, zero-DC).
     TriggerKeybind(String),
+    /// Proxy-intercepted chat slash command (`/con`, `/goto`, `/tp`, `/pq`, `/loc`, `/recon`, `/follow`).
+    ChatCommand(String),
+    /// Outbound chat message blocked because it contained an IPv4 address.
+    BlockedIpLeak,
+    /// First-seen unhandled packet ID for passive discovery (non-spammy).
+    NewPacketDiscovered {
+        dir: &'static str,
+        id: u8,
+        len: usize,
+        hex: String,
+        ascii: String,
+    },
 }
 
 /// Upsert an integer stat in a stats list. Returns true if modified.
@@ -928,15 +1025,23 @@ pub struct ProxySession {
     /// Pending reconnect target — set when a RECONNECT packet is parsed.
     pub pending_reconnect: Option<ReconnectTarget>,
 
-    /// Auto-loot state: last swap timestamp, cooldown map per (bag_id, bag_slot), and map safety.
+    /// Auto-loot state: last swap timestamp, attempted (entity_id, slot) -> item_id, and map safety.
     last_loot_swap_at: Option<Instant>,
-    swapped_bag_slots: HashMap<(i32, i32), Instant>,
+    swapped_bag_slots: HashMap<(i32, i32), i32>,
     last_ability_at: Option<Instant>,
+    last_ability_succeeded_at: Option<Instant>,
+    last_ability_cast: Option<(i32, i32, Instant)>, // (mp_before, item_id, sent_at)
+    ability_learned_min_mp: HashMap<i32, i32>,       // item_id -> min MP needed
+    ability_learned_cooldown_ms: HashMap<i32, u128>, // item_id -> learned in-game cooldown (ms)
     last_eat_at: Option<Instant>,
+    last_portal_emit_at: Option<Instant>,
+    was_quiet: bool,
     last_anti_lag_sig: (bool, bool, bool, i32, i32, i32),
     pending_antilag_refresh: bool,
     last_tick_id: i32,
+    pub quest_object_id: Option<i32>,
     in_safe_zone: bool,
+    my_pet_object_id: Option<i32>,
     third_quickslot_locked: bool,
     pending_quickslot2_swap_at: Option<Instant>,
     pending_loot_dest: HashMap<i32, Instant>,
@@ -944,6 +1049,7 @@ pub struct ProxySession {
     pending_backpack_swap_at: Option<Instant>,
     ext_backpack_rejected: bool,
     pending_ext_backpack_swap_at: Option<Instant>,
+    seen_unknown_s2c: HashSet<u8>,
 }
 
 /// Target server for a pending RECONNECT.
@@ -978,11 +1084,19 @@ impl ProxySession {
             last_loot_swap_at: None,
             swapped_bag_slots: HashMap::new(),
             last_ability_at: None,
+            last_ability_succeeded_at: None,
+            last_ability_cast: None,
+            ability_learned_min_mp: HashMap::new(),
+            ability_learned_cooldown_ms: HashMap::new(),
             last_eat_at: None,
+            last_portal_emit_at: None,
+            was_quiet: false,
             last_anti_lag_sig: (false, false, true, 100, 100, 0),
             pending_antilag_refresh: false,
             last_tick_id: 0,
+            quest_object_id: None,
             in_safe_zone: false,
+            my_pet_object_id: None,
             third_quickslot_locked: false,
             pending_quickslot2_swap_at: None,
             pending_loot_dest: HashMap::new(),
@@ -990,7 +1104,49 @@ impl ProxySession {
             pending_backpack_swap_at: None,
             ext_backpack_rejected: false,
             pending_ext_backpack_swap_at: None,
+            seen_unknown_s2c: HashSet::new(),
         }
+    }
+
+    pub fn build_reconnect_to_proxy(&mut self, target: &ReconnectTarget, name: &str) -> Vec<u8> {
+        let mut w = PacketWriter::new();
+        w.write_string(name);
+        w.write_string("127.0.0.1");
+        w.write_u16(2050);
+        w.write_i32(target.game_id);
+        w.write_i32(target.key_time);
+        w.write_i16(target.key.len() as i16);
+        w.write_raw(&target.key);
+        let body = w.finish();
+        let total_len = (5 + body.len()) as u32;
+        let mut out_pkt = Vec::with_capacity(total_len as usize);
+        out_pkt.extend_from_slice(&total_len.to_be_bytes());
+        out_pkt.push(PKT_RECONNECT);
+        out_pkt.extend_from_slice(&body);
+        self.client_send_cipher.cipher(&mut out_pkt, 5);
+        out_pkt
+    }
+
+    /// Build a synthetic S->C TEXT (44) packet for local in-game chat feedback.
+    pub fn build_server_text_packet(&mut self, sender: &str, text: &str) -> Vec<u8> {
+        let mut w = PacketWriter::new();
+        w.write_string(sender);
+        w.write_i32(-1);
+        w.write_i16(-1);
+        w.write_byte(0);
+        w.write_string("");
+        w.write_string(text);
+        w.write_string(text);
+        w.write_byte(0);
+        w.write_i32(0);
+        let body = w.finish();
+        let total_len = (5 + body.len()) as u32;
+        let mut out_pkt = Vec::with_capacity(total_len as usize);
+        out_pkt.extend_from_slice(&total_len.to_be_bytes());
+        out_pkt.push(PKT_TEXT);
+        out_pkt.extend_from_slice(&body);
+        self.client_send_cipher.cipher(&mut out_pkt, 5);
+        out_pkt
     }
 
     /// Process raw server→client bytes: decrypt, parse, optionally suppress or
@@ -1021,7 +1177,12 @@ impl ProxySession {
             let body = &pkt[5..];
 
             if self.plugin_config.packet_logger_enabled && self.plugin_config.log_server {
-                crate::dlog!("[pkt-log S→C] id={} len={}", pkt_id, pkt_len);
+                if self.plugin_config.packet_dump_hex {
+                    let (hex, ascii) = format_packet_preview(body);
+                    crate::dlog!("[pkt-log S→C] id={} len={} hex=[{}] ascii=\"{}\"", pkt_id, pkt_len, hex, ascii);
+                } else {
+                    crate::dlog!("[pkt-log S→C] id={} len={}", pkt_id, pkt_len);
+                }
             }
 
             // Parse for world/player state & events.
@@ -1083,6 +1244,15 @@ impl ProxySession {
                     || lower.contains("famazon")
                     || lower.contains("rotmg.club")
                     || lower.contains("oryxshop")
+                    || lower.contains("realmpower")
+                    || lower.contains("realmkings")
+                    || lower.contains("realmstock")
+                    || lower.contains("rotmg.org")
+                    || lower.contains("lifepot")
+                    || lower.contains("oryx.ln")
+                    || lower.contains("realmgods")
+                    || lower.contains("rpgstash")
+                    || lower.contains("realmbags")
                     || (lower.contains("<sprite name=shiny>") && (lower.contains(".gg") || lower.contains("cheap") || lower.contains("services")))
                 {
                     return true;
@@ -1182,6 +1352,7 @@ impl ProxySession {
             || self.plugin_config.spoof_guild
             || self.plugin_config.anti_lag_enabled
             || self.pending_antilag_refresh
+            || self.plugin_config.big_portals
             || (self.plugin_config.auto_loot_enabled && self.plugin_config.big_loot_bags);
         if !needs_stat_rewrite {
             return None;
@@ -1439,9 +1610,16 @@ impl ProxySession {
         } else {
             let ent_opt = self.entities.get(&obj_id);
             let resolved_obj_type = obj_type.or_else(|| ent_opt.map(|e| e.object_type));
-            if self.plugin_config.auto_loot_enabled && self.plugin_config.big_loot_bags {
+            if self.plugin_config.big_loot_bags {
                 if resolved_obj_type.map(|t| should_scale_bag(t, self.plugin_config.bag_scale_filter)).unwrap_or(false) {
                     modified |= upsert_int_stat(&mut stats, STAT_SIZE, self.plugin_config.bag_scale.clamp(50, 300));
+                }
+            }
+            if self.plugin_config.big_portals {
+                let is_portal = ent_opt.map(|e| e.is_portal).unwrap_or(false)
+                    || stats.iter().any(|(id, _, s, _)| *id == STAT_NAME && s.contains("Portal"));
+                if is_portal {
+                    modified |= upsert_int_stat(&mut stats, STAT_SIZE, self.plugin_config.portal_scale.clamp(100, 350));
                 }
             }
             if self.plugin_config.anti_lag_enabled || self.pending_antilag_refresh {
@@ -1454,17 +1632,26 @@ impl ProxySession {
                         .or_else(|| ent_opt.map(|e| e.guild.as_str()))
                         .unwrap_or("");
                     let is_guildmate = !self.player.guild.is_empty() && guild_name == self.player.guild;
+                    let stars = stats.iter()
+                        .find(|(id, _, _, _)| *id == STAT_STARS)
+                        .map(|(_, iv, _, _)| *iv)
+                        .or_else(|| ent_opt.map(|e| e.stars))
+                        .unwrap_or(0);
+                    let hidden_by_stars = self.plugin_config.min_stars_to_show > 0
+                        && stars < self.plugin_config.min_stars_to_show;
                     let base_sz = ent_opt.map(|e| e.base_size).unwrap_or(100);
                     if self.plugin_config.anti_lag_enabled {
                         if is_guildmate {
-                            if !self.plugin_config.show_guild_players && self.plugin_config.hide_other_players {
+                            if !self.plugin_config.show_guild_players
+                                && (self.plugin_config.hide_other_players || hidden_by_stars)
+                            {
                                 modified |= upsert_int_stat(&mut stats, STAT_SIZE, 0);
                             } else if self.plugin_config.ally_player_size != 100 {
                                 modified |= upsert_int_stat(&mut stats, STAT_SIZE, self.plugin_config.ally_player_size);
                             } else if self.pending_antilag_refresh {
                                 modified |= upsert_int_stat(&mut stats, STAT_SIZE, base_sz);
                             }
-                        } else if self.plugin_config.hide_other_players {
+                        } else if self.plugin_config.hide_other_players || hidden_by_stars {
                             modified |= upsert_int_stat(&mut stats, STAT_SIZE, 0);
                         } else if self.pending_antilag_refresh {
                             modified |= upsert_int_stat(&mut stats, STAT_SIZE, base_sz);
@@ -1476,9 +1663,18 @@ impl ProxySession {
                     let is_pet = stats.iter().any(|(id, _, _, _)| matches!(*id, STAT_PET_INSTANCE_ID | 78 | 79 | 81))
                         || ent_opt.map(|e| e.is_pet).unwrap_or(false);
                     if is_pet {
-                        if self.plugin_config.anti_lag_enabled && self.plugin_config.pet_visibility > 0 {
+                        let hide_pet = if self.plugin_config.anti_lag_enabled {
+                            match self.plugin_config.pet_visibility {
+                                2 => true, // Hide All Pets
+                                1 => self.my_pet_object_id != Some(obj_id), // Hide Ally Pets (keep own)
+                                _ => false,
+                            }
+                        } else {
+                            false
+                        };
+                        if hide_pet {
                             modified |= upsert_int_stat(&mut stats, STAT_SIZE, 0);
-                        } else if self.pending_antilag_refresh {
+                        } else if self.pending_antilag_refresh || (self.plugin_config.anti_lag_enabled && self.plugin_config.pet_visibility == 1 && self.my_pet_object_id == Some(obj_id)) {
                             let base_sz = ent_opt.map(|e| e.base_size).unwrap_or(100);
                             modified |= upsert_int_stat(&mut stats, STAT_SIZE, base_sz);
                         }
@@ -1556,8 +1752,25 @@ impl ProxySession {
             PKT_AOE => self.parse_aoe(body, events),
             PKT_GOTO => self.parse_goto(body),
             PKT_DAMAGE => self.parse_damage(body, events),
+            PKT_QUESTOBJID if body.len() >= 4 => {
+                let mut r = PacketReader::new(body);
+                self.quest_object_id = Some(r.read_i32());
+            }
             PKT_FAILURE => { /* TODO: handle failure messages */ }
-            _ => {}
+            PKT_ALLYSHOOT | PKT_SHOWEFFECT | PKT_PONG | PKT_USEITEM | PKT_INVENTORYSWAP | 67 | 69 | 84 | 114 | 120 | 165 | 169 => {}
+            _ => {
+                if self.seen_unknown_s2c.insert(id) {
+                    let (hex, ascii) = format_packet_preview(body);
+                    crate::dlog!("[pkt-scan S→C] NEW id={} len={} hex=[{}] ascii=\"{}\"", id, body.len(), hex, ascii);
+                    events.push(ParsedEvent::NewPacketDiscovered {
+                        dir: "S->C",
+                        id,
+                        len: body.len(),
+                        hex,
+                        ascii,
+                    });
+                }
+            }
         }
     }
 
@@ -1638,23 +1851,53 @@ impl ProxySession {
                     guild: String::new(),
                     base_size: 100,
                     bag_slots: [-1; 8],
+                    effects: 0,
+                    effects2: 0,
                     spawned_at: Instant::now(),
                     is_player: false,
+                    stars: 0,
                     is_pet: false,
+                    is_portal: false,
+                    pet_instance_id: 0,
                 };
                 for (sid, ival, sval, _) in &stats {
                     match *sid {
                         STAT_HP => ent.hp = *ival,
                         STAT_MAX_HP => ent.max_hp = *ival,
+                        STAT_EFFECTS => ent.effects = *ival as u32,
+                        STAT_EFFECTS2 => ent.effects2 = *ival as u32,
                         STAT_SIZE => ent.base_size = *ival,
-                        STAT_NAME => ent.name = sval.clone(),
+                        STAT_NAME => {
+                            if sval.contains("Portal") {
+                                ent.is_portal = true;
+                            }
+                            ent.name = sval.clone();
+                        }
                         STAT_GUILD_NAME => ent.guild = sval.clone(),
-                        STAT_STARS => ent.is_player = true,
-                        STAT_PET_INSTANCE_ID | 78 | 79 | 81 => ent.is_pet = true,
+                        STAT_STARS => {
+                            ent.is_player = true;
+                            ent.stars = *ival;
+                        }
+                        STAT_PET_INSTANCE_ID => {
+                            ent.is_pet = true;
+                            ent.pet_instance_id = *ival;
+                        }
+                        78 | 79 | 81 => ent.is_pet = true,
                         s if s >= STAT_INV0 && s <= STAT_INV0 + 7 => {
                             ent.bag_slots[(s - STAT_INV0) as usize] = *ival;
                         }
                         _ => {}
+                    }
+                }
+                if ent.is_pet {
+                    if self.player.pet_instance_id > 0 && ent.pet_instance_id == self.player.pet_instance_id {
+                        self.my_pet_object_id = Some(obj_id);
+                    } else if self.my_pet_object_id.is_none() && self.player.object_id > 0 {
+                        let dx = ent.x - self.player.x;
+                        let dy = ent.y - self.player.y;
+                        if dx * dx + dy * dy <= 6.25 {
+                            self.my_pet_object_id = Some(obj_id);
+                        }
                     }
                 }
                 self.entities.insert(obj_id, ent);
@@ -1670,6 +1913,33 @@ impl ProxySession {
 
         if found_self {
             events.push(ParsedEvent::PlayerUpdate(self.player.clone()));
+        }
+
+        let now = Instant::now();
+        let should_emit_portals = self.player.object_id > 0
+            && self
+                .last_portal_emit_at
+                .map(|t| now.duration_since(t).as_millis() >= 500)
+                .unwrap_or(true);
+        if should_emit_portals {
+            self.last_portal_emit_at = Some(now);
+            let px = self.player.x;
+            let py = self.player.y;
+            let mut portals: Vec<PortalInfo> = self
+                .entities
+                .values()
+                .filter(|e| e.is_portal && !e.name.is_empty())
+                .map(|e| PortalInfo {
+                    object_id: e.object_id,
+                    object_type: e.object_type,
+                    name: e.name.clone(),
+                    x: e.x,
+                    y: e.y,
+                    distance: ((e.x - px).powi(2) + (e.y - py).powi(2)).sqrt(),
+                })
+                .collect();
+            portals.sort_by(|a, b| a.distance.partial_cmp(&b.distance).unwrap_or(std::cmp::Ordering::Equal));
+            events.push(ParsedEvent::PortalList(portals));
         }
     }
 
@@ -1701,6 +1971,8 @@ impl ProxySession {
                     match *sid {
                         STAT_HP => ent.hp = *ival,
                         STAT_MAX_HP => ent.max_hp = *ival,
+                        STAT_EFFECTS => ent.effects = *ival as u32,
+                        STAT_EFFECTS2 => ent.effects2 = *ival as u32,
                         STAT_NAME => ent.name = sval.clone(),
                         s if s >= STAT_INV0 && s <= STAT_INV0 + 7 => {
                             ent.bag_slots[(s - STAT_INV0) as usize] = *ival;
@@ -1721,13 +1993,52 @@ impl ProxySession {
             events.push(ParsedEvent::PlayerUpdate(self.player.clone()));
         }
 
+        let now = Instant::now();
+        let should_emit_portals = self.player.object_id > 0
+            && self
+                .last_portal_emit_at
+                .map(|t| now.duration_since(t).as_millis() >= 500)
+                .unwrap_or(true);
+        if should_emit_portals {
+            self.last_portal_emit_at = Some(now);
+            let px = self.player.x;
+            let py = self.player.y;
+            let mut portals: Vec<PortalInfo> = self
+                .entities
+                .values()
+                .filter(|e| e.is_portal && !e.name.is_empty())
+                .map(|e| PortalInfo {
+                    object_id: e.object_id,
+                    object_type: e.object_type,
+                    name: e.name.clone(),
+                    x: e.x,
+                    y: e.y,
+                    distance: ((e.x - px).powi(2) + (e.y - py).powi(2)).sqrt(),
+                })
+                .collect();
+            portals.sort_by(|a, b| a.distance.partial_cmp(&b.distance).unwrap_or(std::cmp::Ordering::Equal));
+            events.push(ParsedEvent::PortalList(portals));
+        }
+
         self.maybe_queue_auto_loot(events);
         self.maybe_queue_auto_ability(events);
         self.maybe_queue_auto_eat(events);
     }
 
     fn maybe_queue_auto_eat(&mut self, events: &mut Vec<ParsedEvent>) {
-        if !self.plugin_config.auto_eat_enabled
+        let is_quiet = (self.player.effects & 0x0000_0002) != 0;
+        let quiet_just_cleared = self.was_quiet && !is_quiet;
+        self.was_quiet = is_quiet;
+
+        if self.plugin_config.auto_eat_thirsty_safe {
+            return;
+        }
+
+        let quiet_mp_trigger = quiet_just_cleared
+            && self.plugin_config.auto_ability_enabled
+            && self.plugin_config.auto_ability_auto_drink_mp_after_quiet;
+
+        if (!self.plugin_config.auto_eat_enabled && !quiet_mp_trigger)
             || (self.plugin_config.auto_eat_safe_zone_pause && self.in_safe_zone)
             || self.player.object_id <= 0
             || self.player.max_hp <= 0
@@ -1737,17 +2048,24 @@ impl ProxySession {
         }
         let now = Instant::now();
         let cd_ms = self.plugin_config.auto_eat_cooldown_ms.max(250) as u128;
-        if let Some(last) = self.last_eat_at {
-            if now.duration_since(last).as_millis() < cd_ms {
-                return;
+        if !quiet_mp_trigger {
+            if let Some(last) = self.last_eat_at {
+                if now.duration_since(last).as_millis() < cd_ms {
+                    return;
+                }
             }
         }
 
         let hp_pct = (self.player.hp * 100) / self.player.max_hp;
         let mp_pct = (self.player.mp * 100) / self.player.max_mp;
 
-        let need_hp = self.plugin_config.auto_eat_hp_enabled && hp_pct <= self.plugin_config.auto_eat_hp_pct;
-        let need_mp = self.plugin_config.auto_eat_mp_enabled && mp_pct <= self.plugin_config.auto_eat_mp_pct;
+        let need_hp = self.plugin_config.auto_eat_enabled
+            && self.plugin_config.auto_eat_hp_enabled
+            && hp_pct <= self.plugin_config.auto_eat_hp_pct;
+        let need_mp = (self.plugin_config.auto_eat_enabled
+            && self.plugin_config.auto_eat_mp_enabled
+            && mp_pct <= self.plugin_config.auto_eat_mp_pct)
+            || (quiet_mp_trigger && mp_pct < self.plugin_config.auto_ability_mp_pct.max(25));
 
         let find_slot = |want_hp: bool| -> Option<(i32, i32)> {
             let matches = |id: i32| if want_hp { is_hp_consumable(id) } else { is_mp_consumable(id) };
@@ -1800,19 +2118,72 @@ impl ProxySession {
 
     fn maybe_queue_auto_ability(&mut self, events: &mut Vec<ParsedEvent>) {
         if !self.plugin_config.auto_ability_enabled
+            || self.plugin_config.auto_ability_mundane_safe
             || (self.plugin_config.auto_ability_safe_zone_pause && self.in_safe_zone)
             || self.player.object_id <= 0
             || self.player.equipment[1] <= 0
             || self.player.max_mp <= 0
             || self.player.max_hp <= 0
+            || self.player.x <= 0.0
+            || self.player.y <= 0.0
             || (self.player.effects2 & 0x0001_0000) != 0 // Silenced
         {
             return;
         }
         let now = Instant::now();
-        let cd_ms = self.plugin_config.auto_ability_cooldown_ms.max(250) as u128;
+        let item_id = self.player.equipment[1];
+
+        // Detect whether the previous ability cast succeeded (MP dropped) or failed (MP unchanged).
+        // Dynamically learn BOTH item MP cost and item cooldown per item_id across all classes.
+        let mut failed_backoff_ms: u128 = 0;
+        if let Some((prev_mp, prev_item, sent_at)) = self.last_ability_cast {
+            if prev_item == item_id {
+                if self.player.mp < prev_mp {
+                    self.last_ability_succeeded_at = Some(now);
+                    self.last_ability_cast = None;
+                    if let Some(entry) = self.ability_learned_min_mp.get_mut(&item_id) {
+                        if *entry > prev_mp {
+                            *entry = prev_mp;
+                        }
+                    }
+                } else if now.duration_since(sent_at).as_millis() >= 600 {
+                    let elapsed_from_success = self
+                        .last_ability_succeeded_at
+                        .map(|t| sent_at.saturating_duration_since(t).as_millis());
+                    if let Some(since_ok) = elapsed_from_success.filter(|&ms| ms < 10_000) {
+                        // Failed soon after a successful cast -> item cooldown rejection
+                        let learned_cd = (since_ok + 500).clamp(1500, 10_000);
+                        let cd_entry = self.ability_learned_cooldown_ms.entry(item_id).or_insert(0);
+                        if learned_cd > *cd_entry {
+                            *cd_entry = learned_cd;
+                        }
+                    } else if prev_mp < self.player.max_mp {
+                        // Failed without a recent cast while below max MP -> insufficient MP
+                        let next_min = (prev_mp + 1).min(self.player.max_mp);
+                        let mp_entry = self.ability_learned_min_mp.entry(item_id).or_insert(0);
+                        if next_min > *mp_entry {
+                            *mp_entry = next_min;
+                        }
+                    }
+                    failed_backoff_ms = 2500;
+                }
+            } else {
+                self.last_ability_cast = None;
+                self.last_ability_succeeded_at = None;
+            }
+        }
+
+        let learned_cd_ms = self.ability_learned_cooldown_ms.get(&item_id).copied().unwrap_or(0);
+        let cd_ms = (self.plugin_config.auto_ability_cooldown_ms.max(500) as u128)
+            .max(failed_backoff_ms)
+            .max(learned_cd_ms);
         if let Some(last) = self.last_ability_at {
             if now.duration_since(last).as_millis() < cd_ms {
+                return;
+            }
+        }
+        if let Some(&min_mp) = self.ability_learned_min_mp.get(&item_id) {
+            if self.player.mp < min_mp {
                 return;
             }
         }
@@ -1825,8 +2196,8 @@ impl ProxySession {
         let preset = match self.plugin_config.auto_ability_class_preset {
             1..=3 => self.plugin_config.auto_ability_class_preset,
             _ => match self.player.object_type {
-                784 | 799 | 800 => 1, // Priest, Paladin, Necromancer
-                768 | 797 | 804 | 806 | 818 => 2, // Rogue, Warrior, Bard, Ninja, Kensei
+                784 | 799 | 801 => 1, // Priest (784), Paladin (799), Necromancer (801)
+                768 | 796 | 797 | 806 | 818 => 2, // Rogue (768), Bard (796), Warrior (797), Ninja (806), Kensei (818)
                 _ => 3, // Targeted DPS / Debuff
             },
         };
@@ -1834,6 +2205,13 @@ impl ProxySession {
         let hp_pct = (self.player.hp * 100) / self.player.max_hp;
         let px = self.player.x;
         let py = self.player.y;
+
+        const EFF_INVISIBLE: u32 = 0x0000_1000;
+        const EFF_SPEEDY: u32 = 0x0000_4000;
+        const EFF_HEALING: u32 = 0x0002_0000;
+        const EFF_DAMAGING: u32 = 0x0004_0000;
+        const EFF_BERSERK: u32 = 0x0008_0000;
+        const EFF_NINJA_SPEEDY: u32 = 0x1000_0000;
 
         if preset == 1 {
             let ally_needs_heal = self.plugin_config.auto_ability_heal_allies && self.entities.values().any(|ent| {
@@ -1848,14 +2226,15 @@ impl ProxySession {
                 ((ent.hp * 100) / ent.max_hp) < self.plugin_config.auto_ability_min_heal_hp_pct
             });
             if hp_pct < self.plugin_config.auto_ability_min_heal_hp_pct || ally_needs_heal {
-                // Necromancer (800) needs an enemy target to lifesteal; Priest/Paladin cast at self
-                if self.player.object_type != 800 {
+                // Necromancer (801) needs an enemy target to lifesteal; Priest/Paladin cast at self
+                if self.player.object_type != 801 {
                     self.last_ability_at = Some(now);
-                    crate::dlog!("[auto-ability] native heal hp={}/{} ({}%) ally_heal={}",
-                        self.player.hp, self.player.max_hp, hp_pct, ally_needs_heal);
+                    self.last_ability_cast = Some((self.player.mp, item_id, now));
+                    crate::dlog!("[auto-ability] heal cast item={} mp={}/{} hp={}/{} ally={}",
+                        item_id, self.player.mp, self.player.max_mp, self.player.hp, self.player.max_hp, ally_needs_heal);
                     events.push(ParsedEvent::UseAbility(UseAbilityRequest {
                         slot: 1,
-                        item_id: self.player.equipment[1],
+                        item_id,
                         x: px,
                         y: py,
                     }));
@@ -1863,13 +2242,70 @@ impl ProxySession {
                 }
             } else if self.player.object_type == 784 {
                 return;
+            } else if self.player.object_type == 799 {
+                // Paladin: refresh Damaging/Healing buff at self if expired
+                if self.plugin_config.auto_ability_buff_refresh
+                    && (self.player.effects & (EFF_DAMAGING | EFF_HEALING)) == (EFF_DAMAGING | EFF_HEALING)
+                {
+                    return;
+                }
             }
         } else if preset == 2 {
-            // Self-Buff classes (Warrior, Rogue, Bard, Ninja, Kensei): cast at self on cooldown
+            // Self-Buff classes (Warrior, Rogue, Bard, Ninja, Kensei): respect buff-duration tracking
+            if self.plugin_config.auto_ability_buff_refresh {
+                match self.player.object_type {
+                    768 if (self.player.effects & EFF_INVISIBLE) != 0 => return,
+                    797 if (self.player.effects & EFF_BERSERK) != 0 => return,
+                    806 if (self.player.effects & (EFF_NINJA_SPEEDY | EFF_SPEEDY)) != 0 => return,
+                    _ => {}
+                }
+            }
+            if self.plugin_config.auto_ability_self_needs_target {
+                let has_target = self.entities.values().any(|ent| {
+                    if ent.is_player || ent.hp <= 0 || ent.max_hp <= 0 || is_bag_type(ent.object_type) {
+                        return false;
+                    }
+                    if self.plugin_config.auto_ability_ignore_cubes && is_cube_entity(ent.object_type, &ent.name) {
+                        return false;
+                    }
+                    let dx = ent.x - px;
+                    let dy = ent.y - py;
+                    dx * dx + dy * dy <= 110.0
+                });
+                if !has_target {
+                    return;
+                }
+            }
             self.last_ability_at = Some(now);
+            self.last_ability_cast = Some((self.player.mp, item_id, now));
+            crate::dlog!("[auto-ability] self-buff cast class={} item={} mp={}/{} effects=0x{:08X}",
+                self.player.object_type, item_id, self.player.mp, self.player.max_mp, self.player.effects);
             events.push(ParsedEvent::UseAbility(UseAbilityRequest {
                 slot: 1,
-                item_id: self.player.equipment[1],
+                item_id,
+                x: px,
+                y: py,
+            }));
+            return;
+        }
+
+        // Mystic (803) orb self-target override
+        if self.player.object_type == 803 && self.plugin_config.auto_ability_mystic_orb_target_self {
+            if self.plugin_config.auto_ability_self_needs_target {
+                let has_target = self.entities.values().any(|ent| {
+                    !ent.is_player && ent.hp > 0 && ent.max_hp > 0 && !is_bag_type(ent.object_type)
+                        && ((ent.x - px).powi(2) + (ent.y - py).powi(2)) <= 110.0
+                });
+                if !has_target {
+                    return;
+                }
+            }
+            self.last_ability_at = Some(now);
+            self.last_ability_cast = Some((self.player.mp, item_id, now));
+            crate::dlog!("[auto-ability] mystic self orb item={} mp={}/{}", item_id, self.player.mp, self.player.max_mp);
+            events.push(ParsedEvent::UseAbility(UseAbilityRequest {
+                slot: 1,
+                item_id,
                 x: px,
                 y: py,
             }));
@@ -1877,12 +2313,19 @@ impl ProxySession {
         }
 
         // Targeted DPS / Necromancer / Paladin offensive cast
+        const ENEMY_UNTARGETABLE_MASK: u32 = 0x0020_0000 | 0x0080_0000 | 0x0100_0000; // Stasis | Invincible | Invulnerable
         let min_enemy_hp_pct = self.plugin_config.auto_ability_min_enemy_hp_pct;
         let mode = self.plugin_config.auto_ability_target_mode;
         let max_range_sq = if self.player.object_type == 798 { 25.0_f32 } else { 110.0_f32 }; // Knight 5t, others ~10.5t
         let mut best: Option<(f32, i32, f32, f32)> = None;
         for ent in self.entities.values() {
-            if ent.is_player || ent.hp <= 0 || ent.max_hp <= 0 || is_bag_type(ent.object_type) {
+            if ent.is_player
+                || ent.hp <= 0
+                || ent.max_hp <= 0
+                || is_bag_type(ent.object_type)
+                || (ent.effects & ENEMY_UNTARGETABLE_MASK) != 0
+                || (self.plugin_config.auto_ability_ignore_cubes && is_cube_entity(ent.object_type, &ent.name))
+            {
                 continue;
             }
             let e_hp_pct = (ent.hp * 100) / ent.max_hp;
@@ -1908,8 +2351,19 @@ impl ProxySession {
             }
         }
 
-        let (tx, ty) = match best {
-            Some((_, _, ex, ey)) => (ex, ey),
+        let (mut tx, mut ty) = match best {
+            Some((_, _, ex, ey)) => {
+                if self.plugin_config.auto_ability_min_enemy_group_size > 1 {
+                    let group_count = self.entities.values().filter(|ent| {
+                        !ent.is_player && ent.hp > 0 && ent.max_hp > 0 && !is_bag_type(ent.object_type)
+                            && ((ent.x - ex).powi(2) + (ent.y - ey).powi(2)) <= 12.25
+                    }).count() as i32;
+                    if group_count < self.plugin_config.auto_ability_min_enemy_group_size {
+                        return;
+                    }
+                }
+                (ex, ey)
+            }
             None => {
                 if self.plugin_config.auto_ability_self_needs_target {
                     return;
@@ -1918,10 +2372,19 @@ impl ProxySession {
             }
         };
 
+        // Wizard (782) Penetrating Blast / spell-bomb half-tile alignment offset
+        if self.player.object_type == 782 && self.plugin_config.auto_ability_offset_penetrating_blast {
+            tx += 0.35;
+            ty += 0.35;
+        }
+
         self.last_ability_at = Some(now);
+        self.last_ability_cast = Some((self.player.mp, item_id, now));
+        crate::dlog!("[auto-ability] targeted cast class={} item={} mp={}/{} target=({:.2},{:.2})",
+            self.player.object_type, item_id, self.player.mp, self.player.max_mp, tx, ty);
         events.push(ParsedEvent::UseAbility(UseAbilityRequest {
             slot: 1,
-            item_id: self.player.equipment[1],
+            item_id,
             x: tx,
             y: ty,
         }));
@@ -1941,8 +2404,10 @@ impl ProxySession {
         if last_manual > 0 && now_epoch_ms().saturating_sub(last_manual) < 2000 {
             return;
         }
-        self.swapped_bag_slots.retain(|_, t| now.duration_since(*t).as_millis() < 2500);
         self.pending_loot_dest.retain(|_, t| now.duration_since(*t).as_millis() < 2500);
+        if self.player.x <= 0.0 || self.player.y <= 0.0 {
+            return;
+        }
         if self.player.backpack[..8].iter().any(|&x| x > 0) {
             self.backpack_rejected = false;
             self.pending_backpack_swap_at = None;
@@ -1978,9 +2443,13 @@ impl ProxySession {
         let py = self.player.y;
         let public_delay = self.plugin_config.public_delay;
 
-        // Collect candidate bag & slot that also has a valid destination
+        // Collect candidate bag & slot that also has a valid destination.
+        // Stay within 0.75 tiles (safely inside RotMG's 1.0-tile server pickup radius even with NEWTICK latency).
         let mut chosen: Option<(i32, i32, i32, i32, i32)> = None;
-        let mut best_dist_sq = 0.95_f32 * 0.95_f32;
+        let mut best_dist_sq = 0.75_f32 * 0.75_f32;
+        let walk_enabled = self.plugin_config.walk_to_bag_loot && !self.in_safe_zone;
+        let mut best_walk_dist_sq = self.plugin_config.walk_to_bag_max_dist.clamp(2.0, 40.0).powi(2);
+        let mut walk_target: Option<(f32, f32)> = None;
         for ent in self.entities.values() {
             if !is_bag_type(ent.object_type) {
                 continue;
@@ -1995,26 +2464,36 @@ impl ProxySession {
             let dx = ent.x - px;
             let dy = ent.y - py;
             let dist_sq = dx * dx + dy * dy;
-            if dist_sq > best_dist_sq {
-                continue;
-            }
+            let mut has_wanted_loot = false;
             for slot in 0..8 {
                 let item_id = ent.bag_slots[slot];
                 if item_id <= 0 {
                     continue;
                 }
-                if self.swapped_bag_slots.contains_key(&(ent.object_id, slot as i32)) {
+                if self.swapped_bag_slots.get(&(ent.object_id, slot as i32)) == Some(&item_id) {
                     continue;
                 }
                 if !should_loot_item(item_id, &self.plugin_config) {
                     continue;
                 }
                 if let Some((dest_slot, dest_item)) = self.find_loot_dest(item_id) {
-                    best_dist_sq = dist_sq;
-                    chosen = Some((ent.object_id, slot as i32, item_id, dest_slot, dest_item));
+                    has_wanted_loot = true;
+                    if dist_sq <= best_dist_sq {
+                        best_dist_sq = dist_sq;
+                        chosen = Some((ent.object_id, slot as i32, item_id, dest_slot, dest_item));
+                    }
                     break;
                 }
             }
+            if walk_enabled && has_wanted_loot && dist_sq > 0.65_f32 * 0.65_f32 && dist_sq < best_walk_dist_sq {
+                best_walk_dist_sq = dist_sq;
+                walk_target = Some((ent.x, ent.y));
+            }
+        }
+        if walk_enabled {
+            events.push(ParsedEvent::WalkToBag(walk_target));
+        } else {
+            events.push(ParsedEvent::WalkToBag(None));
         }
 
         let Some((bag_id, bag_slot, bag_item, dest_slot, dest_item)) = chosen else {
@@ -2022,17 +2501,18 @@ impl ProxySession {
             if self.plugin_config.stack_consumables {
                 for i in 0..8 {
                     let slot = 4 + i as i32;
-                    if self.swapped_bag_slots.contains_key(&(self.player.object_id, slot)) {
+                    let id = self.player.inventory[i];
+                    if id <= 0 || self.swapped_bag_slots.get(&(self.player.object_id, slot)) == Some(&id) {
                         continue;
                     }
-                    let id = self.player.inventory[i];
-                    if id > 0 && (is_hp_consumable(id) || is_mp_consumable(id)) {
+                    if is_hp_consumable(id) || is_mp_consumable(id) {
                         if let Some((qslot, qitem)) = self.find_quickslot_dest(id) {
                             if qslot == 1_000_002 && qitem <= 0 {
                                 self.pending_quickslot2_swap_at = Some(now);
                             }
-                            self.swapped_bag_slots.insert((self.player.object_id, slot), now);
+                            self.swapped_bag_slots.insert((self.player.object_id, slot), id);
                             self.last_loot_swap_at = Some(now);
+                            crate::dlog!("[auto-loot] quickslot stack inv slot={} item={} -> slot={}", slot, id, qslot);
                             events.push(ParsedEvent::LootSwap(LootSwapRequest {
                                 x: px,
                                 y: py,
@@ -2047,18 +2527,19 @@ impl ProxySession {
                         }
                     }
                 }
-                if self.player.has_backpack {
+                if self.player.has_backpack && !self.backpack_rejected {
                     let bp_len = (self.player.backpack_tier.clamp(0, 16) as usize).max(8);
                     for i in 0..bp_len {
                         let slot = 12 + i as i32;
-                        if self.swapped_bag_slots.contains_key(&(self.player.object_id, slot)) {
+                        let id = self.player.backpack[i];
+                        if id <= 0 || self.swapped_bag_slots.get(&(self.player.object_id, slot)) == Some(&id) {
                             continue;
                         }
-                        let id = self.player.backpack[i];
-                        if id > 0 && (is_hp_consumable(id) || is_mp_consumable(id)) {
+                        if is_hp_consumable(id) || is_mp_consumable(id) {
                             if let Some((qslot, qitem)) = self.find_quickslot_dest(id) {
-                                self.swapped_bag_slots.insert((self.player.object_id, slot), now);
+                                self.swapped_bag_slots.insert((self.player.object_id, slot), id);
                                 self.last_loot_swap_at = Some(now);
+                                crate::dlog!("[auto-loot] quickslot stack bp slot={} item={} -> slot={}", slot, id, qslot);
                                 events.push(ParsedEvent::LootSwap(LootSwapRequest {
                                     x: px,
                                     y: py,
@@ -2078,7 +2559,7 @@ impl ProxySession {
             return;
         };
 
-        self.swapped_bag_slots.insert((bag_id, bag_slot), now);
+        self.swapped_bag_slots.insert((bag_id, bag_slot), bag_item);
         self.pending_loot_dest.insert(dest_slot, now);
         if dest_slot >= 12 && dest_slot < 20 {
             self.pending_backpack_swap_at = Some(now);
@@ -2104,6 +2585,12 @@ impl ProxySession {
             if let Some(d) = self.find_quickslot_dest(bag_item) {
                 return Some(d);
             }
+        }
+        if is_hp_consumable(bag_item) && !self.plugin_config.overfill_hp_pots {
+            return None;
+        }
+        if is_mp_consumable(bag_item) && !self.plugin_config.overfill_mp_pots {
+            return None;
         }
         for i in 0..8 {
             let slot = 4 + i as i32;
@@ -2132,8 +2619,9 @@ impl ProxySession {
         // (RotMG rejects putting a duplicate item type into a second quickslot).
         for (idx, &(qid, qty)) in self.player.quick_slots.iter().enumerate() {
             if qid == item_id {
-                return if qty < 6 {
-                    Some((1_000_000 + idx as i32, qid))
+                let qslot = 1_000_000 + idx as i32;
+                return if qty < 6 && !self.pending_loot_dest.contains_key(&qslot) {
+                    Some((qslot, qid))
                 } else {
                     None
                 };
@@ -2144,8 +2632,9 @@ impl ProxySession {
             if idx == 2 && self.third_quickslot_locked {
                 continue;
             }
-            if qid <= 0 {
-                return Some((1_000_000 + idx as i32, -1));
+            let qslot = 1_000_000 + idx as i32;
+            if qid <= 0 && !self.pending_loot_dest.contains_key(&qslot) {
+                return Some((qslot, -1));
             }
         }
         None
@@ -2163,13 +2652,18 @@ impl ProxySession {
         self.projectiles.clear();
         self.swapped_bag_slots.clear();
         self.pending_loot_dest.clear();
+        self.my_pet_object_id = None;
+        self.last_ability_cast = None;
+        self.last_ability_succeeded_at = None;
+        self.last_portal_emit_at = None;
+        self.quest_object_id = None;
         self.backpack_rejected = false;
         self.pending_backpack_swap_at = None;
         self.ext_backpack_rejected = false;
         self.pending_ext_backpack_swap_at = None;
         self.in_safe_zone = matches!(
             name.as_str(),
-            "Nexus" | "Vault" | "Pet Yard" | "Daily Quest Room" | "Cloth Bazaar"
+            "Nexus" | "Vault" | "Pet Yard" | "Daily Quest Room" | "Daily Login Room" | "Cloth Bazaar"
         ) || name.starts_with("Guild Hall");
 
         self.player.map_name = if display_name.is_empty() {
@@ -2275,6 +2769,20 @@ impl ProxySession {
                 crate::dlog!("[dmg-sniffer] incoming from {} dmg={} kill={}", source, dmg, kill);
             }
             events.push(ParsedEvent::IncomingDamage { source, damage: dmg, kill });
+        } else if attacker_id == self.player.object_id && self.player.object_id > 0 && target_id != self.player.object_id && dmg > 0 {
+            let (target_name, is_boss) = self.entities.get(&target_id)
+                .map(|e| {
+                    let n = if e.name.is_empty() { format!("Enemy #{}", target_id) } else { e.name.clone() };
+                    (n, e.max_hp >= 5000)
+                })
+                .unwrap_or_else(|| (format!("Enemy #{}", target_id), false));
+            events.push(ParsedEvent::OutgoingDamage {
+                target_id,
+                target_name,
+                damage: dmg,
+                kill,
+                is_boss,
+            });
         }
     }
 
@@ -2401,6 +2909,7 @@ pub struct ClientPacketSession {
     client_buf: Vec<u8>,
     pub last_client_time: i32,
     pub last_client_time_at: Option<Instant>,
+    seen_unknown_c2s: HashSet<u8>,
 }
 
 impl ClientPacketSession {
@@ -2411,6 +2920,7 @@ impl ClientPacketSession {
             client_buf: Vec::with_capacity(65536),
             last_client_time: 0,
             last_client_time_at: None,
+            seen_unknown_c2s: HashSet::new(),
         }
     }
 
@@ -2428,6 +2938,8 @@ impl ClientPacketSession {
         raw: &[u8],
         killaura_origin: Option<(f32, f32, bool)>,
         log_client: bool,
+        dump_hex: bool,
+        suppress_player_hit: bool,
     ) -> (Vec<u8>, Vec<ParsedEvent>) {
         self.client_buf.extend_from_slice(raw);
         let mut events = Vec::new();
@@ -2453,11 +2965,48 @@ impl ClientPacketSession {
             let body = &pkt[5..];
 
             if log_client {
-                crate::dlog!("[pkt-log C→S] id={} len={}", pkt_id, pkt_len);
+                if dump_hex {
+                    let (hex, ascii) = format_packet_preview(body);
+                    crate::dlog!("[pkt-log C→S] id={} len={} hex=[{}] ascii=\"{}\"", pkt_id, pkt_len, hex, ascii);
+                } else {
+                    crate::dlog!("[pkt-log C→S] id={} len={}", pkt_id, pkt_len);
+                }
+            }
+
+            if !matches!(
+                pkt_id,
+                PKT_TELEPORT | PKT_PLAYERTEXT | PKT_USEITEM | PKT_PLAYERSHOOT | PKT_PONG
+                | 47 | PKT_INVENTORYSWAP | 61 | PKT_MOVE | PKT_GOTOACK | PKT_HELLO
+                | 81 | PKT_PLAYERHIT | PKT_ESCAPE | 122
+            ) && self.seen_unknown_c2s.insert(pkt_id) {
+                let (hex, ascii) = format_packet_preview(body);
+                crate::dlog!("[pkt-scan C→S] NEW id={} len={} hex=[{}] ascii=\"{}\"", pkt_id, body.len(), hex, ascii);
+                events.push(ParsedEvent::NewPacketDiscovered {
+                    dir: "C->S",
+                    id: pkt_id,
+                    len: body.len(),
+                    hex,
+                    ascii,
+                });
             }
 
             if pkt_id == PKT_HELLO {
                 events.push(ParsedEvent::ClientHello);
+            } else if pkt_id == PKT_PLAYERTEXT {
+                let mut r = PacketReader::new(body);
+                let text = r.read_string();
+                let trimmed = text.trim();
+                if !trimmed.starts_with('/') && contains_ipv4(trimmed) {
+                    events.push(ParsedEvent::BlockedIpLeak);
+                    continue;
+                }
+                if trimmed.starts_with('/') {
+                    let cmd = trimmed.split_whitespace().next().unwrap_or("").to_ascii_lowercase();
+                    if matches!(cmd.as_str(), "/con" | "/goto" | "/tp" | "/pq" | "/loc" | "/recon" | "/follow") {
+                        events.push(ParsedEvent::ChatCommand(trimmed.to_string()));
+                        continue;
+                    }
+                }
             } else if (pkt_id == PKT_PLAYERSHOOT || pkt_id == PKT_USEITEM || pkt_id == PKT_INVENTORYSWAP || pkt_id == PKT_GOTOACK) && body.len() >= 4 {
                 let mut r = PacketReader::new(body);
                 self.last_client_time = r.read_i32();
@@ -2476,6 +3025,9 @@ impl ClientPacketSession {
                 let bullet_id = r.read_u16();
                 let owner_id = r.read_i32();
                 events.push(ParsedEvent::PlayerHit { bullet_id, owner_id });
+                if suppress_player_hit {
+                    continue;
+                }
             } else if pkt_id == PKT_PLAYERSHOOT {
                 if let Some((ox, oy, spoof_player_pos)) = killaura_origin {
                     if let Some(new_body) = Self::rewrite_playershoot(body, ox, oy, spoof_player_pos) {
@@ -2574,18 +3126,38 @@ impl ClientPacketSession {
         self.server_send_cipher.cipher(&mut pkt, 5);
         pkt
     }
+
+    /// Build an encrypted TELEPORT (1) packet to a target player.
+    pub fn build_teleport_packet(&mut self, object_id: i32, name: &str) -> Vec<u8> {
+        let mut w = PacketWriter::new();
+        w.write_i32(object_id);
+        w.write_string(name);
+        let body = w.finish();
+        let total_len = (5 + body.len()) as u32;
+        let mut pkt = Vec::with_capacity(total_len as usize);
+        pkt.extend_from_slice(&total_len.to_be_bytes());
+        pkt.push(PKT_TELEPORT);
+        pkt.extend_from_slice(&body);
+        self.server_send_cipher.cipher(&mut pkt, 5);
+        pkt
+    }
+}
+
+fn contains_ipv4(text: &str) -> bool {
+    text.split(|c: char| !(c.is_ascii_digit() || c == '.'))
+        .any(|tok| tok.trim_matches('.').parse::<std::net::Ipv4Addr>().is_ok())
 }
 
 fn is_bag_type(obj_type: u16) -> bool {
     matches!(
         obj_type,
         1280 | 1281 | 1283 | 1286 | 1287 | 1288 | 1289 | 1291 | 1292 | 1294 | 1295 | 1296
-        | 1708 | 1709 | 1710 | 1722 | 1723 | 1724 | 1725 | 1726 | 1727 | 1728 | 8239
+        | 1708 | 1709 | 1710 | 1722 | 1723 | 1724 | 1725 | 1726 | 1727 | 1728 | 7390 | 8239 | 43144
     )
 }
 
 fn is_public_bag_type(obj_type: u16) -> bool {
-    matches!(obj_type, 1280 | 1281 | 1286 | 1709 | 1710 | 8239)
+    matches!(obj_type, 1280 | 1281 | 1286 | 1709 | 1710 | 7390 | 8239)
 }
 
 fn should_scale_bag(obj_type: u16, filter: i32) -> bool {
@@ -2607,6 +3179,31 @@ fn should_scale_bag(obj_type: u16, filter: i32) -> bool {
     }
 }
 
+fn format_packet_preview(body: &[u8]) -> (String, String) {
+    let slice = &body[..body.len().min(64)];
+    let mut hex = String::with_capacity(slice.len() * 3);
+    let mut ascii = String::with_capacity(slice.len());
+    for (i, &b) in slice.iter().enumerate() {
+        if i > 0 {
+            hex.push(' ');
+        }
+        use std::fmt::Write;
+        let _ = write!(hex, "{:02X}", b);
+        ascii.push(if b.is_ascii_graphic() || b == b' ' { b as char } else { '.' });
+    }
+    if body.len() > 64 {
+        hex.push_str(" ...");
+    }
+    (hex, ascii)
+}
+
+pub fn item_name_by_id(item_id: i32) -> String {
+    item_catalog()
+        .get(&item_id)
+        .map(|(name, _)| name.clone())
+        .unwrap_or_else(|| format!("Item #{}", item_id))
+}
+
 fn item_catalog() -> &'static HashMap<i32, (String, u8)> {
     static CATALOG: std::sync::OnceLock<HashMap<i32, (String, u8)>> = std::sync::OnceLock::new();
     CATALOG.get_or_init(|| {
@@ -2626,6 +3223,13 @@ fn item_catalog() -> &'static HashMap<i32, (String, u8)> {
     })
 }
 
+fn is_cube_entity(obj_type: u16, name: &str) -> bool {
+    obj_type == 0x0916
+        || (0x0d59..=0x0d5c).contains(&obj_type)
+        || (0x562d..=0x5632).contains(&obj_type)
+        || name.contains("Cube")
+}
+
 fn is_hp_consumable(item_id: i32) -> bool {
     if matches!(
         item_id,
@@ -2634,6 +3238,8 @@ fn is_hp_consumable(item_id: i32) -> bool {
         | 2836 | 2837 | 2838 | 2839 | 2632 | 2633 | 2689 // Elixir of Health 1..7
         | 3171 | 3174 // Red Gumball, Green Gumball
         | 3268 | 3269 | 3270 | 3271 | 3272 | 3273 | 3274 | 3275 // Food consumables
+        | 16874 | 2868 | 2870 | 2872 | 2874 | 2876 | 3163 | 3164 | 3265 | 3267 // Seasonal/special HP consumables
+        | 9077 | 10243 | 10244 | 48156..=48159 | 28901 | 48095 | 23863 | 44495 // Additional valid HP pots
     ) {
         return true;
     }
@@ -2662,13 +3268,40 @@ fn is_mp_consumable(item_id: i32) -> bool {
     false
 }
 
+fn item_matches_list(item_id: i32, name_opt: Option<&str>, list: &[String]) -> bool {
+    if list.is_empty() {
+        return false;
+    }
+    let id_str = item_id.to_string();
+    let lower_name = name_opt.map(|n| n.to_ascii_lowercase());
+    for pat in list {
+        if pat == &id_str {
+            return true;
+        }
+        if let Some(ref ln) = lower_name {
+            if ln.contains(pat.as_str()) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 fn should_loot_item(item_id: i32, cfg: &ProxyPluginConfig) -> bool {
+    let catalog_entry = item_catalog().get(&item_id);
+    let item_name = catalog_entry.map(|(n, _)| n.as_str());
+    if item_matches_list(item_id, item_name, &cfg.loot_blacklist) {
+        return false;
+    }
+    if item_matches_list(item_id, item_name, &cfg.loot_wishlist) {
+        return true;
+    }
     // HP potions
-    if matches!(item_id, 2594 | 2736) {
+    if matches!(item_id, 2594 | 2736 | 2795) {
         return cfg.loot_hp_pots;
     }
     // MP potions
-    if matches!(item_id, 2595 | 2781) {
+    if matches!(item_id, 2595 | 2781 | 2796) {
         return cfg.loot_mp_pots;
     }
     // Stat potions (Attack, Defense, Speed, Vitality, Wisdom, Dexterity + SB + Greater + Mystery)
@@ -2699,7 +3332,7 @@ fn should_loot_item(item_id: i32, cfg: &ProxyPluginConfig) -> bool {
                 GearCategory::Ring => tier >= cfg.min_ring_tier,
             };
         }
-        if cfg.loot_uts && *bag_type >= 5 && !is_non_ut_loot(name) {
+        if (cfg.loot_uts || cfg.loot_sts) && *bag_type >= 5 && !is_non_ut_loot(name) {
             return true;
         }
     }
@@ -2744,14 +3377,22 @@ fn classify_tiered_item(raw_name: &str) -> Option<(GearCategory, i32)> {
         "Falchion" | "Silver Dagger" | "Ironwood Bow" | "Eldritch Wand" | "Serpentine Staff" | "Lineage Katana" => Some(4),
         "Fire Sword" | "Golden Dagger" | "Fire Bow" | "Hell's Fire Wand" | "Meteor Staff" | "Night Edge" => Some(5),
         "Glass Sword" | "Obsidian Dagger" | "Double Bow" | "Wand of Dark Magic" | "Slayer Staff" | "Sky Edge" => Some(6),
-        "Golden Sword" | "Poison Fang Dagger" | "Heavy Crossbow" | "Wand of Arcane Flame" | "Avenger Staff" | "Buster Katana" => Some(7),
-        "Ravenheart Sword" | "Mithril Dagger" | "Golden Bow" | "Wand of Death" | "Staff of Destruction" | "Demon Edge" => Some(8),
-        "Dragonsoul Sword" | "Fire Dagger" | "Verdant Bow" | "Wand of Deep Sorcery" | "Staff of Horror" | "Jewel Eye Katana" => Some(9),
-        "Archon Sword" | "Emeraldshard Dagger" | "Bow of Fey Magic" | "Wand of Shadow" | "Staff of Diabolic Secrets" | "Muramasa" => Some(10),
-        "Skysplitter Sword" | "Agateclaw Dagger" | "Bow of Innocent Blood" | "Wand of Ancient Warning" | "Staff of the Astral Knowledge" | "Ichimonji" => Some(11),
-        "Sword of Acclaim" | "Dagger of Foul Malevolence" | "Bow of Covert Havoc" | "Wand of Recompense" | "Staff of the Cosmic Whole" | "Masamune" => Some(12),
-        "Sword of Splendor" | "Dagger of Sinister Deeds" | "Bow of Eternal Frost" | "Wand of Evocation" | "Staff of the Fundamental Core" | "Sadamune" => Some(13),
-        "Sword of Majesty" | "Dagger of Dire Hatred" | "Bow of Mystical Energy" | "Wand of the Fallen" | "Staff of the Vital Unity" | "Kusanagi" => Some(14),
+        "Golden Sword" | "Poison Fang Dagger" | "Heavy Crossbow" | "Wand of Arcane Flame" | "Avenger Staff" | "Buster Katana"
+        | "Gilded Flail" | "Royal Blades" | "Hunter's Longbow" | "Morning Star of Mystic Light" | "Spellblade of Decimation" | "Cloudstrike Tachi" => Some(7),
+        "Ravenheart Sword" | "Mithril Dagger" | "Golden Bow" | "Wand of Death" | "Staff of Destruction" | "Demon Edge"
+        | "Champion's Flail" | "Blazing Blades" | "Gilded Longbow" | "Morning Star of Silent Mourning" | "Spellblade of Nightmares" | "Devilbane Tachi" => Some(8),
+        "Dragonsoul Sword" | "Fire Dagger" | "Verdant Bow" | "Wand of Deep Sorcery" | "Staff of Horror" | "Jewel Eye Katana"
+        | "Drakerider's Flail" | "Garnet Blades" | "Emerald Longbow" | "Morning Star of Hidden Secrets" | "Spellblade of Arcane Magic" | "Darksteel Tachi" => Some(9),
+        "Archon Sword" | "Emeraldshard Dagger" | "Bow of Fey Magic" | "Wand of Shadow" | "Staff of Diabolic Secrets" | "Muramasa"
+        | "Infernal Flail" | "Verdant Blades" | "Mystic Longbow" | "Morning Star of the Night" | "Spellblade of Corrupt Premonitions" | "Dragonbone Tachi" => Some(10),
+        "Skysplitter Sword" | "Agateclaw Dagger" | "Bow of Innocent Blood" | "Wand of Ancient Warning" | "Staff of the Astral Knowledge" | "Ichimonji"
+        | "Mithril Flail" | "Occult Blades" | "Crimson Longbow" | "Morning Star of Harrowing Memories" | "Spellblade of Starry Insight" | "Accursed Tachi" => Some(11),
+        "Sword of Acclaim" | "Dagger of Foul Malevolence" | "Bow of Covert Havoc" | "Wand of Recompense" | "Staff of the Cosmic Whole" | "Masamune"
+        | "Celebrant Flail" | "Bloodshed Blades" | "Longbow of the Endless Sky" | "Morning Star of Repentance" | "Spellblade of the Sun" | "Skyslash Tachi" => Some(12),
+        "Sword of Splendor" | "Dagger of Sinister Deeds" | "Bow of Eternal Frost" | "Wand of Evocation" | "Staff of the Fundamental Core" | "Sadamune"
+        | "Divine Flail" | "Moonstone Blades" | "Longbow of the Morning Spirit" | "Morning Star of Conjuration" | "Spellblade of the Heavens Light" | "Sunset Tachi" => Some(13),
+        "Sword of Majesty" | "Dagger of Dire Hatred" | "Bow of Mystical Energy" | "Wand of the Fallen" | "Staff of the Vital Unity" | "Kusanagi"
+        | "Gravelord's Flail" | "Soulforged Blades" | "Longbow of the Midnight Diamond" | "Morning Star of Reckoning" | "Spellblade of the Everlasting Death" | "Godslayer Tachi" => Some(14),
         _ => None,
     };
     if let Some(t) = weapon_tier {

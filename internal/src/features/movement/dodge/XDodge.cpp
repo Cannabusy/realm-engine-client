@@ -94,6 +94,7 @@ static constexpr uint8_t kSevWallFringe = 150; // wall-adjacent (graded, < block
 static std::atomic<bool> g_wallAvoidEnabled{ true };
 
 static uint8_t g_danger[kMaxT + 1][kSide][kSide];   // 8 125 bytes
+static uint16_t g_dmg[3][kSide][kSide];              // 3 750 bytes (short-horizon damage sum for boxed-in fallback)
 
 // BFS visited + parent (for path tracing back to t=1)
 // prev[t][gx][gy] = {prev_gx, prev_gy} — sentinel {127,127} = unvisited
@@ -690,6 +691,7 @@ static void BuildGrid(const std::vector<WorldProjectile>& projs, float px, float
     g_originX = px - kRad * kCell;
     g_originY = py - kRad * kCell;
     std::memset(g_danger, 0, sizeof(g_danger));
+    std::memset(g_dmg, 0, sizeof(g_dmg));
 
     // ── Walkability (time-independent, cached) ────────────────────────────
     // IsWalkPositionBlocked already expands for the player's 0.2285-tile
@@ -763,10 +765,16 @@ static void BuildGrid(const std::vector<WorldProjectile>& projs, float px, float
             const int g0y = std::max(0, c0y), g1y = std::min(kSide - 1, c1y);
 
             // Core: max-combine to lethal (only ever raises a cell).
+            const uint32_t projDmg = static_cast<uint32_t>(b.damage > 0 ? b.damage : 1);
             for (int gx = g0x; gx <= g1x; ++gx)
-                for (int gy = g0y; gy <= g1y; ++gy)
+                for (int gy = g0y; gy <= g1y; ++gy) {
                     if (g_danger[t][gx][gy] < kSevLethal)
                         g_danger[t][gx][gy] = kSevLethal;
+                    if (t <= 2) {
+                        const uint32_t sum = static_cast<uint32_t>(g_dmg[t][gx][gy]) + projDmg;
+                        g_dmg[t][gx][gy] = static_cast<uint16_t>(sum > 65535u ? 65535u : sum);
+                    }
+                }
 
             // Fringe: sparse +kFringeCells dilation ring around the core,
             // graded (< kSevBlock). BFS never sees it (reflex unchanged);
@@ -1194,20 +1202,26 @@ static bool FallbackScan(int pGX, int pGY)
     // scan keeps it cheap. Horizon is small so we choose by what hurts NOW,
     // not by speculative future danger.
     constexpr int kLeastBadHorizon = 2;
-    int   lbGX = -1, lbGY = -1;
-    int   bestSev = 0;
-    float bestN   = 0.f;
-    bool  haveBest = false;
+    int      lbGX = -1, lbGY = -1;
+    uint32_t bestDmg = 0;
+    int      bestSev = 0;
+    float    bestN   = 0.f;
+    bool     haveBest = false;
     for (int d = 0; d < kNDirs; ++d) {
         const int gx = pGX + kDx[d], gy = pGY + kDy[d];
         if (gx < 0 || gx >= kSide || gy < 0 || gy >= kSide) continue;
         if (g_walkBlocked[gx][gy]) continue;   // walls are hard-no, hits are not
+        uint32_t dmgSum = 0;
         int sev = 0;
         const int tEnd = std::min(kMaxT - 1, kLeastBadHorizon);
-        for (int t = 0; t <= tEnd; ++t) sev += g_danger[t][gx][gy];
+        for (int t = 0; t <= tEnd; ++t) {
+            sev += g_danger[t][gx][gy];
+            if (t <= 2) dmgSum += g_dmg[t][gx][gy];
+        }
         const float n = static_cast<float>((kDx[d] != 0) + (kDy[d] != 0));   // 1 = orthogonal, 2 = diag
-        if (!haveBest || sev < bestSev || (sev == bestSev && n < bestN)) {
-            haveBest = true; bestSev = sev; bestN = n; lbGX = gx; lbGY = gy;
+        if (!haveBest || dmgSum < bestDmg ||
+            (dmgSum == bestDmg && (sev < bestSev || (sev == bestSev && n < bestN)))) {
+            haveBest = true; bestDmg = dmgSum; bestSev = sev; bestN = n; lbGX = gx; lbGY = gy;
         }
     }
     if (lbGX < 0) return false; // surrounded by walls AND lethal — give up

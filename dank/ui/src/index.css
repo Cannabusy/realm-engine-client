@@ -132,8 +132,10 @@ html, body, #root {
 
 .titlebar-drag {
   flex: 1;
+  position: relative;
   display: flex;
   align-items: center;
+  justify-content: center;
   padding: 0 16px;
   height: 100%;
 }
@@ -144,10 +146,19 @@ html, body, #root {
   gap: 8px;
 }
 
-.titlebar-leaf {
+.titlebar-leaf-corner {
+  position: absolute;
+  left: 10px;
+  top: 50%;
+  transform: translateY(-50%);
   color: var(--kush);
   display: flex;
   align-items: center;
+}
+
+.titlebar-leaf-corner svg {
+  width: 24px;
+  height: 24px;
 }
 
 .titlebar-title {
@@ -246,7 +257,6 @@ html, body, #root {
 .nav-item.active {
   color: var(--kush);
   background: color-mix(in srgb, var(--kush) 12%, transparent);
-  box-shadow: inset 3px 0 0 var(--kush);
 }
 
 .nav-spacer {
@@ -271,7 +281,7 @@ html, body, #root {
 .topbar {
   display: flex;
   align-items: center;
-  padding: 8px 16px;
+  padding: 6px 12px;
   border-bottom: 1px solid var(--line);
   background: color-mix(in srgb, var(--panel-2) 60%, transparent);
   min-height: 48px;
@@ -375,9 +385,9 @@ html, body, #root {
 .card {
   background: var(--panel);
   border: 1px solid var(--line);
-  border-radius: 14px;
-  padding: 16px;
-  margin-bottom: 12px;
+  border-radius: 10px;
+  padding: 12px;
+  margin-bottom: 10px;
 }
 
 .card-grow {
@@ -502,7 +512,7 @@ html, body, #root {
 .home-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 12px;
+  gap: 10px;
   min-height: 100%;
 }
 
@@ -861,8 +871,9 @@ html, body, #root {
 }
 
 .plugin-sidebar {
-  width: 320px;
-  min-width: 260px;
+  width: 50%;
+  flex: 1;
+  min-width: 0;
   border-right: 1px solid var(--line);
   display: flex;
   flex-direction: column;
@@ -930,7 +941,9 @@ html, body, #root {
 }
 
 .plugin-detail {
+  width: 50%;
   flex: 1;
+  min-width: 0;
   padding: 20px;
   overflow-y: auto;
 }
@@ -986,11 +999,21 @@ html, body, #root {
    SETTINGS ROWS
    ═══════════════════════════════════════════════════════════════════════════ */
 
+.setting-bool-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 16px;
+}
+
+.setting-bool-grid .setting-row {
+  padding: 5px 4px;
+}
+
 .setting-row {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 8px 0;
+  padding: 5px 0;
   border-bottom: 1px solid color-mix(in srgb, var(--line) 40%, transparent);
   gap: 12px;
 }
@@ -1193,4 +1216,85 @@ html, body, #root {
 
 @media (prefers-reduced-motion: reduce) {
   .animate-fade-in { animation: none; }
+}
+
+/* ─── Exalt Account Manager-style Accounts Table ─────────────────────────── */
+.eam-accounts {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  gap: 10px;
+}
+.eam-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.eam-toolbar-left, .eam-toolbar-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.eam-table-wrap {
+  flex: 1;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--panel) 85%, var(--bg));
+}
+.eam-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+.eam-table th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  text-align: left;
+  padding: 9px 10px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--mute);
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+}
+.eam-table td {
+  padding: 8px 10px;
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 55%, transparent);
+  color: var(--frost);
+  vertical-align: middle;
+}
+.eam-table tr:hover td {
+  background: color-mix(in srgb, var(--kush) 6%, transparent);
+}
+.eam-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  background: color-mix(in srgb, var(--kush) 14%, transparent);
+  color: var(--kush);
+}
+.eam-pill.warn {
+  background: rgba(245, 158, 11, 0.14);
+  color: #fbbf24;
+}
+.eam-pill.server {
+  background: rgba(139, 92, 246, 0.15);
+  color: #c4b5fd;
+}
+.eam-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  font-size: 12px;
+  color: var(--mute);
 }

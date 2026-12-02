@@ -61,6 +61,9 @@ namespace Resolver {
 	// Read-only display for inspector-style field dumps (World tab popup, etc.).
 	std::string FormatFieldValueAsText(Il2CppObject* obj, FieldInfo* field);
 
+	// Dump all loaded IL2CPP classes, fields (offsets), and methods (RVAs) to disk.
+	bool DumpLiveMetadata(const char* outPath = nullptr);
+
     template <typename T>
     inline T GetProperty(Il2CppObject* instance, const char* propertyName) {
         if (!Resolver::Protection::IsValidIl2CppObject(instance)) return T();

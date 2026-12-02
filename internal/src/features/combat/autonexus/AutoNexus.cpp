@@ -180,13 +180,14 @@ struct Threat {
 };
 
 // ── Debug path capture ───────────────────────────────────────────────────
-static constexpr int kMaxVizProjs   = 96;
-static constexpr int kVizSamples    = 32;
+static constexpr int kMaxVizProjs   = 64;
+static constexpr int kVizSamples    = 12;
 static float g_vizX[kMaxVizProjs * kVizSamples];
 static float g_vizY[kMaxVizProjs * kVizSamples];
 static int   g_vizLen[kMaxVizProjs]  = { 0 };
 static bool  g_vizHit[kMaxVizProjs]  = { false };
 static int   g_vizCount = 0;
+static ULONGLONG g_vizUpdatedMs = 0;
 
 // ── Predicted-player / ground-sample viz ─────────────────────────────────
 static constexpr int kMaxGroundVizTiles = 48;
@@ -203,6 +204,15 @@ static float g_gvHorizonMs = 0.f;
 static int   g_gvEvents    = 0;
 static bool  g_gvMotion    = false;
 static bool  g_gvTiles     = false;
+
+static void ClearVizState()
+{
+    g_vizCount     = 0;
+    g_gvTileCount  = 0;
+    g_gvMotion     = false;
+    g_gvTiles      = false;
+    g_vizUpdatedMs = 0;
+}
 
 static void CaptureGroundTile(int tx, int ty, int dmg)
 {
@@ -235,6 +245,11 @@ static bool InstanceLooksAlive(const WorldProjectile& proj, float elapsedNow)
 static void CaptureVizPath(const WorldProjectile& proj, float elapsedNow, bool willHit)
 {
     if (g_vizCount >= kMaxVizProjs) return;
+    if (!willHit) {
+        const float dx = proj.x - g_gvNowX;
+        const float dy = proj.y - g_gvNowY;
+        if (dx * dx + dy * dy > 144.f) return; // > 12 tiles away: skip non-hitting clutter
+    }
     if (!InstanceLooksAlive(proj, elapsedNow)) return;
     const float remain = proj.lifetime - elapsedNow;
     if (!(remain > 0.f) || !std::isfinite(remain)) return;
@@ -490,6 +505,7 @@ static void PublishThreats(const std::vector<Threat>& threats, const GroundThrea
 
 static void RunAutoNexus()
 {
+    ClearVizState();
     void* lp = LocalPlayer::GetPtr();
     if (!lp) return;
 
@@ -634,6 +650,7 @@ static void RunAutoNexus()
     const GroundThreat ground = PredictGroundDamage(lp, hasServerAnchor ? serverPm : pm, horizon);
 
     PublishThreats(threats, ground);
+    g_vizUpdatedMs = GetTickCount64();
 }
 
 // ── Item-use primitives ──────────────────────────────────────────────────
@@ -700,7 +717,15 @@ static int s_aoeHooks = 0;
 
 void RenderDebugPath(float camX, float camY, float angleRad, float zoom, float cx, float cy)
 {
-    if (!g_debugDraw || !g_autoNexus) return;
+    if (!g_debugDraw || !g_autoNexus) {
+        ClearVizState();
+        return;
+    }
+    const ULONGLONG nowDraw = GetTickCount64();
+    if (g_vizUpdatedMs == 0 || (nowDraw - g_vizUpdatedMs) > 250ULL) {
+        ClearVizState();
+        return;
+    }
     ImDrawList* dl = ImGui::GetForegroundDrawList();
     if (!dl) return;
 
@@ -751,15 +776,7 @@ void RenderDebugPath(float camX, float camY, float angleRad, float zoom, float c
     }
 
     // ── AOE landing zones ────────────────────────────────────────────────
-    // This does not work. I wish it did. If anyone knows why, please help, I think
-    // the function name / offsets are wrong. 
     {
-        static ULONGLONG s_lastEnsureMs = 0;
-        const ULONGLONG ensureNow = GetTickCount64();
-        if (ensureNow - s_lastEnsureMs >= 500ULL) {
-            s_lastEnsureMs = ensureNow;
-            AoeTracking::EnsureInstalled();
-        }
         s_lastAoeDrawn = 0;
         s_aoeHooks = AoeTracking::CountHooks();
 
@@ -871,11 +888,11 @@ bool OverlayEnabled()
 }
 
 // ── Public setters (called from FeatureCommandRegistry) ─────────────────
-void SetAutoNexusEnabled(bool on)            { g_autoNexus = on; }
+void SetAutoNexusEnabled(bool on)            { g_autoNexus = on; if (!on) ClearVizState(); }
 void SetAutoNexusProjPredictEnabled(bool on) { g_nexusProjDmg = on; }
 void SetAutoNexusTilePredictEnabled(bool on) { g_nexusTileDmg = on; }
 void SetAutoNexusPredictedTimeMs(float ms)   { g_predTimeMs = std::max(0.f, std::min(kMaxHorizonMs, ms)); }
-void SetAutoNexusDebugDraw(bool on)          { g_debugDraw = on; }
+void SetAutoNexusDebugDraw(bool on)          { g_debugDraw = on; if (!on) ClearVizState(); }
 
 } // namespace FeatAutoNexus
 } // namespace CombatTAB

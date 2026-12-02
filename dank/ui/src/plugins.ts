@@ -24,7 +24,7 @@ export interface PluginSetting {
   hidden?: boolean;
   mode?: string;
   section?: string;
-  visibleWhen?: { key: string; value?: any };
+  visibleWhen?: { key: string; value?: any | any[] };
 }
 
 export interface PluginDef {
@@ -44,13 +44,14 @@ export const PLUGIN_DEFINITIONS: PluginDef[] = [
     description: "Automatically aims at the nearest enemy.",
     settings: [
       { key: "autoAimMode", label: "Aim mode", type: "select", default: "0", options: ["Closest to player", "Highest HP", "Closest to mouse"] },
-      { key: "autoAimPrioritizeBosses", label: "Prioritize bosses", type: "boolean", default: false },
+      { key: "autoAimPrioritizeBosses", label: "Prioritize bosses", type: "boolean", default: true },
       { key: "autoAimIgnoreWalls", label: "Ignore walls / no-HP-bar", type: "boolean", default: true },
       { key: "autoAimIgnoreScenery", label: "Ignore walls / breakables", type: "boolean", default: true },
+      { key: "autoAimIgnoreCubes", label: "Friend of the Cubes (skip Cubes)", type: "boolean", default: false },
       { key: "autoAimShootInvulnerable", label: "Aim at invulnerable", type: "boolean", default: false },
       { key: "autoAimShootWhileStealthed", label: "Shoot while stealthed", type: "boolean", default: true },
       { key: "projectileNoclipEnabled", label: "Projectile noclip", type: "boolean", default: false },
-      { key: "autoAimShowTargetOverlay", label: "Show target indicator", type: "boolean", default: false },
+      { key: "autoAimShowTargetOverlay", label: "Show target indicator", type: "boolean", default: true },
       { key: "autoAimMouseBoundingEnabled", label: "Mouse bounding", type: "boolean", default: true, advanced: true },
       { key: "autoAimMouseBoundingRange", label: "Mouse bounding range", type: "range", default: 6, min: 0.5, max: 25, step: 0.5, advanced: true },
       { key: "autoAimRangeLeadBias", label: "Extra lead range", type: "range", default: 1, min: 0, max: 5, step: 0.25, advanced: true },
@@ -131,7 +132,6 @@ export const PLUGIN_DEFINITIONS: PluginDef[] = [
       { key: "pjdodgeLeadMs", label: "Command lead (ms)", type: "range", default: 40, min: 0, max: 150, step: 5, advanced: true, mode: "PJDodge" },
       { key: "pjdodgeHitScale", label: "Hit scale", type: "range", default: 1, min: 0.5, max: 1.5, step: 0.05, advanced: true, mode: "PJDodge" },
       { key: "pjdodgeSpeedScale", label: "Speed scale", type: "range", default: 1, min: 0.5, max: 2, step: 0.05, advanced: true, mode: "PJDodge" },
-      { key: "pjdodgeSafeWalk", label: "Safe walk", type: "boolean", default: false, mode: "PJDodge" },
       { key: "pjdodgeLockFollow", label: "Lock follow", type: "boolean", default: false, advanced: true, mode: "PJDodge" },
       { key: "pjdodgeDebugOverlay", label: "Debug overlay", type: "boolean", default: true, mode: "PJDodge" },
       // Unified (UDodge)
@@ -140,7 +140,6 @@ export const PLUGIN_DEFINITIONS: PluginDef[] = [
       { key: "udodgeHitScale", label: "Hit scale", type: "range", default: 1, min: 0.5, max: 1.5, step: 0.05, advanced: true, mode: "Unified (RE++ x PJDodge)" },
       { key: "udodgeStepTiles", label: "Step (tiles, 0=auto)", type: "range", default: 0, min: 0, max: 3, step: 0.1, advanced: true, mode: "Unified (RE++ x PJDodge)" },
       { key: "udodgeOrbitRange", label: "Orbit range (0=auto)", type: "range", default: 0, min: 0, max: 16, step: 0.5, advanced: true, mode: "Unified (RE++ x PJDodge)" },
-      { key: "udodgeSafeWalk", label: "Safe walk", type: "boolean", default: false, mode: "Unified (RE++ x PJDodge)" },
       { key: "udodgeLockFollow", label: "Lock follow", type: "boolean", default: false, advanced: true, mode: "Unified (RE++ x PJDodge)" },
       { key: "udodgeFollowLantern", label: "Follow lantern", type: "boolean", default: false, advanced: true, mode: "Unified (RE++ x PJDodge)" },
       { key: "udodgeFieldEscape", label: "Field escape", type: "boolean", default: true, advanced: true, mode: "Unified (RE++ x PJDodge)" },
@@ -160,24 +159,27 @@ export const PLUGIN_DEFINITIONS: PluginDef[] = [
   },
   {
     id: "auto-ability", name: "Auto Ability", category: "Combat", enabled: false, implType: "hybrid",
-    description: "Automatically uses your ability when conditions are met.",
+    description: "Automatically uses your ability with class-specific logic.",
     settings: [
-      { key: "_ui_abilityClassPreset", label: "Class preset", type: "select", default: "0", options: ["Auto (By Class)", "Healer (HP Threshold)", "Self-Buff (Cooldown)", "Targeted DPS"] },
+      { key: "_ui_abilityClassPreset", label: "Class profile", type: "select", default: "0", options: ["Auto (By Class)", "Healer (Priest/Paladin/Necro)", "Self-Buff (Rogue/Warrior/Bard/Ninja/Kensei)", "Targeted DPS", "Wizard (Spell-Bomb)", "Mystic (Orb)"] },
       { key: "autoAbilityMpPct", label: "Minimum MP Left (%)", type: "range", default: 25, min: 0, max: 100, step: 5 },
-      { key: "_ui_minEnemyHpPct", label: "Minimum Enemy HP (%)", type: "range", default: 0, min: 0, max: 100, step: 5 },
-      { key: "_ui_minAutohealHpPct", label: "Minimum Autoheal HP (%)", type: "range", default: 80, min: 10, max: 100, step: 5 },
-      { key: "_ui_healAllies", label: "Heal nearby allies (Priest)", type: "boolean", default: true },
-      { key: "_ui_minEnemyGroupSize", label: "Minimum Enemy Group Size", type: "number", default: 0, min: 0, max: 20, step: 1 },
-      { key: "_ui_abilityTargetMode", label: "Target priority", type: "select", default: "2", options: ["Target Weakest", "Target Strongest", "Target Closest"] },
       { key: "_ui_customAbilityCooldownMs", label: "Custom Ability Cooldown (ms)", type: "number", default: 1000, min: 0, max: 10000, step: 50 },
-      { key: "autoAbilityWizardMode", label: "Wizard spell-bomb mode", type: "boolean", default: false, advanced: true },
-      { key: "_ui_offsetPenetratingBlast", label: "Offset Penetrating Blast Spell", type: "boolean", default: false, advanced: true },
-      { key: "_ui_mysticOrbTargetSelf", label: "Mystic Orb Target Self", type: "boolean", default: false, advanced: true },
+      { key: "_ui_minAutohealHpPct", label: "Minimum Autoheal HP (%)", type: "range", default: 80, min: 10, max: 100, step: 5, visibleWhen: { key: "_ui_abilityClassPreset", value: ["1"] } },
+      { key: "_ui_healAllies", label: "Heal nearby allies (Priest)", type: "boolean", default: true, visibleWhen: { key: "_ui_abilityClassPreset", value: ["1"] } },
+      { key: "_ui_abilityBuffRefresh", label: "Refresh self-buffs on expiry", type: "boolean", default: true, visibleWhen: { key: "_ui_abilityClassPreset", value: ["1", "2"] } },
+      { key: "autoAbilityWizardMode", label: "Wizard spell-bomb mode", type: "boolean", default: false, visibleWhen: { key: "_ui_abilityClassPreset", value: ["4"] } },
+      { key: "_ui_offsetPenetratingBlast", label: "Offset Penetrating Blast Spell", type: "boolean", default: false, visibleWhen: { key: "_ui_abilityClassPreset", value: ["4"] } },
+      { key: "_ui_mysticOrbTargetSelf", label: "Mystic Orb Target Self", type: "boolean", default: false, visibleWhen: { key: "_ui_abilityClassPreset", value: ["5"] } },
+      { key: "_ui_abilityTargetMode", label: "Target priority", type: "select", default: "2", options: ["Target Weakest", "Target Strongest", "Target Closest"], visibleWhen: { key: "_ui_abilityClassPreset", value: ["3", "4", "5"] } },
+      { key: "_ui_minEnemyHpPct", label: "Minimum Enemy HP (%)", type: "range", default: 0, min: 0, max: 100, step: 5, visibleWhen: { key: "_ui_abilityClassPreset", value: ["3", "4", "5"] } },
+      { key: "_ui_minEnemyGroupSize", label: "Minimum Enemy Group Size", type: "number", default: 0, min: 0, max: 20, step: 1, visibleWhen: { key: "_ui_abilityClassPreset", value: ["3", "4", "5"] } },
+      { key: "_ui_skipScenery", label: "Skip walls / breakables", type: "boolean", default: true, visibleWhen: { key: "_ui_abilityClassPreset", value: ["3", "4", "5"] } },
+      { key: "_ui_ignoreCubes", label: "Friend of the Cubes (skip Cubes)", type: "boolean", default: false, visibleWhen: { key: "_ui_abilityClassPreset", value: ["3", "4", "5"] } },
+      { key: "_ui_selfNeedsTarget", label: "Only with enemy in range", type: "boolean", default: true },
       { key: "_ui_autoDrinkMpAfterQuiet", label: "Auto drink MP after Quiet", type: "boolean", default: false },
       { key: "_ui_showAutoAbilityNotifs", label: "Show Auto Activation Notifications", type: "boolean", default: false },
-      { key: "_ui_selfNeedsTarget", label: "Only with enemy in range", type: "boolean", default: true },
+      { key: "_ui_abilityMundaneSafe", label: "Mundane fame-bonus guard (block ability)", type: "boolean", default: false },
       { key: "_ui_safeZonePause", label: "Pause in safe zones", type: "boolean", default: true },
-      { key: "_ui_skipScenery", label: "Skip walls / breakables", type: "boolean", default: true, advanced: true },
     ],
   },
   // ═══════════════ DEFENSE ═══════════════
@@ -188,9 +190,11 @@ export const PLUGIN_DEFINITIONS: PluginDef[] = [
       { key: "_ui_forceAutoNexusHealth", label: "HP threshold (%)", type: "range", default: 30, min: 5, max: 90, step: 5 },
       { key: "_ui_burstGuard", label: "Burst guard", type: "boolean", default: true },
       { key: "autoNexusProjPredict", label: "Predictive (projectile)", type: "boolean", default: true },
-      { key: "autoNexusTilePredict", label: "Predictive (tile damage)", type: "boolean", default: false },
+      { key: "autoNexusTilePredict", label: "Predictive (tile damage)", type: "boolean", default: true },
       { key: "autoNexusPredictedTimeMs", label: "Prediction horizon (ms)", type: "range", default: 250, min: 100, max: 400, step: 10, advanced: true },
       { key: "autoNexusDebugDraw", label: "Debug draw", type: "boolean", default: false, advanced: true },
+      { key: "_ui_autoReconnectOnNexus", label: "Auto-rejoin dungeon after Auto-Nexus", type: "boolean", default: false },
+      { key: "_ui_suppressPlayerHit", label: "Hitless (suppress client hits — AoE still hits)", type: "boolean", default: false },
     ],
   },
   {
@@ -205,6 +209,7 @@ export const PLUGIN_DEFINITIONS: PluginDef[] = [
       { key: "_ui_autoEatFromInventory", label: "Use from inventory & backpack", type: "boolean", default: true },
       { key: "_ui_autoEatFromQuickSlots", label: "Use from all 3 quickslots", type: "boolean", default: true },
       { key: "_ui_autoEatSafeZonePause", label: "Pause in safe zones", type: "boolean", default: true },
+      { key: "_ui_autoEatThirstySafe", label: "Thirsty fame-bonus guard (no pot drinking)", type: "boolean", default: false },
     ],
   },
   {
@@ -234,19 +239,14 @@ export const PLUGIN_DEFINITIONS: PluginDef[] = [
     ],
   },
   {
-    id: "auto-loot", name: "Auto Loot", category: "Utility", enabled: false, implType: "hybrid",
-    description: "Automatically walks to and loots matching bags & consumables.",
+    id: "auto-loot", name: "Auto Loot", category: "Utility", enabled: false, implType: "proxy",
+    description: "Automatically loots matching bags & consumables.",
     settings: [
-      { key: "bagLooterEnabled", label: "Walk to loot bags (DLL)", type: "boolean", default: true },
-      { key: "bagLooterMaxDist", label: "Max walk distance (tiles)", type: "range", default: 12, min: 2, max: 30, step: 1 },
       { key: "_ui_minWeaponTier", label: "Minimum Weapon Tier", type: "number", default: 14, min: 0, max: 14, step: 1, section: "Minimum Item Tiers" },
       { key: "_ui_minAbilityTier", label: "Minimum Ability Tier", type: "number", default: 7, min: 0, max: 7, step: 1, section: "Minimum Item Tiers" },
       { key: "_ui_minArmorTier", label: "Minimum Armor Tier", type: "number", default: 14, min: 0, max: 15, step: 1, section: "Minimum Item Tiers" },
       { key: "_ui_minRingTier", label: "Minimum Ring Tier", type: "number", default: 7, min: 0, max: 7, step: 1, section: "Minimum Item Tiers" },
       { key: "_ui_showQuests", label: "Show Quests", type: "boolean", default: false, section: "Loot Filters & Options" },
-      { key: "_ui_bigLootBags", label: "Big Loot Bags", type: "boolean", default: false, section: "Loot Filters & Options" },
-      { key: "_ui_bagScale", label: "Bag scale (%)", type: "range", default: 175, min: 100, max: 300, step: 5, visibleWhen: { key: "_ui_bigLootBags", value: true }, section: "Loot Filters & Options" },
-      { key: "_ui_bagScaleFilter", label: "Scale bag types", type: "select", default: "0", options: ["All Bags", "Soulbound+ (Purple/Egg/Cyan/Blue/Red/White/Gold/Orange)", "Rare (Blue/Red/White/Gold/Orange)", "White & Red Only"], visibleWhen: { key: "_ui_bigLootBags", value: true }, section: "Loot Filters & Options" },
       { key: "_ui_disableWhenAfk", label: "Disable when AFK", type: "boolean", default: false, section: "Loot Filters & Options" },
       { key: "_ui_publicDelay", label: "Public Delay", type: "boolean", default: false, section: "Loot Filters & Options" },
       { key: "_ui_lootHpPots", label: "Loot HP Pots", type: "boolean", default: true, section: "Loot Filters & Options" },
@@ -255,9 +255,14 @@ export const PLUGIN_DEFINITIONS: PluginDef[] = [
       { key: "_ui_overfillMpPots", label: "Overfill MP Pots", type: "boolean", default: false, section: "Loot Filters & Options" },
       { key: "_ui_lootMarks", label: "Loot Marks", type: "boolean", default: false, section: "Loot Filters & Options" },
       { key: "_ui_lootUts", label: "Loot UTs", type: "boolean", default: true, section: "Loot Filters & Options" },
+      { key: "_ui_lootSts", label: "Loot STs", type: "boolean", default: true, section: "Loot Filters & Options" },
       { key: "_ui_lootStatPots", label: "Loot Stat Potions", type: "boolean", default: true, section: "Loot Filters & Options" },
       { key: "_ui_lootEggs", label: "Loot Eggs", type: "boolean", default: false, section: "Loot Filters & Options" },
       { key: "_ui_stackConsumables", label: "Stack Consumables into Quick Slots", type: "boolean", default: true, section: "Loot Filters & Options" },
+      { key: "_ui_lootWishlist", label: "Wishlist (comma-separated names or IDs)", type: "text", default: "", section: "Loot Filters & Options" },
+      { key: "_ui_lootBlacklist", label: "Blacklist (comma-separated names or IDs)", type: "text", default: "", section: "Loot Filters & Options" },
+      { key: "_ui_walkToBagLoot", label: "Walk to filtered loot bags", type: "boolean", default: false, section: "Walk-to-Bag Pathfinding" },
+      { key: "_ui_walkToBagMaxDist", label: "Max walk distance (tiles)", type: "range", default: 12, min: 2, max: 30, step: 1, visibleWhen: { key: "_ui_walkToBagLoot", value: true }, section: "Walk-to-Bag Pathfinding" },
     ],
   },
   // ═══════════════ MOVEMENT ═══════════════
@@ -267,6 +272,25 @@ export const PLUGIN_DEFINITIONS: PluginDef[] = [
     settings: [
       { key: "colliderMultiplier", label: "Radius multiplier", type: "range", default: 0.5, min: 0, max: 1, step: 0.05 },
     ],
+  },
+  {
+    id: "noclip", name: "Wall NoClip", category: "Movement", enabled: false, implType: "dll",
+    description: "Walk through walls with a 16s grace window (ensure tiles are rendered first).",
+    settings: [
+      { key: "playerNoclipActive", label: "Active (walk through walls)", type: "boolean", default: true },
+    ],
+  },
+  {
+    id: "speed-hack", name: "Speed / Slow-Walk", category: "Movement", enabled: false, implType: "dll",
+    description: "Scale movement/time speed (< 1.0 for slow-walk micro-dodging, > 1.0 for speedhack).",
+    settings: [
+      { key: "speedHackMult", label: "Speed multiplier", type: "range", default: 1.0, min: 0.25, max: 2.0, step: 0.05 },
+    ],
+  },
+  {
+    id: "safe-walk", name: "Safe Walk", category: "Movement", enabled: false, implType: "dll",
+    description: "Treat damaging ground hazards (Lava, Evil Water, etc.) as impassable during dodge/navigation.",
+    settings: [],
   },
   {
     id: "follow", name: "Auto Follow", category: "Movement", enabled: false, implType: "hybrid",
@@ -304,6 +328,31 @@ export const PLUGIN_DEFINITIONS: PluginDef[] = [
     ],
   },
   {
+    id: "big-loot-bags", name: "Big Loot Bags", category: "Visual", enabled: false, implType: "proxy",
+    description: "Scale loot bag sprite sizes by bag tier.",
+    settings: [
+      { key: "_ui_bagScale", label: "Bag scale (%)", type: "range", default: 175, min: 100, max: 300, step: 5 },
+      { key: "_ui_bagScaleFilter", label: "Scale bag types", type: "select", default: "0", options: ["All Bags", "Soulbound+ (Purple/Egg/Cyan/Blue/Red/White/Gold/Orange)", "Rare (Blue/Red/White/Gold/Orange)", "White & Red Only"] },
+    ],
+  },
+  {
+    id: "big-portals", name: "Big Portals", category: "Visual", enabled: false, implType: "proxy",
+    description: "Scale dungeon & realm portal sprite sizes for easier visibility.",
+    settings: [
+      { key: "_ui_portalScale", label: "Portal scale (%)", type: "range", default: 200, min: 100, max: 350, step: 5 },
+    ],
+  },
+  {
+    id: "endgame-callouts", name: "Endgame Callouts", category: "Visual", enabled: false, implType: "dll",
+    description: "Highlight O3 Sanctuary Monuments, Leucoryx Counters, and Treasurer Gemsbok on screen.",
+    settings: [],
+  },
+  {
+    id: "aoe-danger", name: "AoE & Tile Danger", category: "Visual", enabled: false, implType: "dll",
+    description: "Highlight damaging ground tiles and enemy AoE blast zones with countdown rings.",
+    settings: [],
+  },
+  {
     id: "spoofing", name: "Spoofing", category: "Visual", enabled: false, implType: "proxy",
     description: "Override display name, stars, guild, skin, pet, cosmetics.",
     settings: [
@@ -338,6 +387,7 @@ export const PLUGIN_DEFINITIONS: PluginDef[] = [
     settings: [
       { key: "_ui_hideOtherPlayers", label: "Hide other characters", type: "boolean", default: false },
       { key: "_ui_showGuildPlayers", label: "Show guild characters", type: "boolean", default: true },
+      { key: "_ui_minStarsToShow", label: "Min stars to show (0=all)", type: "range", default: 0, min: 0, max: 85, step: 1 },
       { key: "_ui_allyPlayerSize", label: "Ally player size (0=hide)", type: "range", default: 100, min: 0, max: 150, step: 5 },
       { key: "_ui_localPlayerSize", label: "Local player size", type: "range", default: 100, min: 20, max: 150, step: 5 },
       { key: "_ui_petVisibility", label: "Pet visibility", type: "select", default: "0", options: ["Show All Pets", "Hide Ally Pets", "Hide All Pets"] },
@@ -353,6 +403,7 @@ export const PLUGIN_DEFINITIONS: PluginDef[] = [
       { key: "xdodgeDrawProjPred", label: "Draw proj predictions", type: "boolean", default: true },
       { key: "xdodgeDebugPredLongMs", label: "Tracking HUD probe (ms)", type: "range", default: 250, min: 50, max: 2000, step: 10, advanced: true },
       { key: "showPluginFloatingText", label: "Plugin floating text", type: "boolean", default: true },
+      { key: "internalDumpMetadata", label: "Dump Live Metadata (%LOCALAPPDATA%\\DankRealm\\live_metadata_dump.cs)", type: "button" },
       { key: "internalUnloadDll", label: "Unload DLL", type: "button" },
     ],
   },
@@ -379,6 +430,14 @@ export const PLUGIN_DEFINITIONS: PluginDef[] = [
     settings: [
       { key: "_ui_logServer", label: "Log server", type: "boolean", default: true },
       { key: "_ui_logClient", label: "Log client", type: "boolean", default: false },
+      { key: "_ui_packetDumpHex", label: "Dump decrypted hex & ASCII", type: "boolean", default: false },
+    ],
+  },
+  {
+    id: "anti-afk", name: "Anti-AFK Timeout", category: "Utility", enabled: false, implType: "proxy",
+    description: "Nudges your character slightly when idle to prevent server AFK kicks.",
+    settings: [
+      { key: "_ui_antiAfkIntervalSec", label: "Idle trigger (seconds)", type: "range", default: 240, min: 60, max: 600, step: 30 },
     ],
   },
 ];

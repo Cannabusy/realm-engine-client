@@ -366,12 +366,12 @@
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
     <LinkIncremental>true</LinkIncremental>
     <TargetName>dank-realm</TargetName>
-    <OutDir>$(SolutionDir)..\client\assets\</OutDir>
+    <OutDir>$(SolutionDir)..\assets\</OutDir>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
     <LinkIncremental>false</LinkIncremental>
     <TargetName>dank-realm</TargetName>
-    <OutDir>$(SolutionDir)..\client\assets\</OutDir>
+    <OutDir>$(SolutionDir)..\assets\</OutDir>
   </PropertyGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
     <ClCompile>

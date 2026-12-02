@@ -35,6 +35,7 @@ static std::atomic<bool>    s_shootInvulnerable{ false };
 static std::atomic<bool>    s_prioritizeBosses{ false };
 static std::atomic<bool>    s_ignoreWalls{ true };
 static std::atomic<bool>    s_ignoreScenery{ true };
+static std::atomic<bool>    s_ignoreCubes{ false };
 static std::atomic<bool>    s_shootWhileStealthed{ true };
 static std::atomic<bool>    s_mouseBoundingEnabled{ false };
 static std::atomic<float>   s_mouseBoundingRange{ 6.f };
@@ -195,6 +196,7 @@ static void RunTick()
     cfg.prioritizeBosses     = s_prioritizeBosses.load(std::memory_order_relaxed);
     cfg.ignoreWalls          = s_ignoreWalls.load(std::memory_order_relaxed);
     cfg.ignoreScenery        = s_ignoreScenery.load(std::memory_order_relaxed);
+    cfg.ignoreCubes          = s_ignoreCubes.load(std::memory_order_relaxed);
     cfg.rangeLeadBias        = s_rangeLeadBias.load(std::memory_order_relaxed);
     cfg.mouseBoundingEnabled = s_mouseBoundingEnabled.load(std::memory_order_relaxed);
     cfg.mouseBoundingRange   = s_mouseBoundingRange.load(std::memory_order_relaxed);
@@ -289,6 +291,9 @@ bool IsIgnoreWalls()                 { return s_ignoreWalls.load(std::memory_ord
 
 void SetIgnoreScenery(bool on)       { s_ignoreScenery.store(on, std::memory_order_relaxed); }
 bool IsIgnoreScenery()               { return s_ignoreScenery.load(std::memory_order_relaxed); }
+
+void SetIgnoreCubes(bool on)         { s_ignoreCubes.store(on, std::memory_order_relaxed); }
+bool IsIgnoreCubes()                 { return s_ignoreCubes.load(std::memory_order_relaxed); }
 
 void SetShootWhileStealthed(bool on) { s_shootWhileStealthed.store(on, std::memory_order_relaxed); }
 bool IsShootWhileStealthed()         { return s_shootWhileStealthed.load(std::memory_order_relaxed); }

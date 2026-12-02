@@ -23,6 +23,57 @@ use tokio::net::{TcpListener, TcpStream};
 /// real target is stored here so the next connection uses it.
 static PENDING_RECONNECT: Mutex<Option<(ReconnectTarget, std::time::Instant)>> = Mutex::new(None);
 static LAST_REAL_SERVER: Mutex<Option<(String, u16)>> = Mutex::new(None);
+static LAST_DUNGEON_RECONNECT: Mutex<Option<(ReconnectTarget, String, std::time::Instant)>> = Mutex::new(None);
+static AUTO_RECONNECT_ARMED_UNTIL: Mutex<Option<std::time::Instant>> = Mutex::new(None);
+static UI_CHAT_QUEUE: Mutex<Vec<String>> = Mutex::new(Vec::new());
+static UI_CHAT_NOTIFY: std::sync::LazyLock<tokio::sync::Notify> = std::sync::LazyLock::new(tokio::sync::Notify::new);
+
+pub fn queue_chat_command(cmd: String) {
+    UI_CHAT_QUEUE.lock().unwrap().push(cmd);
+    UI_CHAT_NOTIFY.notify_one();
+}
+
+#[derive(Clone)]
+struct AoeBurst {
+    x: f32,
+    y: f32,
+    radius: f32,
+    damage: i32,
+    land_at: std::time::Instant,
+}
+static ACTIVE_AOES: Mutex<Vec<AoeBurst>> = Mutex::new(Vec::new());
+
+fn dungeon_portal_ttl_secs(map_name: &str) -> u64 {
+    if map_name.contains("Wine Cellar") {
+        120
+    } else if map_name.contains("Shatters") {
+        70
+    } else {
+        45
+    }
+}
+
+pub fn last_dungeon_reconnect_name() -> Option<String> {
+    let guard = LAST_DUNGEON_RECONNECT.lock().unwrap();
+    let (_, name, at) = guard.as_ref()?;
+    let ttl = dungeon_portal_ttl_secs(name);
+    if at.elapsed().as_secs() <= ttl {
+        Some(if name.is_empty() { "Last Dungeon".to_string() } else { name.clone() })
+    } else {
+        None
+    }
+}
+
+fn take_valid_dungeon_reconnect() -> Option<(ReconnectTarget, String)> {
+    let guard = LAST_DUNGEON_RECONNECT.lock().unwrap();
+    let (target, name, at) = guard.as_ref()?;
+    let ttl = dungeon_portal_ttl_secs(name);
+    if at.elapsed().as_secs() <= ttl {
+        Some((target.clone(), if name.is_empty() { "Dungeon".to_string() } else { name.clone() }))
+    } else {
+        None
+    }
+}
 
 /// Default game server when no DLL target file is found.
 const DEFAULT_SERVER: &str = "54.241.208.233";
@@ -100,19 +151,63 @@ async fn handle_connection(client: TcpStream, app: AppHandle) -> io::Result<()> 
     // and Auto-Nexus can inject ESCAPE cleanly.
     let c2s_shared: Arc<tokio::sync::Mutex<(OwnedWriteHalf, ClientPacketSession)>> =
         Arc::new(tokio::sync::Mutex::new((server_write, ClientPacketSession::new())));
+    let (chat_tx, mut chat_rx) = tokio::sync::mpsc::unbounded_channel::<ClientChatCmd>();
 
     // ── Server → Client: decrypt, parse, selective rewrite/suppress, re-encrypt ──
     let c2s_for_escape = Arc::clone(&c2s_shared);
     let app_s2c = app.clone();
+    let recon_notify = app
+        .try_state::<AppState>()
+        .map(|st| st.inner.lock().unwrap().recon_notify.clone());
     let s2c = tokio::spawn(async move {
         let mut session = ProxySession::new();
         let mut escaped_this_map = false;
         let mut buf = vec![0u8; 65536];
 
         loop {
-            let n = match server_read.read(&mut buf).await {
-                Ok(0) | Err(_) => break,
-                Ok(n) => n,
+            let n = tokio::select! {
+                res = server_read.read(&mut buf) => match res {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => n,
+                },
+                Some(cmd) = chat_rx.recv() => {
+                    if !handle_client_chat_cmd(&app_s2c, &mut session, &mut client_write, &c2s_for_escape, cmd).await {
+                        break;
+                    }
+                    continue;
+                }
+                _ = UI_CHAT_NOTIFY.notified() => {
+                    let cmds: Vec<String> = {
+                        let mut q = UI_CHAT_QUEUE.lock().unwrap();
+                        std::mem::take(&mut *q)
+                    };
+                    let mut ok = true;
+                    for c in cmds {
+                        if !handle_client_chat_cmd(&app_s2c, &mut session, &mut client_write, &c2s_for_escape, ClientChatCmd::Command(c)).await {
+                            ok = false;
+                            break;
+                        }
+                    }
+                    if !ok { break; }
+                    continue;
+                }
+                _ = async {
+                    if let Some(ref notify) = recon_notify {
+                        notify.notified().await;
+                    } else {
+                        std::future::pending::<()>().await;
+                    }
+                } => {
+                    if let Some((target, name)) = take_valid_dungeon_reconnect() {
+                        *PENDING_RECONNECT.lock().unwrap() = Some((target.clone(), std::time::Instant::now()));
+                        let pkt = session.build_reconnect_to_proxy(&target, &name);
+                        eprintln!("[recon] Injecting synthetic RECONNECT -> {name} (gameId={})", target.game_id);
+                        if client_write.write_all(&pkt).await.is_err() {
+                            break;
+                        }
+                    }
+                    continue;
+                }
             };
 
             // Sync proxy-side plugin config from AppState before processing.
@@ -138,6 +233,7 @@ async fn handle_connection(client: TcpStream, app: AppHandle) -> io::Result<()> 
                 );
                 if should_escape {
                     escaped_this_map = true;
+                    *AUTO_RECONNECT_ARMED_UNTIL.lock().unwrap() = Some(std::time::Instant::now() + std::time::Duration::from_secs(8));
                     let mut guard = c2s_for_escape.lock().await;
                     let pkt = guard.1.build_escape_packet();
                     let _ = guard.0.write_all(&pkt).await;
@@ -183,6 +279,7 @@ async fn handle_connection(client: TcpStream, app: AppHandle) -> io::Result<()> 
                         std::future::pending::<()>().await;
                     }
                 } => {
+                    *AUTO_RECONNECT_ARMED_UNTIL.lock().unwrap() = Some(std::time::Instant::now() + std::time::Duration::from_secs(8));
                     let mut guard = c2s_writer.lock().await;
                     let pkt = guard.1.build_escape_packet();
                     if guard.0.write_all(&pkt).await.is_err() {
@@ -192,7 +289,7 @@ async fn handle_connection(client: TcpStream, app: AppHandle) -> io::Result<()> 
                 }
             };
 
-            let (killaura_origin, log_client) = if let Some(state) = app_c2s.try_state::<AppState>() {
+            let (killaura_origin, log_client, dump_hex, suppress_player_hit) = if let Some(state) = app_c2s.try_state::<AppState>() {
                 let s = state.inner.lock().unwrap();
                 let origin = if s.proxy_plugin_config.killaura_enabled
                     && s.proxy_plugin_config.killaura_rewrite_outbound
@@ -213,14 +310,16 @@ async fn handle_connection(client: TcpStream, app: AppHandle) -> io::Result<()> 
                 };
                 let log_c = s.proxy_plugin_config.packet_logger_enabled
                     && s.proxy_plugin_config.log_client;
-                (origin, log_c)
+                let dump_hex = s.proxy_plugin_config.packet_dump_hex;
+                let suppress = s.proxy_plugin_config.suppress_player_hit;
+                (origin, log_c, dump_hex, suppress)
             } else {
-                (None, false)
+                (None, false, false, false)
             };
 
             let (out_bytes, events) = {
                 let mut guard = c2s_writer.lock().await;
-                let (out, ev) = guard.1.process_client_chunk(&buf[..n], killaura_origin, log_client);
+                let (out, ev) = guard.1.process_client_chunk(&buf[..n], killaura_origin, log_client, dump_hex, suppress_player_hit);
                 if !out.is_empty() {
                     if guard.0.write_all(&out).await.is_err() {
                         break;
@@ -231,7 +330,7 @@ async fn handle_connection(client: TcpStream, app: AppHandle) -> io::Result<()> 
             let _ = out_bytes;
 
             if !events.is_empty() {
-                process_client_events(&app_c2s, &events);
+                process_client_events(&app_c2s, &events, &chat_tx);
             }
         }
     });
@@ -294,6 +393,26 @@ pub fn compute_predicted_damage(
     {
         incoming_dmg += threats.ground_raw_damage;
     }
+    // Include active proxy-tracked AoE bursts landing within horizon_ms that cover (player.x, player.y)
+    {
+        let now = std::time::Instant::now();
+        let mut aoes = ACTIVE_AOES.lock().unwrap();
+        aoes.retain(|a| a.land_at > now);
+        let horizon_dur = std::time::Duration::from_secs_f32((horizon_ms / 1000.0).max(0.0));
+        for a in aoes.iter() {
+            if a.land_at.saturating_duration_since(now) <= horizon_dur {
+                let dx = player.x - a.x;
+                let dy = player.y - a.y;
+                if dx * dx + dy * dy <= a.radius * a.radius {
+                    let mut applied = (a.damage - eff_def).max((a.damage as f32 * 0.1) as i32);
+                    if cursed {
+                        applied = ((applied as f32) * 1.25).ceil() as i32;
+                    }
+                    incoming_dmg += applied.max(0);
+                }
+            }
+        }
+    }
     incoming_dmg
 }
 
@@ -309,7 +428,192 @@ fn is_safe_zone_map(map_name: &str) -> bool {
         || lower.is_empty()
 }
 
-fn process_client_events(app: &AppHandle, events: &[ParsedEvent]) {
+enum ClientChatCmd {
+    Command(String),
+    BlockedIpLeak,
+}
+
+fn resolve_server_ip(input: &str) -> Option<(&'static str, &'static str)> {
+    match input.trim().to_ascii_lowercase().as_str() {
+        "eueast" | "eue" => Some(("EUEast", "18.184.218.174")),
+        "eusouthwest" | "eusw" => Some(("EUSouthWest", "35.180.67.120")),
+        "useast2" | "use2" => Some(("USEast2", "54.209.152.223")),
+        "eunorth" | "eun" => Some(("EUNorth", "18.159.133.120")),
+        "useast" | "use" => Some(("USEast", "54.234.226.24")),
+        "uswest4" | "usw4" => Some(("USWest4", "54.235.235.140")),
+        "euwest2" | "euw2" => Some(("EUWest2", "52.16.86.215")),
+        "asia" => Some(("Asia", "3.0.147.127")),
+        "ussouth3" | "uss3" => Some(("USSouth3", "52.207.206.31")),
+        "euwest" | "euw" => Some(("EUWest", "15.237.60.223")),
+        "uswest" | "usw" => Some(("USWest", "54.86.47.176")),
+        "usmidwest2" | "usmw2" => Some(("USMidWest2", "3.140.254.133")),
+        "usmidwest" | "usmw" => Some(("USMidWest", "18.221.120.59")),
+        "ussouth" | "uss" => Some(("USSouth", "3.82.126.16")),
+        "uswest3" | "usw3" => Some(("USWest3", "18.144.30.153")),
+        "australia" | "aus" => Some(("Australia", "3.107.164.237")),
+        _ => None,
+    }
+}
+
+async fn handle_client_chat_cmd(
+    app: &AppHandle,
+    session: &mut ProxySession,
+    client_write: &mut tokio::net::tcp::OwnedWriteHalf,
+    c2s_shared: &Arc<tokio::sync::Mutex<(OwnedWriteHalf, ClientPacketSession)>>,
+    cmd: ClientChatCmd,
+) -> bool {
+    let send_local = |session: &mut ProxySession, msg: &str| -> Vec<u8> {
+        session.build_server_text_packet("DankRealm", msg)
+    };
+    match cmd {
+        ClientChatCmd::BlockedIpLeak => {
+            let pkt = send_local(session, "Blocked sending IPv4 address in public chat.");
+            return client_write.write_all(&pkt).await.is_ok();
+        }
+        ClientChatCmd::Command(raw) => {
+            let mut parts = raw.splitn(2, char::is_whitespace);
+            let op = parts.next().unwrap_or("").to_ascii_lowercase();
+            let arg = parts.next().unwrap_or("").trim();
+            match op.as_str() {
+                "/loc" => {
+                    let msg = format!(
+                        "Pos: ({:.2}, {:.2}) in {}",
+                        session.player.x, session.player.y, session.player.map_name
+                    );
+                    let pkt = send_local(session, &msg);
+                    return client_write.write_all(&pkt).await.is_ok();
+                }
+                "/recon" => {
+                    if let Some((target, name)) = take_valid_dungeon_reconnect() {
+                        *PENDING_RECONNECT.lock().unwrap() = Some((target.clone(), std::time::Instant::now()));
+                        let pkt = session.build_reconnect_to_proxy(&target, &name);
+                        return client_write.write_all(&pkt).await.is_ok();
+                    }
+                    let pkt = send_local(session, "No valid dungeon reconnect cached.");
+                    return client_write.write_all(&pkt).await.is_ok();
+                }
+                "/con" | "/goto" => {
+                    let target_opt = if op == "/con" {
+                        resolve_server_ip(arg).map(|(n, ip)| (n.to_string(), ip.to_string()))
+                    } else if is_valid_ip(arg) {
+                        Some((arg.to_string(), arg.to_string()))
+                    } else {
+                        None
+                    };
+                    if let Some((label, ip)) = target_opt {
+                        let target = ReconnectTarget {
+                            host: ip.clone(),
+                            port: 2050,
+                            game_id: -2,
+                            key_time: -1,
+                            key: Vec::new(),
+                        };
+                        *PENDING_RECONNECT.lock().unwrap() = Some((target.clone(), std::time::Instant::now()));
+                        let note = send_local(session, &format!("Connecting to {label} ({ip})..."));
+                        if client_write.write_all(&note).await.is_err() {
+                            return false;
+                        }
+                        let pkt = session.build_reconnect_to_proxy(&target, "Nexus");
+                        return client_write.write_all(&pkt).await.is_ok();
+                    }
+                    let pkt = send_local(session, "Usage: /con <server> (e.g. USEast, USW3, EUW) or /goto <ip>");
+                    return client_write.write_all(&pkt).await.is_ok();
+                }
+                "/tp" => {
+                    let target = if arg.is_empty() {
+                        Some((session.player.object_id, session.player.name.clone()))
+                    } else {
+                        let needle = arg.to_ascii_lowercase();
+                        session
+                            .entities
+                            .values()
+                            .filter(|e| e.is_player && !e.name.is_empty())
+                            .find(|e| e.name.to_ascii_lowercase().starts_with(&needle))
+                            .or_else(|| {
+                                session
+                                    .entities
+                                    .values()
+                                    .filter(|e| e.is_player && !e.name.is_empty())
+                                    .find(|e| e.name.to_ascii_lowercase().contains(&needle))
+                            })
+                            .map(|e| (e.object_id, e.name.clone()))
+                    };
+                    if let Some((oid, name)) = target {
+                        let mut guard = c2s_shared.lock().await;
+                        let pkt = guard.1.build_teleport_packet(oid, &name);
+                        if guard.0.write_all(&pkt).await.is_err() {
+                            return false;
+                        }
+                        let note = send_local(session, &format!("Teleporting to {name}"));
+                        return client_write.write_all(&note).await.is_ok();
+                    }
+                    let pkt = send_local(session, &format!("Player '{arg}' not found nearby."));
+                    return client_write.write_all(&pkt).await.is_ok();
+                }
+                "/pq" => {
+                    let quest_pos = session
+                        .quest_object_id
+                        .and_then(|qid| session.entities.get(&qid))
+                        .map(|q| (q.x, q.y));
+                    if let Some((qx, qy)) = quest_pos {
+                        let closest = session
+                            .entities
+                            .values()
+                            .filter(|e| e.is_player && e.object_id != session.player.object_id && !e.name.is_empty())
+                            .min_by(|a, b| {
+                                let da = (a.x - qx).powi(2) + (a.y - qy).powi(2);
+                                let db = (b.x - qx).powi(2) + (b.y - qy).powi(2);
+                                da.partial_cmp(&db).unwrap_or(std::cmp::Ordering::Equal)
+                            })
+                            .map(|e| (e.object_id, e.name.clone()));
+                        if let Some((oid, name)) = closest {
+                            let mut guard = c2s_shared.lock().await;
+                            let pkt = guard.1.build_teleport_packet(oid, &name);
+                            if guard.0.write_all(&pkt).await.is_err() {
+                                return false;
+                            }
+                            let note = send_local(session, &format!("PQ teleport -> {name}"));
+                            return client_write.write_all(&note).await.is_ok();
+                        }
+                        let pkt = send_local(session, "No other players in map to /pq to.");
+                        return client_write.write_all(&pkt).await.is_ok();
+                    }
+                    let pkt = send_local(session, "No active quest object tracked.");
+                    return client_write.write_all(&pkt).await.is_ok();
+                }
+                "/follow" => {
+                    let active = !arg.is_empty();
+                    if let Some(state) = app.try_state::<AppState>() {
+                        let s = state.inner.lock().unwrap();
+                        if s.dll_connected {
+                            if let Some(bridge) = s.bridge.clone() {
+                                if active {
+                                    let _ = bridge.send_feature_value("followEntityName", &serde_json::json!(arg));
+                                }
+                                let _ = bridge.send_feature_value("followEntityActive", &serde_json::json!(active));
+                            }
+                        }
+                    }
+                    let msg = if active {
+                        format!("Auto-Follow -> {arg}")
+                    } else {
+                        "Auto-Follow stopped".to_string()
+                    };
+                    let pkt = send_local(session, &msg);
+                    return client_write.write_all(&pkt).await.is_ok();
+                }
+                _ => {}
+            }
+        }
+    }
+    true
+}
+
+fn process_client_events(
+    app: &AppHandle,
+    events: &[ParsedEvent],
+    chat_tx: &tokio::sync::mpsc::UnboundedSender<ClientChatCmd>,
+) {
     let Some(state) = app.try_state::<AppState>() else { return };
     for event in events {
         match event {
@@ -321,6 +625,12 @@ fn process_client_events(app: &AppHandle, events: &[ParsedEvent]) {
                         let _ = bridge.send_feature_value("navMapInfo", &serde_json::json!("0,0"));
                     }
                 }
+            }
+            ParsedEvent::ChatCommand(cmd) => {
+                let _ = chat_tx.send(ClientChatCmd::Command(cmd.clone()));
+            }
+            ParsedEvent::BlockedIpLeak => {
+                let _ = chat_tx.send(ClientChatCmd::BlockedIpLeak);
             }
             ParsedEvent::PlayerHit { .. } => {}
             _ => {}
@@ -398,6 +708,35 @@ fn process_server_events(
                         }
                     }
 
+                    // Anti-AFK idle nudge (only when idle >= configured interval and not following/walking)
+                    if s.proxy_plugin_config.anti_afk_enabled && player.alive && player.x > 0.0 && player.y > 0.0 {
+                        use std::sync::Mutex;
+                        static AFK_STATE: Mutex<Option<(f32, f32, std::time::Instant, f32)>> = Mutex::new(None);
+                        let mut afk = AFK_STATE.lock().unwrap();
+                        let now = std::time::Instant::now();
+                        let interval = s.proxy_plugin_config.anti_afk_interval_sec.clamp(30, 900) as u64;
+                        match *afk {
+                            None => {
+                                *afk = Some((player.x, player.y, now, 1.0));
+                            }
+                            Some((lx, ly, ref mut moved_at, ref mut sign)) => {
+                                let moved = (player.x - lx).abs() > 0.15 || (player.y - ly).abs() > 0.15;
+                                if moved {
+                                    *afk = Some((player.x, player.y, now, *sign));
+                                } else if now.duration_since(*moved_at).as_secs() >= interval {
+                                    if let Some(bridge) = &s.bridge {
+                                        let nx = player.x + (*sign) * 0.25;
+                                        let _ = bridge.send_feature_value("walkTargetX", &serde_json::json!(nx));
+                                        let _ = bridge.send_feature_value("walkTargetY", &serde_json::json!(player.y));
+                                        let _ = bridge.send_feature_value("walkTargetActive", &serde_json::json!(true));
+                                        *sign = -*sign;
+                                        *moved_at = now;
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     // Proxy-side Auto-Nexus check (confirmed HP + ThreatBus forecast)
                     if !*escaped_this_map
                         && s.proxy_plugin_config.auto_nexus_enabled
@@ -435,12 +774,65 @@ fn process_server_events(
                     }
                 }
             }
+            ParsedEvent::PortalList(portals) => {
+                let _ = app.emit("portals-update", &portals);
+            }
+            ParsedEvent::WalkToBag(target) => {
+                if let Some(state) = app.try_state::<AppState>() {
+                    let mut s = state.inner.lock().unwrap();
+                    if let Some((bx, by)) = target {
+                        if let Some(bridge) = &s.bridge {
+                            let _ = bridge.send_feature_value("walkTargetX", &serde_json::json!(bx));
+                            let _ = bridge.send_feature_value("walkTargetY", &serde_json::json!(by));
+                            let _ = bridge.send_feature_value("walkTargetActive", &serde_json::json!(true));
+                            s.walking_to_bag = true;
+                        }
+                    } else if s.walking_to_bag {
+                        if let Some(bridge) = &s.bridge {
+                            let _ = bridge.send_feature_value("walkTargetActive", &serde_json::json!(false));
+                        }
+                        s.walking_to_bag = false;
+                    }
+                }
+            }
             ParsedEvent::MapInfo { width, height, name, display_name } => {
+                let _ = app.emit("portals-update", &Vec::<crate::packet_parser::PortalInfo>::new());
+                if let Some(state) = app.try_state::<AppState>() {
+                    let mut s = state.inner.lock().unwrap();
+                    s.walking_to_bag = false;
+                    if let Some(bridge) = &s.bridge {
+                        let _ = bridge.send_feature_value("walkTargetActive", &serde_json::json!(false));
+                    }
+                }
                 *escaped_this_map = false;
+                ACTIVE_AOES.lock().unwrap().clear();
                 let safe_zone = matches!(
                     name.as_str(),
                     "Nexus" | "Vault" | "Guild Hall" | "Pet Yard" | "Daily Quest Room" | "Cloth Bazaar"
                 );
+                if !safe_zone {
+                    if let Some((_, ref mut map_n, _)) = *LAST_DUNGEON_RECONNECT.lock().unwrap() {
+                        *map_n = name.clone();
+                    }
+                } else if name == "Nexus" {
+                    let armed = AUTO_RECONNECT_ARMED_UNTIL
+                        .lock()
+                        .unwrap()
+                        .take()
+                        .is_some_and(|until| std::time::Instant::now() <= until);
+                    if armed {
+                        if let Some(state) = app.try_state::<AppState>() {
+                            let s = state.inner.lock().unwrap();
+                            if s.proxy_plugin_config.auto_reconnect_on_nexus && last_dungeon_reconnect_name().is_some() {
+                                let notify = s.recon_notify.clone();
+                                tokio::spawn(async move {
+                                    tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
+                                    notify.notify_one();
+                                });
+                            }
+                        }
+                    }
+                }
                 eprintln!("[proxy] MapInfo: name={name}, display={display_name} ({width}x{height}) safe={safe_zone}");
                 if let Some(state) = app.try_state::<AppState>() {
                     let mut s = state.inner.lock().unwrap();
@@ -458,7 +850,8 @@ fn process_server_events(
             ParsedEvent::EnemyShoot { owner_id, bullet_id, x, y, angle, .. } => {
                 if let Some(state) = app.try_state::<AppState>() {
                     let s = state.inner.lock().unwrap();
-                    let udodge_active = s.last_sent_features.get("autoDodgeMode").and_then(|v| v.as_i64()) == Some(7);
+                    let udodge_active = s.last_sent_features.get("autoDodgeMode").and_then(|v| v.as_i64()) == Some(7)
+                        || s.last_sent_features.get("aoeDangerOverlay").and_then(|v| v.as_bool()) == Some(true);
                     if s.dll_connected && udodge_active {
                         if let Some(bridge) = &s.bridge {
                             let feed = format!(
@@ -470,9 +863,24 @@ fn process_server_events(
                 }
             }
             ParsedEvent::Aoe { x, y, radius, damage, effect, duration } => {
+                {
+                    let now = std::time::Instant::now();
+                    let mut aoes = ACTIVE_AOES.lock().unwrap();
+                    aoes.retain(|a| a.land_at > now);
+                    if *damage > 0 {
+                        aoes.push(AoeBurst {
+                            x: *x,
+                            y: *y,
+                            radius: *radius,
+                            damage: *damage as i32,
+                            land_at: now + std::time::Duration::from_secs_f32(duration.clamp(0.05, 5.0)),
+                        });
+                    }
+                }
                 if let Some(state) = app.try_state::<AppState>() {
                     let s = state.inner.lock().unwrap();
-                    let udodge_active = s.last_sent_features.get("autoDodgeMode").and_then(|v| v.as_i64()) == Some(7);
+                    let udodge_active = s.last_sent_features.get("autoDodgeMode").and_then(|v| v.as_i64()) == Some(7)
+                        || s.last_sent_features.get("aoeDangerOverlay").and_then(|v| v.as_bool()) == Some(true);
                     if s.dll_connected && udodge_active {
                         if let Some(bridge) = &s.bridge {
                             let feed = format!(
@@ -487,6 +895,9 @@ fn process_server_events(
                 eprintln!("[proxy] Reconnect: host={host}, port={port}, gameId={game_id}");
                 if let Some(target) = &session.pending_reconnect {
                     *PENDING_RECONNECT.lock().unwrap() = Some((target.clone(), std::time::Instant::now()));
+                    if *game_id > 0 {
+                        *LAST_DUNGEON_RECONNECT.lock().unwrap() = Some((target.clone(), String::new(), std::time::Instant::now()));
+                    }
                     eprintln!("[proxy] Stored pending reconnect → {}:{}", target.host, target.port);
                 }
             }
@@ -501,11 +912,38 @@ fn process_server_events(
                 }
             }
             ParsedEvent::Text { name, text } => {
-                if !name.is_empty() {
+                if !name.is_empty() && !name.starts_with('#') && !name.starts_with('*') && !name.starts_with('@') {
                     eprintln!("[proxy] Text [{name}]: {text}");
+                    let lower = text.to_ascii_lowercase();
+                    const CALLOUT_KEYWORDS: &[&str] = &[
+                        "shatters", "shatts", "o3", "osanc", "lost halls", "lh", "cult", "void",
+                        "mbc", "fungal", "crystal", "nest", "kogbold", "moonlight", "mv",
+                        "specpen", "sewers", "wlab", "ddocks", "cdepths", "tomb", "ot", "abyss",
+                        "udl", "pup", "cland", "sprite", "snake", "lab", "cem", "thicket", "reef",
+                        "ht", "third", "sanctuary", "candyland", "enc", "troom", "call", "tp",
+                    ];
+                    if CALLOUT_KEYWORDS.iter().any(|k| lower.contains(k)) {
+                        let _ = app.emit("chat-callout", serde_json::json!({
+                            "caller": name,
+                            "text": text,
+                            "ts": chrono_or_unix_ms()
+                        }));
+                    }
                 }
             }
             ParsedEvent::LootSwap(req) => {
+                let is_bag_pickup = app
+                    .try_state::<AppState>()
+                    .and_then(|st| st.inner.lock().unwrap().proxy_player.as_ref().map(|p| req.bag_id != p.object_id))
+                    .unwrap_or(true);
+                if is_bag_pickup {
+                    let _ = app.emit("auto-loot-pickup", serde_json::json!({
+                        "itemId": req.bag_item,
+                        "itemName": crate::packet_parser::item_name_by_id(req.bag_item),
+                        "slot": req.dest_slot,
+                        "ts": chrono_or_unix_ms()
+                    }));
+                }
                 loot_swaps.push(req.clone());
             }
             ParsedEvent::UseAbility(req) => {
@@ -533,7 +971,21 @@ fn process_server_events(
                     "ts": chrono_or_unix_ms()
                 }));
             }
-            ParsedEvent::ClientHello | ParsedEvent::PlayerHit { .. } => {}
+            ParsedEvent::OutgoingDamage { target_id, target_name, damage, kill, is_boss } => {
+                let _ = app.emit("damage-sniffer-outgoing", serde_json::json!({
+                    "targetId": target_id,
+                    "targetName": target_name,
+                    "damage": damage,
+                    "kill": kill,
+                    "isBoss": is_boss,
+                    "ts": chrono_or_unix_ms()
+                }));
+            }
+            ParsedEvent::ClientHello
+            | ParsedEvent::PlayerHit { .. }
+            | ParsedEvent::ChatCommand(_)
+            | ParsedEvent::BlockedIpLeak
+            | ParsedEvent::NewPacketDiscovered { .. } => {}
         }
     }
 

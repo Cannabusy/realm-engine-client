@@ -61,4 +61,6 @@ bool      IsAnyAutoDodgeEnabled();
 
     void SetBotWalkTarget(float worldX, float worldY, bool active);
     void SetShowAimOverlay(bool enabled);
+    void SetEndgameOverlay(bool enabled);
+    void SetAoeDangerOverlay(bool enabled);
 }

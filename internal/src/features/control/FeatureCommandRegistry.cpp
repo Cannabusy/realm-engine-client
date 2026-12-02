@@ -10,6 +10,7 @@
 //   this keeps the IPC command stream tolerant of client/server version skew.
 
 #include "pch-il2cpp.h"
+#include "Il2CppResolver.h"
 #include "IpcBridge.h"
 #include "main.h"
 #include "DbgFileLog.h"
@@ -115,17 +116,25 @@ namespace {
                     if (hUnloadEvent) SetEvent(hUnloadEvent);
                 }
             }),
+            FH("internalDumpMetadata", {
+                if (f.Bool()) {
+                    Resolver::DumpLiveMetadata(nullptr);
+                }
+            }),
             FH_BOOL("autoAimEnabled", FeatureState::SetAutoAimEnabled),
             FH_INT("autoAimMode", FeatureState::SetAutoAimMode),
             FH_BOOL("autoAimPrioritizeBosses", AutoAim::SetPrioritizeBosses),
             FH_BOOL("autoAimIgnoreWalls", AutoAim::SetIgnoreWalls),
             FH_BOOL("autoAimIgnoreScenery", AutoAim::SetIgnoreScenery),
             FH_BOOL("autoAimShootInvulnerable", AutoAim::SetShootInvulnerable),
+            FH_BOOL("autoAimIgnoreCubes",       AutoAim::SetIgnoreCubes),
             FH_BOOL("autoAimShootWhileStealthed", AutoAim::SetShootWhileStealthed),
             FH_BOOL("autoAimMouseBoundingEnabled", AutoAim::SetMouseBoundingEnabled),
             FH_FLOAT("autoAimMouseBoundingRange", AutoAim::SetMouseBoundingRange),
             FH_FLOAT("autoAimRangeLeadBias", AutoAim::SetRangeLeadBias),
             FH_BOOL("autoAimShowTargetOverlay", TestTAB::SetShowAimOverlay),
+            FH_BOOL("endgameOverlay",           TestTAB::SetEndgameOverlay),
+            FH_BOOL("aoeDangerOverlay",         TestTAB::SetAoeDangerOverlay),
             FH_BOOL("inSafeZone", FeatureState::SetInSafeZone),
             FH_TEXT("useSlotTargeted", FeatureState::SetPendingUseSlot),
             FH_BOOL("bagLooterEnabled", BagLooter::SetEnabled),

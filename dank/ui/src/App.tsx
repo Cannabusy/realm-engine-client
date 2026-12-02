@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { memo, useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -60,7 +60,7 @@ interface GameUpdaterState {
   lastUpdated: string;
 }
 
-/** Proxy-parsed player state from the Rust backend (packet_parser::PlayerState). */
+/** Proxy-parsed player state from the Rust backend (packet_parser::ProxyPlayer). */
 interface ProxyPlayer {
   objectId: number;
   charId: number;
@@ -185,6 +185,7 @@ function ItemSlot({ id, gameData, label, slotNum }: { id: number; gameData: Game
           {slotNum}
         </span>
       ) : null}
+
     </div>
   );
 }
@@ -231,28 +232,37 @@ import { PLUGIN_DEFINITIONS, CATEGORIES, type PluginDef, type PluginSetting } fr
 
 const Icons = {
   home: (
-    <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M3 10.5L10 4l7 6.5" /><path d="M5 9.5V16h4v-4h2v4h4V9.5" />
+    <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor">
+      <path opacity="0.35" d="M4 10.5V20a1 1 0 0 0 1 1h5v-6h4v6h5a1 1 0 0 0 1-1v-9.5l-8-7-8 7z" />
+      <path d="M12.71 2.29a1 1 0 0 0-1.42 0l-9 8a1 1 0 1 0 1.32 1.5L12 4.34l8.39 7.45a1 1 0 0 0 1.32-1.5l-9-8z" />
     </svg>
   ),
   plugins: (
-    <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-      <rect x="3" y="3" width="6" height="6" rx="1" /><rect x="11" y="3" width="6" height="6" rx="1" /><rect x="3" y="11" width="6" height="6" rx="1" /><rect x="11" y="11" width="6" height="6" rx="1" />
+    <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor">
+      <rect x="3" y="3" width="8" height="8" rx="2" />
+      <rect x="13" y="3" width="8" height="8" rx="2" opacity="0.4" />
+      <rect x="3" y="13" width="8" height="8" rx="2" opacity="0.4" />
+      <rect x="13" y="13" width="8" height="8" rx="2" />
     </svg>
   ),
   accounts: (
-    <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-      <circle cx="10" cy="7" r="3" /><path d="M4 17c0-3.3 2.7-6 6-6s6 2.7 6 6" />
+    <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor">
+      <circle cx="9" cy="8" r="4" />
+      <path d="M2 20c0-3.5 3.1-6 7-6s7 2.5 7 6v1H2v-1z" />
+      <circle cx="17" cy="9" r="3" opacity="0.4" />
+      <path d="M16.5 14.2c2.9.4 5.5 2.3 5.5 5.3v1.5h-4v-1c0-2-.6-3.9-1.5-5.8z" opacity="0.4" />
     </svg>
   ),
   scripts: (
-    <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-      <polyline points="7,5 3,10 7,15" /><polyline points="13,5 17,10 13,15" />
+    <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor">
+      <path opacity="0.35" d="M14.5 3.2a1 1 0 0 1 .7 1.2l-4.2 16a1 1 0 1 1-1.9-.5l4.2-16a1 1 0 0 1 1.2-.7z" />
+      <path d="M8.7 6.3a1 1 0 0 1 0 1.4L4.4 12l4.3 4.3a1 1 0 1 1-1.4 1.4l-5-5a1 1 0 0 1 0-1.4l5-5a1 1 0 0 1 1.4 0zm6.6 0a1 1 0 0 1 1.4 0l5 5a1 1 0 0 1 0 1.4l-5 5a1 1 0 0 1-1.4-1.4l4.3-4.3-4.3-4.3a1 1 0 0 1 0-1.4z" />
     </svg>
   ),
   settings: (
-    <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-      <circle cx="10" cy="10" r="3" /><path d="M10 2v2m0 12v2m-6.93-3.07l1.41-1.41m9.9-9.9l1.41-1.41M2 10h2m12 0h2m-3.07 6.93l-1.41-1.41m-9.9-9.9L4.49 4.49" />
+    <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor">
+      <path opacity="0.4" d="M19.4 13a7.9 7.9 0 0 0 .1-1 7.9 7.9 0 0 0-.1-1l2.1-1.6a.5.5 0 0 0 .1-.6l-2-3.5a.5.5 0 0 0-.6-.2l-2.5 1a7.4 7.4 0 0 0-1.7-1l-.4-2.6a.5.5 0 0 0-.5-.4h-4a.5.5 0 0 0-.5.4l-.4 2.6a7.4 7.4 0 0 0-1.7 1l-2.5-1a.5.5 0 0 0-.6.2l-2 3.5a.5.5 0 0 0 .1.6L4.6 11a7.9 7.9 0 0 0-.1 1c0 .3 0 .7.1 1l-2.1 1.6a.5.5 0 0 0-.1.6l2 3.5a.5.5 0 0 0 .6.2l2.5-1a7.4 7.4 0 0 0 1.7 1l.4 2.6a.5.5 0 0 0 .5.4h4a.5.5 0 0 0 .5-.4l.4-2.6a7.4 7.4 0 0 0 1.7-1l2.5 1a.5.5 0 0 0 .6-.2l2-3.5a.5.5 0 0 0-.1-.6L19.4 13z" />
+      <circle cx="12" cy="12" r="3.5" />
     </svg>
   ),
   star: (
@@ -284,13 +294,13 @@ const TABS: { id: TabId; label: string; icon: React.ReactNode }[] = [
    TITLEBAR
    ═══════════════════════════════════════════════════════════════════════════ */
 
-function TitleBar() {
+function TitleBar({ onRequestExit }: { onRequestExit: () => void }) {
   const win = getCurrentWindow();
   return (
     <header className="titlebar">
       <div className="titlebar-drag" data-tauri-drag-region>
+        <span className="titlebar-leaf-corner" title="DankRealm">{Icons.leaf}</span>
         <div className="titlebar-left">
-          <span className="titlebar-leaf">{Icons.leaf}</span>
           <h1 className="titlebar-title">DANK REALM</h1>
         </div>
       </div>
@@ -301,7 +311,7 @@ function TitleBar() {
         <button className="win-btn" onClick={() => win.toggleMaximize()} title="Maximize">
           <svg viewBox="0 0 12 12" width="12" height="12"><rect x="1" y="1" width="10" height="10" rx="1" fill="none" stroke="currentColor" strokeWidth="1.5" /></svg>
         </button>
-        <button className="win-btn win-btn-close" onClick={() => win.close()} title="Close">
+        <button className="win-btn win-btn-close" onClick={onRequestExit} title="Exit DankRealm">
           <svg viewBox="0 0 12 12" width="12" height="12"><path d="M2 2L10 10M10 2L2 10" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" /></svg>
         </button>
       </div>
@@ -333,7 +343,7 @@ function Sidebar({ active, onSelect }: { active: TabId; onSelect: (id: TabId) =>
    TOP BAR
    ═══════════════════════════════════════════════════════════════════════════ */
 
-function TopBar({ status, onLaunch, onTab }: { status: AppStatus; onLaunch: () => void; onTab: (t: TabId) => void }) {
+function TopBar({ status, onLaunch }: { status: AppStatus; onLaunch: () => void }) {
   const [copiedLogs, setCopiedLogs] = useState(false);
   const label = status.gameRunning ? (status.dllInjected ? "Connected" : "Injecting…") : "Launch Exalt";
   const handleCopyLogs = async () => {
@@ -359,11 +369,11 @@ function TopBar({ status, onLaunch, onTab }: { status: AppStatus; onLaunch: () =
           <span className="launch-glyph">&#9654;</span>
           <span className="launch-text">{label}</span>
         </button>
-        <button className="topbar-quick-btn" onClick={() => onTab("plugins")}>Plugins</button>
         <button className="topbar-quick-btn" onClick={handleCopyLogs} title="Copy recent diagnostic logs to clipboard">
           {copiedLogs ? "Copied!" : "Copy Logs"}
         </button>
       </div>
+
     </div>
   );
 }
@@ -395,6 +405,7 @@ function StatusBar({ status }: { status: AppStatus }) {
       <div className="status-item"><span className={dot(pluginsOk, !pluginsOk && status.gameRunning)} /><span>Plugins: {pluginsOk ? "active" : "waiting"}</span></div>
       <div className="status-sep" />
       <div className="status-item"><span style={{ color: "var(--mute)", fontFamily: "var(--f-data)" }}>v0.2.2</span></div>
+
     </div>
   );
 }
@@ -538,13 +549,50 @@ function GameUpdaterCard({ updater }: { updater: GameUpdaterState }) {
           {checking ? "Checking…" : "Check for updates"}
         </button>
       </div>
+
     </div>
   );
 }
 
-function HomeTab({ player, updater, accounts, gameData }: { player?: PlayerData; updater: GameUpdaterState; accounts: AccountInfo[]; gameData: GameData | null }) {
+interface PortalInfo {
+  objectId: number;
+  objectType: number;
+  name: string;
+  x: number;
+  y: number;
+  distance: number;
+}
+
+function HomeTab({ player, updater, accounts, gameData, portals }: { player?: PlayerData; updater: GameUpdaterState; accounts: AccountInfo[]; gameData: GameData | null; portals: PortalInfo[] }) {
   const [accountSearch, setAccountSearch] = useState("");
   const [accountSort, setAccountSort] = useState("newest");
+  const [portalSearch, setPortalSearch] = useState("");
+  const [cmdInput, setCmdInput] = useState("");
+  const [callouts, setCallouts] = useState<{ caller: string; text: string; ts: number }[]>([]);
+  const [autoTpEnabled, setAutoTpEnabled] = useState(false);
+  const [autoTpFilter, setAutoTpFilter] = useState("shatters,o3,cult,void,fungal,nest");
+
+  useEffect(() => {
+    const unlisten = listen<{ caller: string; text: string; ts: number }>("chat-callout", (ev) => {
+      setCallouts((prev) => [ev.payload, ...prev].slice(0, 25));
+      if (autoTpEnabled) {
+        const filters = autoTpFilter.split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
+        const lower = ev.payload.text.toLowerCase();
+        if (filters.length === 0 || filters.some((f) => lower.includes(f))) {
+          invoke("send_chat_command", { command: `/tp ${ev.payload.caller}` }).catch(() => {});
+        }
+      }
+    });
+    return () => { unlisten.then((fn) => fn()); };
+  }, [autoTpEnabled, autoTpFilter]);
+
+  const COMMAND_HINTS = [
+    "/loc", "/recon", "/pq", "/tp ", "/con USEast", "/con USWest3", "/con EUWest",
+    "/con EUEast", "/con USMidWest", "/con Australia", "/con Asia", "/goto ", "/follow ",
+  ];
+  const cmdMatches = cmdInput.trim().startsWith("/")
+    ? COMMAND_HINTS.filter((c) => c.toLowerCase().startsWith(cmdInput.trim().toLowerCase()) && c.toLowerCase() !== cmdInput.trim().toLowerCase()).slice(0, 5)
+    : [];
 
   const filteredAccounts = useMemo(() => {
     let list = [...accounts];
@@ -641,6 +689,129 @@ function HomeTab({ player, updater, accounts, gameData }: { player?: PlayerData;
         <div className="home-right">
           <GameUpdaterCard updater={updater} />
 
+          <div className="card">
+            <div className="card-hdr">
+              <span className="card-label">PROXY COMMANDS</span>
+            </div>
+            <div style={{ display: "flex", gap: 6 }}>
+              <input
+                type="text"
+                className="search-input"
+                placeholder="/con USEast, /tp name, /pq, /loc, /recon…"
+                value={cmdInput}
+                onChange={(e) => setCmdInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Tab" && cmdMatches.length > 0) {
+                    e.preventDefault();
+                    setCmdInput(cmdMatches[0]);
+                  } else if (e.key === "Enter" && cmdInput.trim()) {
+                    invoke("send_chat_command", { command: cmdInput.trim() }).catch(() => {});
+                    setCmdInput("");
+                  }
+                }}
+              />
+              <button
+                className="btn-kush btn-xs"
+                onClick={() => {
+                  if (!cmdInput.trim()) return;
+                  invoke("send_chat_command", { command: cmdInput.trim() }).catch(() => {});
+                  setCmdInput("");
+                }}
+              >
+                Run
+              </button>
+            </div>
+            {cmdMatches.length > 0 && (
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 4, marginTop: 6 }}>
+                {cmdMatches.map((m) => (
+                  <button key={m} className="btn-ghost-dank btn-xs" onClick={() => setCmdInput(m)}>
+                    {m}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="card">
+            <div className="card-hdr">
+              <span className="card-label">DUNGEON CALLOUTS ({callouts.length})</span>
+              <label style={{ display: "flex", alignItems: "center", gap: 4, fontSize: 11, color: "#9aa5b5", cursor: "pointer" }}>
+                <input type="checkbox" checked={autoTpEnabled} onChange={(e) => setAutoTpEnabled(e.target.checked)} />
+                Auto-TP
+              </label>
+            </div>
+            {autoTpEnabled && (
+              <input
+                type="text"
+                className="search-input"
+                placeholder="Auto-TP keywords (comma-separated)…"
+                value={autoTpFilter}
+                onChange={(e) => setAutoTpFilter(e.target.value)}
+                style={{ marginBottom: 6 }}
+              />
+            )}
+            <div className="accounts-roster dank-scroll" style={{ maxHeight: 130 }}>
+              {callouts.length === 0 ? (
+                <div className="empty-text">Listening for dungeon callouts… (Shift+Click to TP)</div>
+              ) : (
+                callouts.map((c, idx) => (
+                  <div
+                    key={`${c.ts}-${idx}`}
+                    className="account-row"
+                    style={{ gap: 6, cursor: "pointer" }}
+                    title="Shift+Click to teleport to caller"
+                    onClick={(e) => {
+                      if (e.shiftKey) {
+                        invoke("send_chat_command", { command: `/tp ${c.caller}` }).catch(() => {});
+                      }
+                    }}
+                  >
+                    <span className="account-label" style={{ color: "#4ade80", minWidth: 70 }}>{c.caller}</span>
+                    <span style={{ fontSize: 11.5, color: "#d1d5db", flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{c.text}</span>
+                    <button
+                      className="btn-ghost-dank btn-xs"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        invoke("send_chat_command", { command: `/tp ${c.caller}` }).catch(() => {});
+                      }}
+                    >
+                      TP
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+
+          {portals.length > 0 && (
+            <div className="card">
+              <div className="card-hdr">
+                <span className="card-label">LIVE PORTALS ({portals.length})</span>
+                <button className="btn-ghost-dank btn-xs" onClick={() => invoke("set_plugin_setting", { plugin: "follow", key: "walkTargetActive", value: false }).catch(() => {})}>
+                  Stop Walk
+                </button>
+              </div>
+              <input type="search" className="search-input" placeholder="Filter portals…" value={portalSearch} onChange={(e) => setPortalSearch(e.target.value)} />
+              <div className="accounts-roster dank-scroll" style={{ maxHeight: 170 }}>
+                {portals
+                  .filter((p) => !portalSearch || p.name.toLowerCase().includes(portalSearch.toLowerCase()))
+                  .slice(0, 30)
+                  .map((p) => (
+                    <div key={p.objectId} className="account-row" style={{ gap: 8 }}>
+                      <span className="account-label" title={`(${p.x.toFixed(1)}, ${p.y.toFixed(1)})`}>{p.name}</span>
+                      <span className="account-method" style={{ marginLeft: "auto" }}>{Math.round(p.distance)}t</span>
+                      <button
+                        className="btn-ghost-dank btn-xs"
+                        onClick={() => invoke("walk_to_portal", { x: p.x, y: p.y }).catch(() => {})}
+                      >
+                        Walk
+                      </button>
+                    </div>
+                  ))}
+              </div>
+            </div>
+          )}
+
           <div className="card card-grow">
             <div className="card-hdr">
               <span className="card-label">YOUR ACCOUNTS</span>
@@ -664,6 +835,7 @@ function HomeTab({ player, updater, accounts, gameData }: { player?: PlayerData;
           </div>
         </div>
       </div>
+
     </div>
   );
 }
@@ -676,6 +848,7 @@ function PluginsTab({
   plugins,
   values,
   favorites,
+  player,
   onToggleFavorite,
   onTogglePlugin,
   onSetValue,
@@ -683,6 +856,7 @@ function PluginsTab({
   plugins: PluginDef[];
   values: Record<string, any>;
   favorites: Set<string>;
+  player?: PlayerData;
   onToggleFavorite: (id: string) => void;
   onTogglePlugin: (id: string) => void;
   onSetValue: (pluginId: string, key: string, val: any) => void;
@@ -690,8 +864,9 @@ function PluginsTab({
   const [selected, setSelected] = useState<string>(PLUGIN_DEFINITIONS[0]?.id ?? "");
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("All categories");
-  const [showAdvanced, setShowAdvanced] = useState(false);
   const [damageHits, setDamageHits] = useState<{ source: string; damage: number; kill: boolean; ts: number }[]>([]);
+  const [outgoingHits, setOutgoingHits] = useState<{ targetId: number; targetName: string; damage: number; kill: boolean; isBoss: boolean; ts: number }[]>([]);
+  const [lootHistory, setLootHistory] = useState<{ itemId: number; itemName: string; slot: number; ts: number }[]>([]);
   const [hoverBindTarget, setHoverBindTarget] = useState<{ target: string; label: string } | null>(null);
   const [capturingTarget, setCapturingTarget] = useState<{ target: string; label: string } | null>(null);
   const [pendingBind, setPendingBind] = useState<{ target: string; label: string; key: string; conflict?: string } | null>(null);
@@ -703,6 +878,58 @@ function PluginsTab({
     try { localStorage.setItem("dank_ui_keybinds", JSON.stringify(keybinds)); } catch {}
   }, [keybinds]);
 
+  useEffect(() => {
+    const FEATURE_TO_TARGET: Record<string, string> = {
+      autoAimEnabled: "plugin:auto-aim",
+      autoFireEnabled: "plugin:auto-fire",
+      killauraEnabled: "plugin:killaura",
+      autoAbilityEnabled: "plugin:auto-ability",
+      autoNexusEnabled: "plugin:auto-nexus",
+      _ui_autoEatEnabled: "plugin:auto-eat",
+      _ui_autoLootEnabled: "plugin:auto-loot",
+      colliderEnabled: "plugin:collider",
+      playerNoclipEnabled: "plugin:noclip",
+      udodgeSafeWalk: "plugin:safe-walk",
+      followEntityActive: "plugin:follow",
+      _ui_bigLootBags: "plugin:big-loot-bags",
+      _ui_bigPortals: "plugin:big-portals",
+      socketHotkeyActive: "plugin:socket",
+      _ui_antiLagEnabled: "plugin:anti-lag",
+      _ui_chatFilterEnabled: "plugin:chat-filter",
+      _ui_damageSnifferEnabled: "plugin:damage-sniffer",
+      _ui_packetLoggerEnabled: "plugin:packet-logger",
+      _ui_antiAfk: "plugin:anti-afk",
+      _ui_enableGlow: "plugin:glow",
+      _ui_purpleGlow: "plugin:glow",
+    };
+    const unlistenKb = listen<{ key: string; keyName: string | null }>("overlay-keybind-changed", (ev) => {
+      const { key, keyName } = ev.payload;
+      let target: string | null = FEATURE_TO_TARGET[key] ?? null;
+      if (!target) {
+        for (const p of PLUGIN_DEFINITIONS) {
+          if (p.settings.some((s) => s.key === key)) {
+            target = `setting:${p.id}.${key}`;
+            break;
+          }
+        }
+      }
+      if (!target) return;
+      setKeybinds((prev) => {
+        const next = { ...prev };
+        if (!keyName) {
+          delete next[target!];
+        } else {
+          for (const [tk, tv] of Object.entries(next)) {
+            if (tv === keyName) delete next[tk];
+          }
+          next[target!] = keyName;
+        }
+        return next;
+      });
+    });
+    return () => { unlistenKb.then((fn) => fn()); };
+  }, []);
+
   const syncTargetKeybind = useCallback((target: string, keyName: string | null) => {
     const MAP: Record<string, string> = {
       "plugin:auto-aim": "autoAimEnabled",
@@ -713,12 +940,17 @@ function PluginsTab({
       "plugin:auto-eat": "_ui_autoEatEnabled",
       "plugin:auto-loot": "_ui_autoLootEnabled",
       "plugin:collider": "colliderEnabled",
+      "plugin:noclip": "playerNoclipEnabled",
+      "plugin:safe-walk": "udodgeSafeWalk",
       "plugin:follow": "followEntityActive",
+      "plugin:big-loot-bags": "_ui_bigLootBags",
+      "plugin:big-portals": "_ui_bigPortals",
       "plugin:socket": "socketHotkeyActive",
       "plugin:anti-lag": "_ui_antiLagEnabled",
       "plugin:chat-filter": "_ui_chatFilterEnabled",
       "plugin:damage-sniffer": "_ui_damageSnifferEnabled",
       "plugin:packet-logger": "_ui_packetLoggerEnabled",
+      "plugin:anti-afk": "_ui_antiAfk",
     };
     let fk = MAP[target];
     if (!fk && target.startsWith("setting:")) {
@@ -803,17 +1035,35 @@ function PluginsTab({
   }, [hoverBindTarget, capturingTarget, pendingBind, keybinds, onTogglePlugin, onSetValue, values]);
 
   useEffect(() => {
-    const unlisten = listen<{ source: string; damage: number; kill: boolean; ts: number }>("damage-sniffer-hit", (ev) => {
+    const u1 = listen<{ source: string; damage: number; kill: boolean; ts: number }>("damage-sniffer-hit", (ev) => {
       setDamageHits((prev) => [ev.payload, ...prev].slice(0, 120));
     });
-    return () => { unlisten.then((fn) => fn()); };
+    const u2 = listen<{ targetId: number; targetName: string; damage: number; kill: boolean; isBoss: boolean; ts: number }>("damage-sniffer-outgoing", (ev) => {
+      setOutgoingHits((prev) => [ev.payload, ...prev].slice(0, 300));
+    });
+    const u3 = listen<{ itemId: number; itemName: string; slot: number; ts: number }>("auto-loot-pickup", (ev) => {
+      setLootHistory((prev) => [ev.payload, ...prev].slice(0, 100));
+    });
+    return () => {
+      u1.then((fn) => fn());
+      u2.then((fn) => fn());
+      u3.then((fn) => fn());
+    };
   }, []);
 
   const toggleFav = onToggleFavorite;
 
   const filtered = useMemo(() => {
     let list = plugins;
-    if (search) list = list.filter((p) => p.name.toLowerCase().includes(search.toLowerCase()));
+    const q = search.trim().toLowerCase();
+    if (q) {
+      list = list.filter(
+        (p) =>
+          p.name.toLowerCase().includes(q) ||
+          (p.description ?? "").toLowerCase().includes(q) ||
+          p.settings.some((s) => s.label.toLowerCase().includes(q) || s.key.toLowerCase().includes(q)),
+      );
+    }
     if (category !== "All categories") list = list.filter((p) => p.category === category);
     return [...list].sort((a, b) => {
       const af = favorites.has(a.id) ? 0 : 1;
@@ -822,25 +1072,107 @@ function PluginsTab({
     });
   }, [plugins, search, category, favorites]);
 
+  const [showAdvanced, setShowAdvanced] = useState(false);
   const active = plugins.find((p) => p.id === selected);
 
-  // Filter settings by autoDodgeMode (and visibleWhen) for the active plugin
-  const visibleSettings = useMemo(() => {
-    if (!active) return [];
+  // Filter settings by autoDodgeMode, class-gated Auto-Ability profile, and visibleWhen
+  const { basicSettings, advancedSettings } = useMemo(() => {
+    if (!active) return { basicSettings: [], advancedSettings: [] };
     const dodgeIdx = Number(values[`${active.id}.autoDodgeMode`] ?? 0);
     const dodgeSetting = active.settings.find((s) => s.key === "autoDodgeMode");
     const dodgeModeLabel = dodgeSetting?.options?.[dodgeIdx] ?? "";
-    return active.settings.filter((s) => {
+    const resolvedAbilityPreset = (() => {
+      const raw = String(values["auto-ability._ui_abilityClassPreset"] ?? "0");
+      if (raw !== "0") return raw;
+      const cls = (player?.className ?? "").trim();
+      if (cls === "Priest" || cls === "Paladin" || cls === "Necromancer") return "1";
+      if (cls === "Rogue" || cls === "Warrior" || cls === "Bard" || cls === "Ninja" || cls === "Kensei") return "2";
+      if (cls === "Wizard") return "4";
+      if (cls === "Mystic") return "5";
+      return "3";
+    })();
+    const matched = active.settings.filter((s) => {
       if (s.hidden) return false;
-      if (!showAdvanced && s.advanced) return false;
       if (s.mode && s.mode !== dodgeModeLabel) return false;
       if (s.visibleWhen) {
-        const depVal = values[`${active.id}.${s.visibleWhen.key}`];
-        if (s.visibleWhen.value !== undefined && depVal !== s.visibleWhen.value) return false;
+        const depVal = (active.id === "auto-ability" && s.visibleWhen.key === "_ui_abilityClassPreset")
+          ? resolvedAbilityPreset
+          : values[`${active.id}.${s.visibleWhen.key}`];
+        if (s.visibleWhen.value !== undefined) {
+          if (Array.isArray(s.visibleWhen.value)) {
+            if (!s.visibleWhen.value.includes(depVal)) return false;
+          } else if (depVal !== s.visibleWhen.value) {
+            return false;
+          }
+        }
       }
       return true;
     });
-  }, [active, values, showAdvanced]);
+    return {
+      basicSettings: matched.filter((s) => !s.advanced),
+      advancedSettings: matched.filter((s) => !!s.advanced),
+    };
+  }, [active, values, player?.className]);
+
+  const renderSettingsGroup = (list: typeof basicSettings) => {
+    const blocks: React.ReactNode[] = [];
+    let i = 0;
+    while (i < list.length) {
+      const s = list[i];
+      const prevSection = i > 0 ? list[i - 1].section : undefined;
+      if (s.section && s.section !== prevSection) {
+        blocks.push(
+          <div key={`sec-${s.section}-${i}`} style={{ fontSize: 11, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.06em", color: "var(--accent, #8b5cf6)", marginTop: i === 0 ? 2 : 10, marginBottom: 4 }}>
+            {s.section}
+          </div>
+        );
+      }
+      // Pack 4+ consecutive booleans in the same section into a compact 2-column grid
+      let runEnd = i;
+      while (
+        runEnd < list.length &&
+        list[runEnd].type === "boolean" &&
+        list[runEnd].section === s.section
+      ) {
+        runEnd++;
+      }
+      if (runEnd - i >= 4) {
+        const chunk = list.slice(i, runEnd);
+        blocks.push(
+          <div key={`grid-${i}`} className="setting-bool-grid">
+            {chunk.map((bs) => (
+              <PluginSettingRow
+                key={bs.key}
+                setting={bs}
+                pluginId={active!.id}
+                value={values[`${active!.id}.${bs.key}`]}
+                player={player}
+                onChange={onSetValue}
+                boundKey={keybinds[`setting:${active!.id}.${bs.key}`]}
+                onHoverBind={(t, lbl) => setHoverBindTarget(t && lbl ? { target: t, label: lbl } : null)}
+              />
+            ))}
+          </div>
+        );
+        i = runEnd;
+      } else {
+        blocks.push(
+          <PluginSettingRow
+            key={s.key}
+            setting={s}
+            pluginId={active!.id}
+            value={values[`${active!.id}.${s.key}`]}
+            player={player}
+            onChange={onSetValue}
+            boundKey={keybinds[`setting:${active!.id}.${s.key}`]}
+            onHoverBind={(t, lbl) => setHoverBindTarget(t && lbl ? { target: t, label: lbl } : null)}
+          />
+        );
+        i++;
+      }
+    }
+    return blocks;
+  };
 
   return (
     <div className="plugins-tab animate-fade-in">
@@ -900,47 +1232,91 @@ function PluginsTab({
               </div>
             </div>
             {active.description && <p className="plugin-desc">{active.description}</p>}
-            {visibleSettings.length > 0 && (
+            {active.id === "auto-ability" && String(values["auto-ability._ui_abilityClassPreset"] ?? "0") === "0" && (
+              <div style={{ fontSize: 11.5, color: "#9aa5b5", marginBottom: 8, padding: "5px 9px", borderRadius: 6, background: "rgba(95,212,255,0.08)", border: "1px solid rgba(95,212,255,0.18)" }}>
+                Active Class Profile: <strong style={{ color: "#5fd4ff" }}>{player?.className && player.className !== "Unknown" ? player.className : "Default (Targeted DPS)"}</strong>
+              </div>
+            )}
+            {(basicSettings.length > 0 || advancedSettings.length > 0) && (
               <div className="plugin-settings">
-                {visibleSettings.map((s, idx) => {
-                  const prevSection = idx > 0 ? visibleSettings[idx - 1].section : undefined;
-                  const showSection = s.section && s.section !== prevSection;
-                  return (
-                    <div key={s.key}>
-                      {showSection && (
-                        <div style={{ fontSize: 11, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.06em", color: "var(--accent, #8b5cf6)", marginTop: idx === 0 ? 2 : 10, marginBottom: 4 }}>
-                          {s.section}
-                        </div>
-                      )}
-                      <PluginSettingRow
-                        setting={s}
-                        pluginId={active.id}
-                        value={values[`${active.id}.${s.key}`]}
-                        onChange={onSetValue}
-                        boundKey={keybinds[`setting:${active.id}.${s.key}`]}
-                        onHoverBind={(t, lbl) => setHoverBindTarget(t && lbl ? { target: t, label: lbl } : null)}
-                      />
-                    </div>
-                  );
-                })}
+                {renderSettingsGroup(basicSettings)}
+                {advancedSettings.length > 0 && (
+                  <div style={{ marginTop: 10 }}>
+                    <button
+                      className="btn-ghost-dank btn-sm"
+                      style={{ width: "100%", justifyContent: "space-between", display: "flex", alignItems: "center" }}
+                      onClick={() => setShowAdvanced((prev) => !prev)}
+                    >
+                      <span>{showAdvanced ? "Hide Advanced Tuning" : `Show Advanced Tuning (${advancedSettings.length})`}</span>
+                      <span>{showAdvanced ? "▲" : "▼"}</span>
+                    </button>
+                    {showAdvanced && (
+                      <div style={{ marginTop: 8 }}>
+                        {renderSettingsGroup(advancedSettings)}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             )}
-            {active.settings.some((s) => s.advanced) && (
-              <div style={{ marginTop: 8 }}>
-                <button className="btn-ghost-dank btn-sm" onClick={() => setShowAdvanced(!showAdvanced)}>
-                  {showAdvanced ? "Hide advanced" : "Show advanced"}
-                </button>
-              </div>
-            )}
-            {active.id === "damage-sniffer" && (
+            {active.id === "auto-loot" && (
               <div style={{ marginTop: 12 }}>
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 6 }}>
+                  <span style={{ fontSize: 11, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.06em", color: "var(--text-muted, #9ca3af)" }}>
+                    Recent Loot History ({lootHistory.length})
+                  </span>
+                  <button className="btn-ghost-dank btn-sm" onClick={() => setLootHistory([])}>Clear</button>
+                </div>
+                <div style={{ maxHeight: 150, overflowY: "auto", border: "1px solid rgba(255,255,255,0.08)", borderRadius: 6, padding: 6, background: "rgba(0,0,0,0.2)", fontSize: 12, fontFamily: "monospace" }}>
+                  {lootHistory.length === 0 ? (
+                    <div style={{ color: "#6b7280", padding: "6px 4px" }}>No auto-looted items yet.</div>
+                  ) : (
+                    lootHistory.map((item, i) => (
+                      <div key={`${item.ts}-${i}`} style={{ display: "flex", justifyContent: "space-between", padding: "3px 4px", borderBottom: "1px solid rgba(255,255,255,0.04)" }}>
+                        <span style={{ color: "#9ca3af" }}>{new Date(item.ts).toLocaleTimeString()}</span>
+                        <span style={{ color: "#4ade80", flex: 1, marginLeft: 8, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{item.itemName}</span>
+                        <span style={{ color: "#9ca3af", marginLeft: 8 }}>slot {item.slot >= 1_000_000 ? `QS${item.slot - 999_999}` : item.slot}</span>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+            )}
+            {active.id === "damage-sniffer" && (() => {
+              const dpsWindowSec = Math.max(1, Number(values["damage-sniffer._ui_dpsWindow"] ?? 10));
+              const nowMs = Date.now();
+              const windowCutoff = nowMs - dpsWindowSec * 1000;
+              let windowDmg = 0;
+              let bossDmg = 0;
+              let mobDmg = 0;
+              for (const o of outgoingHits) {
+                if (o.ts >= windowCutoff) windowDmg += o.damage;
+                if (o.isBoss) bossDmg += o.damage; else mobDmg += o.damage;
+              }
+              const liveDps = Math.round(windowDmg / dpsWindowSec);
+              return (
+              <div style={{ marginTop: 12 }}>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 8, marginBottom: 10 }}>
+                  <div style={{ padding: "8px 10px", borderRadius: 6, background: "rgba(0,0,0,0.25)", border: "1px solid rgba(255,255,255,0.08)" }}>
+                    <div style={{ fontSize: 10, color: "#9ca3af", textTransform: "uppercase" }}>Live DPS ({dpsWindowSec}s)</div>
+                    <div style={{ fontSize: 16, fontWeight: 700, color: "#4ade80" }}>{liveDps.toLocaleString()}</div>
+                  </div>
+                  <div style={{ padding: "8px 10px", borderRadius: 6, background: "rgba(0,0,0,0.25)", border: "1px solid rgba(255,255,255,0.08)" }}>
+                    <div style={{ fontSize: 10, color: "#9ca3af", textTransform: "uppercase" }}>Boss Damage</div>
+                    <div style={{ fontSize: 16, fontWeight: 700, color: "#c084fc" }}>{bossDmg.toLocaleString()}</div>
+                  </div>
+                  <div style={{ padding: "8px 10px", borderRadius: 6, background: "rgba(0,0,0,0.25)", border: "1px solid rgba(255,255,255,0.08)" }}>
+                    <div style={{ fontSize: 10, color: "#9ca3af", textTransform: "uppercase" }}>Mob Damage</div>
+                    <div style={{ fontSize: 16, fontWeight: 700, color: "#60a5fa" }}>{mobDmg.toLocaleString()}</div>
+                  </div>
+                </div>
                 <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 6 }}>
                   <span style={{ fontSize: 11, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.06em", color: "var(--text-muted, #9ca3af)" }}>
                     Incoming Damage Log ({damageHits.length})
                   </span>
-                  <button className="btn-ghost-dank btn-sm" onClick={() => setDamageHits([])}>Clear</button>
+                  <button className="btn-ghost-dank btn-sm" onClick={() => { setDamageHits([]); setOutgoingHits([]); }}>Clear</button>
                 </div>
-                <div style={{ maxHeight: 220, overflowY: "auto", border: "1px solid rgba(255,255,255,0.08)", borderRadius: 6, padding: 6, background: "rgba(0,0,0,0.2)", fontSize: 12, fontFamily: "monospace" }}>
+                <div style={{ maxHeight: 200, overflowY: "auto", border: "1px solid rgba(255,255,255,0.08)", borderRadius: 6, padding: 6, background: "rgba(0,0,0,0.2)", fontSize: 12, fontFamily: "monospace" }}>
                   {damageHits.length === 0 ? (
                     <div style={{ color: "#6b7280", padding: "8px 4px" }}>No incoming hits recorded yet. Enable Damage Sniffer to track hits.</div>
                   ) : (
@@ -956,7 +1332,8 @@ function PluginsTab({
                   )}
                 </div>
               </div>
-            )}
+              );
+            })()}
           </>
         ) : (
           <div className="empty-text">Select a plugin to view its settings.</div>
@@ -1008,12 +1385,34 @@ function PluginsTab({
           </div>
         </div>
       )}
+
     </div>
   );
 }
 
+function formatRangeSettingValue(key: string, label: string, val: number, player?: PlayerData): string {
+  const isHpPct = key === "zdodgeDamageThresholdPct" || key === "_ui_minAutohealHpPct" || key === "_ui_forceAutoNexusHealth" || key === "_ui_autoEatHpPct";
+  const isMpPct = key === "autoAbilityMpPct" || key === "_ui_autoEatMpPct";
+  if (isHpPct) {
+    if (player?.alive && player.maxHp && player.maxHp > 0) {
+      return `${val}% (${Math.round((val / 100) * player.maxHp)} HP)`;
+    }
+    return `${val}%`;
+  }
+  if (isMpPct) {
+    if (player?.alive && player.maxMp && player.maxMp > 0) {
+      return `${val}% (${Math.round((val / 100) * player.maxMp)} MP)`;
+    }
+    return `${val}%`;
+  }
+  if (label.includes("%")) {
+    return `${val}%`;
+  }
+  return String(val);
+}
+
 /** Renders a single plugin setting based on its type. */
-function PluginSettingRow({ setting, pluginId, value, onChange, boundKey, onHoverBind }: { setting: PluginSetting; pluginId: string; value: any; onChange: (pid: string, key: string, val: any) => void; boundKey?: string; onHoverBind?: (t: string | null, lbl?: string) => void }) {
+const PluginSettingRow = memo(function PluginSettingRow({ setting, pluginId, value, player, onChange, boundKey, onHoverBind }: { setting: PluginSetting; pluginId: string; value: any; player?: PlayerData; onChange: (pid: string, key: string, val: any) => void; boundKey?: string; onHoverBind?: (t: string | null, lbl?: string) => void }) {
   const s = setting;
   const val = value ?? s.default;
 
@@ -1038,12 +1437,13 @@ function PluginSettingRow({ setting, pluginId, value, onChange, boundKey, onHove
     );
   }
   if (s.type === "range") {
+    const numVal = Number(val ?? s.default ?? 0);
     return (
       <SettingRow label={s.label}>
         <div className="setting-range-row">
-          <input type="range" className="setting-slider" value={val ?? s.default ?? 0} min={s.min ?? 0} max={s.max ?? 100} step={s.step ?? 1}
+          <input type="range" className="setting-slider" value={numVal} min={s.min ?? 0} max={s.max ?? 100} step={s.step ?? 1}
             onChange={(e) => onChange(pluginId, s.key, Number(e.target.value))} />
-          <span className="setting-range-val">{val ?? s.default ?? 0}</span>
+          <span className="setting-range-val" style={{ whiteSpace: "nowrap" }}>{formatRangeSettingValue(s.key, s.label, numVal, player)}</span>
         </div>
       </SettingRow>
     );
@@ -1073,13 +1473,14 @@ function PluginSettingRow({ setting, pluginId, value, onChange, boundKey, onHove
     );
   }
   return null;
-}
+});
 
 function SettingRow({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div className="setting-row">
       <span className="setting-label">{label}</span>
       <div className="setting-control">{children}</div>
+
     </div>
   );
 }
@@ -1088,54 +1489,218 @@ function SettingRow({ label, children }: { label: string; children: React.ReactN
    ACCOUNTS TAB
    ═══════════════════════════════════════════════════════════════════════════ */
 
-function AccountsTab() {
-  const [method, setMethod] = useState<string | null>(null);
+interface EamAccount {
+  id: string;
+  group: string;
+  name: string;
+  email: string;
+  password?: string;
+  method: "email" | "steam";
+  lastLogin: string;
+  server: string;
+  dailyLogin: boolean;
+  lastState: "Success" | "In use" | "Pending";
+}
 
-  if (!method) {
-    return (
-      <div className="accounts-tab animate-fade-in">
-        <div className="setup-card">
-          <div className="setup-stepbar">Step 1 of 2</div>
-          <h2 className="setup-title">How do you sign in to RotMG?</h2>
-          <p className="setup-subtitle">Pick a method below. You can change this later.</p>
-          <div className="setup-method-grid">
-            <button className="setup-method-card" onClick={() => setMethod("email")}>
-              <div className="setup-method-icon">{"📧"}</div>
-              <div className="setup-method-name">Email &amp; Password</div>
-              <div className="setup-method-desc">Sign in with your Deca email + password</div>
-            </button>
-            <button className="setup-method-card" onClick={() => setMethod("steam")}>
-              <div className="setup-method-icon">{"🎮"}</div>
-              <div className="setup-method-name">Steam Account</div>
-              <div className="setup-method-desc">Sign in via Steam — most common</div>
-            </button>
-          </div>
-        </div>
-      </div>
+function AccountsTab() {
+  const [accounts, setAccounts] = useState<EamAccount[]>(() => {
+    try {
+      return JSON.parse(localStorage.getItem("dank_accounts_v1") || "[]");
+    } catch {
+      return [];
+    }
+  });
+  const [search, setSearch] = useState("");
+  const [groupFilter, setGroupFilter] = useState("All");
+  const [rowsPerPage, setRowsPerPage] = useState(25);
+  const [page, setPage] = useState(1);
+  const [showAdd, setShowAdd] = useState(false);
+  const [newAcc, setNewAcc] = useState<{
+    group: string;
+    name: string;
+    email: string;
+    password: string;
+    method: "email" | "steam";
+    server: string;
+  }>({ group: "Main", name: "", email: "", password: "", method: "email", server: "Default" });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem("dank_accounts_v1", JSON.stringify(accounts));
+    } catch {}
+  }, [accounts]);
+
+  const groups = useMemo(() => ["All", ...Array.from(new Set(accounts.map((a) => a.group || "Default")))], [accounts]);
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return accounts.filter((a) => {
+      if (groupFilter !== "All" && (a.group || "Default") !== groupFilter) return false;
+      if (!q) return true;
+      return (
+        a.name.toLowerCase().includes(q) ||
+        a.email.toLowerCase().includes(q) ||
+        a.group.toLowerCase().includes(q) ||
+        a.server.toLowerCase().includes(q)
+      );
+    });
+  }, [accounts, search, groupFilter]);
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / rowsPerPage));
+  const paged = filtered.slice((page - 1) * rowsPerPage, page * rowsPerPage);
+
+  const handleAdd = () => {
+    if (!newAcc.name.trim() && !newAcc.email.trim()) return;
+    const entry: EamAccount = {
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      group: newAcc.group.trim() || "Main",
+      name: newAcc.name.trim() || newAcc.email.split("@")[0] || "Account",
+      email: newAcc.email.trim(),
+      password: newAcc.password,
+      method: newAcc.method,
+      lastLogin: "Never",
+      server: newAcc.server.trim() || "Default",
+      dailyLogin: true,
+      lastState: "Pending",
+    };
+    setAccounts((prev) => [entry, ...prev]);
+    setNewAcc({ group: "Main", name: "", email: "", password: "", method: "email", server: "Default" });
+    setShowAdd(false);
+  };
+
+  const launchAccount = async (acc: EamAccount) => {
+    const nowStr = new Date().toLocaleString();
+    setAccounts((prev) =>
+      prev.map((a) => (a.id === acc.id ? { ...a, lastLogin: nowStr, lastState: "Success" } : a)),
     );
-  }
+    try {
+      await invoke("find_game");
+      await invoke("launch_game", { launcherType: acc.method === "steam" ? "steam" : "official" });
+    } catch (e) {
+      console.error("Account launch failed:", e);
+    }
+  };
 
   return (
-    <div className="accounts-tab animate-fade-in">
-      <div className="setup-card">
-        <div className="setup-stepbar">Step 2 of 2 — {method === "email" ? "Email" : "Steam"}</div>
-        <h2 className="setup-title">Enter your credentials</h2>
-        <div className="setup-form">
-          {method === "email" && (
-            <>
-              <label className="form-label">Email<input type="email" className="form-input" placeholder="user@example.com" /></label>
-              <label className="form-label">Password<input type="password" className="form-input" /></label>
-            </>
-          )}
-          {method === "steam" && (
-            <label className="form-label">Steam token<input type="text" className="form-input" placeholder="Paste Steam token" /></label>
-          )}
-          <div className="setup-form-btns">
-            <button className="btn-ghost-dank btn-sm" onClick={() => setMethod(null)}>Back</button>
-            <button className="btn-kush btn-sm">Save Account</button>
-          </div>
+    <div className="eam-accounts animate-fade-in">
+      <div className="eam-toolbar">
+        <div className="eam-toolbar-left">
+          <button className="btn-kush btn-sm" onClick={() => setShowAdd(true)}>+ Add Account</button>
+          <select className="sort-select" value={groupFilter} onChange={(e) => { setGroupFilter(e.target.value); setPage(1); }}>
+            {groups.map((g) => <option key={g} value={g}>Group: {g}</option>)}
+          </select>
+        </div>
+        <div className="eam-toolbar-right">
+          <input
+            type="search"
+            className="search-input"
+            style={{ width: 220, marginBottom: 0 }}
+            placeholder="Search accounts…"
+            value={search}
+            onChange={(e) => { setSearch(e.target.value); setPage(1); }}
+          />
         </div>
       </div>
+
+      <div className="eam-table-wrap dank-scroll">
+        <table className="eam-table">
+          <thead>
+            <tr>
+              <th>Group</th>
+              <th>Accountname</th>
+              <th>Email / Method</th>
+              <th>Last Login</th>
+              <th>Server</th>
+              <th>Daily Login</th>
+              <th>Last State</th>
+              <th style={{ textAlign: "right" }}>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {paged.length === 0 ? (
+              <tr>
+                <td colSpan={8} style={{ textAlign: "center", padding: 28, color: "var(--mute)" }}>
+                  No accounts added yet. Click <strong>+ Add Account</strong> to configure multi-account logins.
+                </td>
+              </tr>
+            ) : (
+              paged.map((acc) => (
+                <tr key={acc.id}>
+                  <td><span className="eam-pill">{acc.group}</span></td>
+                  <td style={{ fontWeight: 600 }}>{acc.name}</td>
+                  <td style={{ color: "var(--mute)" }}>{acc.method === "steam" ? "Steam Library" : (acc.email || "—")}</td>
+                  <td style={{ color: "var(--mute)", fontSize: 11.5 }}>{acc.lastLogin}</td>
+                  <td><span className="eam-pill server">{acc.server}</span></td>
+                  <td>
+                    <input
+                      type="checkbox"
+                      checked={acc.dailyLogin}
+                      onChange={() =>
+                        setAccounts((prev) => prev.map((a) => (a.id === acc.id ? { ...a, dailyLogin: !a.dailyLogin } : a)))
+                      }
+                    />
+                  </td>
+                  <td>
+                    <span className={`eam-pill${acc.lastState === "Pending" ? " warn" : ""}`}>{acc.lastState}</span>
+                  </td>
+                  <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
+                    <button className="btn-kush btn-sm" style={{ marginRight: 6 }} onClick={() => launchAccount(acc)}>Launch</button>
+                    <button
+                      className="btn-ghost-dank btn-sm"
+                      onClick={() => setAccounts((prev) => prev.filter((a) => a.id !== acc.id))}
+                    >
+                      Remove
+                    </button>
+                  </td>
+                </tr>
+              ))
+            )}
+          </tbody>
+        </table>
+      </div>
+
+      <div className="eam-footer">
+        <span>Rows per page:</span>
+        <select className="sort-select" value={rowsPerPage} onChange={(e) => { setRowsPerPage(Number(e.target.value)); setPage(1); }}>
+          {[25, 50, 100].map((n) => <option key={n} value={n}>{n}</option>)}
+        </select>
+        <button className="btn-ghost-dank btn-sm" disabled={page <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))}>&lt;</button>
+        <span>{page} / {totalPages}</span>
+        <button className="btn-ghost-dank btn-sm" disabled={page >= totalPages} onClick={() => setPage((p) => Math.min(totalPages, p + 1))}>&gt;</button>
+      </div>
+
+      {showAdd && (
+        <div
+          style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.65)", zIndex: 9999, display: "flex", alignItems: "center", justifyContent: "center" }}
+          onClick={() => setShowAdd(false)}
+        >
+          <div className="setup-card" style={{ minWidth: 360 }} onClick={(e) => e.stopPropagation()}>
+            <h2 className="setup-title" style={{ marginBottom: 10 }}>Add Account</h2>
+            <div className="setup-form">
+              <label className="form-label">
+                Login Method
+                <select className="sort-select" value={newAcc.method} onChange={(e) => setNewAcc({ ...newAcc, method: e.target.value as "email" | "steam" })}>
+                  <option value="email">Official (Email &amp; Password)</option>
+                  <option value="steam">Steam Library</option>
+                </select>
+              </label>
+              <label className="form-label">Group<input type="text" className="form-input" value={newAcc.group} onChange={(e) => setNewAcc({ ...newAcc, group: e.target.value })} placeholder="Main / Mule / Seasonal" /></label>
+              <label className="form-label">Account Name<input type="text" className="form-input" value={newAcc.name} onChange={(e) => setNewAcc({ ...newAcc, name: e.target.value })} placeholder="Display name" /></label>
+              {newAcc.method === "email" && (
+                <>
+                  <label className="form-label">Email<input type="email" className="form-input" value={newAcc.email} onChange={(e) => setNewAcc({ ...newAcc, email: e.target.value })} placeholder="user@example.com" /></label>
+                  <label className="form-label">Password<input type="password" className="form-input" value={newAcc.password} onChange={(e) => setNewAcc({ ...newAcc, password: e.target.value })} /></label>
+                </>
+              )}
+              <label className="form-label">Preferred Server<input type="text" className="form-input" value={newAcc.server} onChange={(e) => setNewAcc({ ...newAcc, server: e.target.value })} placeholder="Default" /></label>
+              <div className="setup-form-btns">
+                <button className="btn-ghost-dank btn-sm" onClick={() => setShowAdd(false)}>Cancel</button>
+                <button className="btn-kush btn-sm" onClick={handleAdd}>Save Account</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
     </div>
   );
 }
@@ -1154,6 +1719,7 @@ function ScriptsTab() {
           <button className="btn-ghost-dank btn-sm">Browse Scripts</button>
         </div>
       </div>
+
     </div>
   );
 }
@@ -1162,8 +1728,9 @@ function ScriptsTab() {
    SETTINGS TAB
    ═══════════════════════════════════════════════════════════════════════════ */
 
-function SettingsTab() {
+function SettingsTab({ onExportConfig, onImportConfig, onResetConfig }: { onExportConfig: () => void; onImportConfig: (json: string) => void; onResetConfig: () => void }) {
   const [strain, setStrain] = useState(() => document.documentElement.getAttribute("data-strain") ?? "og");
+  const [importText, setImportText] = useState("");
 
   const changeStrain = (s: string) => {
     document.documentElement.setAttribute("data-strain", s);
@@ -1195,6 +1762,18 @@ function SettingsTab() {
         <SettingRow label="Auto-resolve on launch"><Toggle checked={true} onChange={() => {}} /></SettingRow>
         <SettingRow label="Cache directory"><span className="setting-text-ro">il2cpp-meta/</span></SettingRow>
       </div>
+      <div className="card" style={{ maxWidth: 600, marginTop: 12 }}>
+        <div className="card-label">CONFIG BACKUP & RESET</div>
+        <div style={{ display: "flex", gap: 8, marginBottom: 8 }}>
+          <button className="btn-ghost-dank btn-sm" onClick={onExportConfig}>Copy Config JSON</button>
+          <button className="btn-ghost-dank btn-sm" style={{ color: "#f87171" }} onClick={onResetConfig}>Reset Defaults</button>
+        </div>
+        <div style={{ display: "flex", gap: 8 }}>
+          <input type="text" className="setting-text" style={{ flex: 1 }} placeholder="Paste exported config JSON here…" value={importText} onChange={(e) => setImportText(e.target.value)} />
+          <button className="btn-ghost-dank btn-sm" onClick={() => { if (importText.trim()) { onImportConfig(importText.trim()); setImportText(""); } }}>Import</button>
+        </div>
+      </div>
+
     </div>
   );
 }
@@ -1313,15 +1892,56 @@ function syncPluginToBackend(plugin: PluginDef, vals: Record<string, any>) {
 
   if (plugin.id === "auto-loot") {
     sendProxySetting("_ui_autoLootEnabled", on);
-    sendDllSetting(plugin.id, "bagLooterEnabled", on ? !!v("bagLooterEnabled", true) : false);
+    sendDllSetting(plugin.id, "bagLooterEnabled", false);
     if (on) {
-      sendDllSetting(plugin.id, "bagLooterMaxDist", Number(v("bagLooterMaxDist", 12)));
       for (const s of plugin.settings) {
         if (s.key.startsWith("_ui_")) {
           const sv = v(s.key, s.default);
           if (sv !== undefined) sendProxySetting(s.key, sv);
         }
       }
+    }
+    return;
+  }
+
+  if (plugin.id === "big-loot-bags") {
+    sendProxySetting("_ui_bigLootBags", on);
+    if (on) {
+      sendProxySetting("_ui_bagScale", Number(v("_ui_bagScale", 175)));
+      sendProxySetting("_ui_bagScaleFilter", v("_ui_bagScaleFilter", "0"));
+    }
+    return;
+  }
+
+  if (plugin.id === "big-portals") {
+    sendProxySetting("_ui_bigPortals", on);
+    if (on) {
+      sendProxySetting("_ui_portalScale", Number(v("_ui_portalScale", 200)));
+    }
+    return;
+  }
+
+  if (plugin.id === "endgame-callouts") {
+    sendDllSetting(plugin.id, "endgameOverlay", on);
+    return;
+  }
+
+  if (plugin.id === "aoe-danger") {
+    sendDllSetting(plugin.id, "aoeDangerOverlay", on);
+    return;
+  }
+
+  if (plugin.id === "safe-walk") {
+    sendDllSetting(plugin.id, "udodgeSafeWalk", on);
+    sendDllSetting(plugin.id, "pjdodgeSafeWalk", on);
+    sendDllSetting(plugin.id, "reppAvoidHazards", on);
+    return;
+  }
+
+  if (plugin.id === "anti-afk") {
+    sendProxySetting("_ui_antiAfk", on);
+    if (on) {
+      sendProxySetting("_ui_antiAfkIntervalSec", Number(v("_ui_antiAfkIntervalSec", 240)));
     }
     return;
   }
@@ -1371,6 +1991,7 @@ function syncPluginToBackend(plugin: PluginDef, vals: Record<string, any>) {
     "auto-ability": "autoAbilityEnabled",
     "auto-nexus": "autoNexusEnabled",
     "collider": "colliderEnabled",
+    "noclip": "playerNoclipEnabled",
     "follow": "followEntityActive",
     "socket": "socketHotkeyActive",
   };
@@ -1392,6 +2013,12 @@ function syncPluginToBackend(plugin: PluginDef, vals: Record<string, any>) {
       }
     }
   }
+  if (plugin.id === "noclip" && !on) {
+    sendDllSetting(plugin.id, "playerNoclipActive", false);
+  }
+  if (plugin.id === "speed-hack" && !on) {
+    sendDllSetting(plugin.id, "speedHackMult", 1.0);
+  }
   if (plugin.id === "follow" && !on) {
     sendDllSetting(plugin.id, "walkTargetActive", false);
   }
@@ -1405,6 +2032,7 @@ export default function App() {
   const [tab, setTab] = useState<TabId>("home");
   const [status, setStatus] = useState<AppStatus>(DEFAULT_STATUS);
   const [player, setPlayer] = useState<PlayerData | undefined>();
+  const [portals, setPortals] = useState<PortalInfo[]>([]);
   const [updater, setUpdater] = useState<GameUpdaterState>(DEFAULT_UPDATER);
   const [accounts] = useState<AccountInfo[]>([]);
   const [gameData, setGameData] = useState<GameData | null>(null);
@@ -1473,9 +2101,12 @@ export default function App() {
       autoAbilityEnabled: "auto-ability",
       autoNexusEnabled: "auto-nexus",
       colliderEnabled: "collider",
+      playerNoclipEnabled: "noclip",
+      udodgeSafeWalk: "safe-walk",
       followEntityActive: "follow",
+      _ui_bigLootBags: "big-loot-bags",
+      _ui_bigPortals: "big-portals",
       socketHotkeyActive: "socket",
-      bagLooterEnabled: "auto-loot",
       _ui_autoLootEnabled: "auto-loot",
       _ui_autoEatEnabled: "auto-eat",
       _ui_enableGlow: "glow",
@@ -1484,6 +2115,7 @@ export default function App() {
       _ui_chatFilterEnabled: "chat-filter",
       _ui_damageSnifferEnabled: "damage-sniffer",
       _ui_packetLoggerEnabled: "packet-logger",
+      _ui_antiAfk: "anti-afk",
       cameraZoomActive: "camera-controls",
       cameraAngleActive: "camera-controls",
       cameraCenteringActive: "camera-controls",
@@ -1651,6 +2283,8 @@ export default function App() {
         } else if (s.playerData) {
           // Fallback to DLL bridge data (minimal fields).
           setPlayer(s.playerData);
+        } else {
+          setPlayer(undefined);
         }
       } catch { /* backend not ready */ }
     }, 1000); // Poll every 1s for more responsive player data
@@ -1659,7 +2293,12 @@ export default function App() {
       listen<any>("status-update", (e) => setStatus((prev) => ({ ...prev, ...e.payload }))),
       listen<any>("player-data", (e) => setPlayer(e.payload)),
       listen("dll-connected", () => setStatus((prev) => ({ ...prev, dllConnected: true }))),
-      listen("dll-disconnected", () => setStatus((prev) => ({ ...prev, dllConnected: false }))),
+      listen("dll-disconnected", () => {
+        setStatus((prev) => ({ ...prev, dllConnected: false }));
+        setPlayer(undefined);
+        setPortals([]);
+      }),
+      listen<PortalInfo[]>("portals-update", (e) => setPortals(e.payload ?? [])),
     ];
 
     return () => {
@@ -1668,30 +2307,40 @@ export default function App() {
     };
   }, []);
 
-  const handleLaunch = useCallback(async () => {
+  const [launchPromptOpen, setLaunchPromptOpen] = useState(false);
+  const [exitPromptOpen, setExitPromptOpen] = useState(false);
+
+  const handleLaunchWithType = useCallback(async (launcherType: "official" | "steam") => {
+    setLaunchPromptOpen(false);
     if (status.gameRunning) return;
     try {
       await invoke("find_game");
-      await invoke("launch_game");
+      await invoke("launch_game", { launcherType });
     } catch (e) {
       console.error("Launch failed:", e);
     }
   }, [status.gameRunning]);
 
+  const handleLaunch = useCallback(() => {
+    if (status.gameRunning) return;
+    setLaunchPromptOpen(true);
+  }, [status.gameRunning]);
+
   return (
     <div className="dank-win-shell">
-      <TitleBar />
+      <TitleBar onRequestExit={() => setExitPromptOpen(true)} />
       <div className="app-body">
         <Sidebar active={tab} onSelect={setTab} />
         <div className="main-col">
-          <TopBar status={status} onLaunch={handleLaunch} onTab={setTab} />
+          <TopBar status={status} onLaunch={handleLaunch} />
           <div className="content-area dank-scroll">
-            {tab === "home" && <HomeTab player={player} updater={updater} accounts={accounts} gameData={gameData} />}
+            {tab === "home" && <HomeTab player={player} updater={updater} accounts={accounts} gameData={gameData} portals={portals} />}
             {tab === "plugins" && (
               <PluginsTab
                 plugins={plugins}
                 values={pluginValues}
                 favorites={favorites}
+                player={player}
                 onToggleFavorite={handleToggleFavorite}
                 onTogglePlugin={handleTogglePlugin}
                 onSetValue={handleSetPluginValue}
@@ -1699,11 +2348,92 @@ export default function App() {
             )}
             {tab === "accounts" && <AccountsTab />}
             {tab === "scripts" && <ScriptsTab />}
-            {tab === "settings" && <SettingsTab />}
+            {tab === "settings" && (
+              <SettingsTab
+                onExportConfig={() => {
+                  const payload = {
+                    enabled: Object.fromEntries(plugins.map((p) => [p.id, p.enabled])),
+                    values: pluginValues,
+                    favorites: Array.from(favorites),
+                  };
+                  navigator.clipboard?.writeText(JSON.stringify(payload, null, 2)).catch(() => {});
+                }}
+                onImportConfig={(raw) => {
+                  try {
+                    const parsed = JSON.parse(raw);
+                    const nextValues = { ...buildDefaultPluginValues(), ...(parsed?.values ?? {}) };
+                    const nextPlugins = PLUGIN_DEFINITIONS.map((p) => ({
+                      ...p,
+                      enabled: parsed?.enabled?.[p.id] ?? p.enabled,
+                    }));
+                    setPluginValues(nextValues);
+                    setPlugins(nextPlugins);
+                    if (Array.isArray(parsed?.favorites)) setFavorites(new Set(parsed.favorites));
+                    for (const p of nextPlugins) syncPluginToBackend(p, nextValues);
+                  } catch {}
+                }}
+                onResetConfig={() => {
+                  const defVals = buildDefaultPluginValues();
+                  const defPlugins = PLUGIN_DEFINITIONS.map((p) => ({ ...p }));
+                  setPluginValues(defVals);
+                  setPlugins(defPlugins);
+                  setFavorites(new Set());
+                  for (const p of defPlugins) syncPluginToBackend(p, defVals);
+                }}
+              />
+            )}
           </div>
         </div>
       </div>
       <StatusBar status={status} />
+      {launchPromptOpen && (
+        <div
+          style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.65)", zIndex: 9999, display: "flex", alignItems: "center", justifyContent: "center" }}
+          onClick={() => setLaunchPromptOpen(false)}
+        >
+          <div
+            style={{ background: "#141820", border: "1px solid #2a3342", borderRadius: 10, padding: "18px 22px", minWidth: 340, boxShadow: "0 12px 32px rgba(0,0,0,0.6)" }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div style={{ fontWeight: 700, fontSize: 15, marginBottom: 6, color: "#e8ecf4" }}>Select Launcher Type</div>
+            <div style={{ fontSize: 12.5, color: "#9aa5b5", marginBottom: 14 }}>
+              Choose whether to launch RotMG Exalt via the Official Deca Launcher or Steam Library.
+            </div>
+            <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
+              <button className="btn-ghost-dank btn-sm" onClick={() => setLaunchPromptOpen(false)}>Cancel</button>
+              <button className="btn-ghost-dank btn-sm" onClick={() => handleLaunchWithType("steam")}>Steam Library</button>
+              <button className="btn-kush btn-sm" onClick={() => handleLaunchWithType("official")}>Official Launcher (Default)</button>
+            </div>
+          </div>
+        </div>
+      )}
+      {exitPromptOpen && (
+        <div
+          style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.65)", zIndex: 9999, display: "flex", alignItems: "center", justifyContent: "center" }}
+          onClick={() => setExitPromptOpen(false)}
+        >
+          <div
+            style={{ background: "#141820", border: "1px solid #2a3342", borderRadius: 10, padding: "18px 22px", minWidth: 360, maxWidth: 420, boxShadow: "0 12px 32px rgba(0,0,0,0.6)" }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div style={{ fontWeight: 700, fontSize: 15, marginBottom: 6, color: "#f87171" }}>Exit DankRealm?</div>
+            <div style={{ fontSize: 12.5, color: "#9aa5b5", marginBottom: 14, lineHeight: 1.45 }}>
+              Closing DankRealm will shut down the local proxy and immediately disconnect your active game session.
+            </div>
+            <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
+              <button className="btn-ghost-dank btn-sm" onClick={() => setExitPromptOpen(false)}>Cancel</button>
+              <button
+                className="btn-sm"
+                style={{ background: "#dc2626", color: "#fff", border: "none", borderRadius: 6, padding: "6px 12px", fontWeight: 600, cursor: "pointer" }}
+                onClick={() => getCurrentWindow().close()}
+              >
+                Exit &amp; Disconnect
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
     </div>
   );
 }

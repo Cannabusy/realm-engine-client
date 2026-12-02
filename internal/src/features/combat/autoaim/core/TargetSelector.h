@@ -18,6 +18,7 @@ struct Config {
     bool           prioritizeBosses     = true;
     bool           ignoreWalls          = true;  // skip noHealthBar entities
     bool           ignoreScenery        = true;  // skip static non-shooting breakables
+    bool           ignoreCubes          = false; // Friend of the Cubes fame-bonus guard
     float          rangeLeadBias        = 1.0f;  // extra tiles past weapon range
     bool           mouseBoundingEnabled = false;
     float          mouseBoundingRange   = 8.0f;

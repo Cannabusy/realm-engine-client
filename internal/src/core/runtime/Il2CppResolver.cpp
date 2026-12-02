@@ -3,6 +3,7 @@
 #include <shellapi.h>
 #include <cstdio>
 #include <cstring>
+#include <fstream>
 
 #include "Il2CppResolver.h"
 #include "helpers.h"
@@ -488,6 +489,102 @@ namespace Resolver::Helpers{
 			}
 			CloseClipboard();
 		}
+	}
+}
+
+namespace Resolver {
+	bool DumpLiveMetadata(const char* outPath)
+	{
+		char resolvedPath[MAX_PATH] = {};
+		if (outPath && outPath[0]) {
+			strncpy_s(resolvedPath, outPath, _TRUNCATE);
+		} else {
+			char localApp[MAX_PATH] = {};
+			if (GetEnvironmentVariableA("LOCALAPPDATA", localApp, MAX_PATH) > 0) {
+				std::string dir = std::string(localApp) + "\\DankRealm";
+				CreateDirectoryA(dir.c_str(), nullptr);
+				snprintf(resolvedPath, MAX_PATH, "%s\\live_metadata_dump.cs", dir.c_str());
+			} else {
+				strncpy_s(resolvedPath, "live_metadata_dump.cs", _TRUNCATE);
+			}
+		}
+
+		std::ofstream out(resolvedPath, std::ios::out | std::ios::trunc);
+		if (!out.is_open()) {
+			OutputDebugStringA("[MetadataDump] Failed to open output file\n");
+			return false;
+		}
+
+		struct DumpCtx {
+			std::ofstream* out;
+			uintptr_t gaBase;
+			size_t classCount;
+		};
+		HMODULE gaMod = GetModuleHandleA("GameAssembly.dll");
+		DumpCtx ctx{ &out, reinterpret_cast<uintptr_t>(gaMod), 0 };
+
+		out << "// DankRealm Live IL2CPP Metadata Dump\n";
+		out << "// GameAssembly Base: 0x" << std::hex << ctx.gaBase << std::dec << "\n\n";
+
+		il2cpp_class_for_each([](Il2CppClass* klass, void* ud) {
+			if (!klass) return;
+			auto* c = static_cast<DumpCtx*>(ud);
+			const char* ns = il2cpp_class_get_namespace(klass);
+			const char* name = il2cpp_class_get_name(klass);
+			if (!name || !name[0]) return;
+			++c->classCount;
+
+			const Il2CppType* kt = il2cpp_class_get_type(klass);
+			const bool isEnum = kt && il2cpp_type_get_type(kt) == IL2CPP_TYPE_ENUM;
+			const char* kind = isEnum ? "enum" : "class";
+			*c->out << "// Namespace: " << (ns ? ns : "") << "\n";
+			*c->out << kind << " " << name;
+			if (Il2CppClass* parent = il2cpp_class_get_parent(klass)) {
+				const char* pName = il2cpp_class_get_name(parent);
+				if (pName && pName[0]) *c->out << " : " << pName;
+			}
+			*c->out << "\n{\n";
+
+			void* fIter = nullptr;
+			while (FieldInfo* f = il2cpp_class_get_fields(klass, &fIter)) {
+				const Il2CppType* ft = il2cpp_field_get_type(f);
+				char* ftName = ft ? il2cpp_type_get_name(ft) : nullptr;
+				const char* fn = il2cpp_field_get_name(f);
+				const size_t off = il2cpp_field_get_offset(f);
+				const bool isLit = il2cpp_field_is_literal(f);
+				*c->out << "    " << (isLit ? "const " : "")
+					<< (ftName ? ftName : "?") << " " << (fn ? fn : "?")
+					<< "; // 0x" << std::hex << off << std::dec << "\n";
+				if (ftName) il2cpp_free(ftName);
+			}
+
+			void* mIter = nullptr;
+			while (const MethodInfo* m = il2cpp_class_get_methods(klass, &mIter)) {
+				const char* mn = il2cpp_method_get_name(m);
+				const Il2CppType* rt = il2cpp_method_get_return_type(m);
+				char* rtName = rt ? il2cpp_type_get_name(rt) : nullptr;
+				const uint32_t pc = il2cpp_method_get_param_count(m);
+				*c->out << "    " << (rtName ? rtName : "void") << " " << (mn ? mn : "?") << "(";
+				if (rtName) il2cpp_free(rtName);
+				for (uint32_t i = 0; i < pc; ++i) {
+					const Il2CppType* pt = il2cpp_method_get_param(m, i);
+					char* ptName = pt ? il2cpp_type_get_name(pt) : nullptr;
+					if (i > 0) *c->out << ", ";
+					*c->out << (ptName ? ptName : "?") << " p" << i;
+					if (ptName) il2cpp_free(ptName);
+				}
+				uintptr_t rva = 0;
+				if (m->methodPointer && c->gaBase && reinterpret_cast<uintptr_t>(m->methodPointer) > c->gaBase) {
+					rva = reinterpret_cast<uintptr_t>(m->methodPointer) - c->gaBase;
+				}
+				*c->out << "); // RVA: 0x" << std::hex << rva << std::dec << "\n";
+			}
+			*c->out << "}\n\n";
+		}, &ctx);
+
+		out.flush();
+		OutputDebugStringA(("[MetadataDump] Dumped " + std::to_string(ctx.classCount) + " classes\n").c_str());
+		return true;
 	}
 }
 

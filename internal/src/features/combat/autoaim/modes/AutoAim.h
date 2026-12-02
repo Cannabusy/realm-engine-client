@@ -57,6 +57,9 @@ float ShotAngleTo(float px, float py, float tx, float ty);
 void SetShootInvulnerable(bool on);
 bool IsShootInvulnerable();
 
+void SetIgnoreCubes(bool on);
+bool IsIgnoreCubes();
+
 void SetPrioritizeBosses(bool on);
 bool IsPrioritizeBosses();
 

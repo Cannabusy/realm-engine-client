@@ -94,7 +94,7 @@ fn resolve_shim_source(dll_dir: Option<&Path>) -> io::Result<std::path::PathBuf>
 
     #[cfg(not(debug_assertions))]
     {
-        static EMBEDDED_SHIM: &[u8] = include_bytes!("../../client/assets/winhttp.dll");
+        static EMBEDDED_SHIM: &[u8] = include_bytes!("../../assets/winhttp.dll");
         if let Some(base) = crate::logger::dankrealm_dir() {
             let dir = base.join("bin");
             if fs::create_dir_all(&dir).is_ok() {

@@ -68,7 +68,9 @@ pub struct Inner {
     /// Proxy-side plugin config (glow, anti-debuffs, spoofing, etc.).
     pub proxy_plugin_config: packet_parser::ProxyPluginConfig,
     pub keybinds_dirty: bool,
+    pub walking_to_bag: bool,
     pub escape_notify: std::sync::Arc<tokio::sync::Notify>,
+    pub recon_notify: std::sync::Arc<tokio::sync::Notify>,
 }
 
 impl Default for Inner {
@@ -92,7 +94,9 @@ impl Default for Inner {
             latest_debug: None,
             proxy_plugin_config: packet_parser::ProxyPluginConfig::default(),
             keybinds_dirty: false,
+            walking_to_bag: false,
             escape_notify: std::sync::Arc::new(tokio::sync::Notify::new()),
+            recon_notify: std::sync::Arc::new(tokio::sync::Notify::new()),
         }
     }
 }
@@ -150,6 +154,7 @@ async fn find_game(state: State<'_, AppState>) -> Result<String, String> {
 async fn launch_game(
     app: AppHandle,
     state: State<'_, AppState>,
+    launcher_type: Option<String>,
 ) -> Result<StatusPayload, String> {
     // 0. Guard against re-launching or re-injecting while the game is already running
     {
@@ -188,19 +193,28 @@ async fn launch_game(
     };
     game_hooker::install_hook(&game_dir, dll_dir.as_deref()).map_err(|e| format!("Hook install failed: {e}"))?;
 
-    // 3. Open the official RotMG Exalt Launcher (never invoke RotMG Exalt.exe
-    // directly without launcher auth arguments, which crashes / fails to log in).
-    let launcher = exalt_finder::find_launcher_exe(Some(&game_dir))
-        .ok_or_else(|| "RotMG Exalt Launcher.exe not found.".to_string())?;
+    // 3. Open the selected launcher (Steam or Official RotMG Exalt Launcher).
+    let mode = launcher_type.as_deref().unwrap_or("official");
+    if mode == "steam" {
+        let _ = app.emit("launch-progress", "Opening RotMG Exalt via Steam…");
+        std::process::Command::new("cmd")
+            .args(["/C", "start", "", "steam://rungameid/200210"])
+            .spawn()
+            .map_err(|e| format!("Failed to start Steam game: {e}"))?;
+        let _ = app.emit("launch-progress", "Steam launch requested — waiting for RotMG Exalt.exe…");
+    } else {
+        let launcher = exalt_finder::find_launcher_exe(Some(&game_dir))
+            .ok_or_else(|| "RotMG Exalt Launcher.exe not found.".to_string())?;
 
-    let _ = app.emit("launch-progress", "Opening RotMG Exalt Launcher…");
-    let launcher_dir = launcher.parent().unwrap_or(&game_dir);
-    std::process::Command::new(&launcher)
-        .current_dir(launcher_dir)
-        .spawn()
-        .map_err(|e| format!("Failed to start launcher: {e}"))?;
+        let _ = app.emit("launch-progress", "Opening RotMG Exalt Launcher…");
+        let launcher_dir = launcher.parent().unwrap_or(&game_dir);
+        std::process::Command::new(&launcher)
+            .current_dir(launcher_dir)
+            .spawn()
+            .map_err(|e| format!("Failed to start launcher: {e}"))?;
 
-    let _ = app.emit("launch-progress", "Launcher opened — waiting for RotMG Exalt.exe…");
+        let _ = app.emit("launch-progress", "Launcher opened — waiting for RotMG Exalt.exe…");
+    }
     Ok(get_status(state))
 }
 
@@ -228,12 +242,43 @@ async fn inject_dll(
 
 /// Return recent diagnostic log lines for the GUI "Copy Logs" button.
 #[tauri::command]
+fn reconnect_last_dungeon(state: State<'_, AppState>) -> Result<String, String> {
+    let name = proxy::last_dungeon_reconnect_name()
+        .ok_or_else(|| "No recent dungeon reconnect available (or portal window expired).".to_string())?;
+    let s = state.inner.lock().unwrap();
+    s.recon_notify.notify_one();
+    Ok(name)
+}
+
+#[tauri::command]
+fn walk_to_portal(x: f32, y: f32, state: State<'_, AppState>) -> Result<(), String> {
+    let mut s = state.inner.lock().unwrap();
+    s.walking_to_bag = false;
+    if let Some(bridge) = &s.bridge {
+        let _ = bridge.send_feature_value("walkTargetX", &serde_json::json!(x));
+        let _ = bridge.send_feature_value("walkTargetY", &serde_json::json!(y));
+        let _ = bridge.send_feature_value("walkTargetActive", &serde_json::json!(true));
+        Ok(())
+    } else {
+        Err("DLL bridge not connected".into())
+    }
+}
+
+#[tauri::command]
+fn send_chat_command(command: String) {
+    let trimmed = command.trim().to_string();
+    if !trimmed.is_empty() {
+        proxy::queue_chat_command(trimmed);
+    }
+}
+
+#[tauri::command]
 fn get_logs() -> String {
     logger::read_recent_logs()
 }
 
 fn should_cache_feature(key: &str) -> bool {
-    key != "internalUnloadDll" && key != "scriptNavigationGoal"
+    key != "internalUnloadDll" && key != "internalDumpMetadata" && key != "scriptNavigationGoal"
 }
 
 /// Send a setFeature message to the DLL through the IPC bridge (and cache for replay).
@@ -365,6 +410,7 @@ pub fn apply_proxy_plugin_kv(s: &mut Inner, key: &str, value: &serde_json::Value
         "_ui_stripProjectileVisuals" => config.strip_projectile_visuals = value.as_bool().unwrap_or(true),
         "_ui_hideOtherPlayers"  => config.hide_other_players = value.as_bool().unwrap_or(false),
         "_ui_showGuildPlayers"  => config.show_guild_players = value.as_bool().unwrap_or(true),
+        "_ui_minStarsToShow"    => config.min_stars_to_show = value.as_i64().unwrap_or(0) as i32,
         "_ui_allyPlayerSize"    => config.ally_player_size = value.as_i64().unwrap_or(100) as i32,
         "_ui_localPlayerSize"   => config.local_player_size = value.as_i64().unwrap_or(100) as i32,
         "_ui_petVisibility"     => config.pet_visibility = value.as_str().and_then(|s| s.parse().ok()).or_else(|| value.as_i64().map(|v| v as i32)).unwrap_or(0),
@@ -376,6 +422,8 @@ pub fn apply_proxy_plugin_kv(s: &mut Inner, key: &str, value: &serde_json::Value
         // Auto-Nexus
         "_ui_forceAutoNexusHealth" => config.auto_nexus_hp_pct = value.as_i64().unwrap_or(30) as i32,
         "_ui_burstGuard"        => config.auto_nexus_burst_guard = value.as_bool().unwrap_or(true),
+        "_ui_autoReconnectOnNexus" => config.auto_reconnect_on_nexus = value.as_bool().unwrap_or(false),
+        "_ui_suppressPlayerHit" => config.suppress_player_hit = value.as_bool().unwrap_or(false),
         // Auto-Eat
         "_ui_autoEatEnabled"    => config.auto_eat_enabled = value.as_bool().unwrap_or(false),
         "_ui_autoEatHpEnabled"  => config.auto_eat_hp_enabled = value.as_bool().unwrap_or(true),
@@ -389,6 +437,7 @@ pub fn apply_proxy_plugin_kv(s: &mut Inner, key: &str, value: &serde_json::Value
         "_ui_qs2Key"            => config.qs_keys[1] = value.as_str().unwrap_or("V").to_string(),
         "_ui_qs3Key"            => config.qs_keys[2] = value.as_str().unwrap_or("C").to_string(),
         "_ui_autoEatSafeZonePause" => config.auto_eat_safe_zone_pause = value.as_bool().unwrap_or(true),
+        "_ui_autoEatThirstySafe" => config.auto_eat_thirsty_safe = value.as_bool().unwrap_or(false),
         // Killaura outbound origin rewrite
         "_ui_rewriteOutbound"    => config.killaura_rewrite_outbound = value.as_bool().unwrap_or(false),
         "_ui_spoofPlayerPosition"=> config.killaura_spoof_player_pos = value.as_bool().unwrap_or(true),
@@ -396,6 +445,9 @@ pub fn apply_proxy_plugin_kv(s: &mut Inner, key: &str, value: &serde_json::Value
         "_ui_packetLoggerEnabled" => config.packet_logger_enabled = value.as_bool().unwrap_or(false),
         "_ui_logServer"         => config.log_server = value.as_bool().unwrap_or(true),
         "_ui_logClient"         => config.log_client = value.as_bool().unwrap_or(false),
+        "_ui_packetDumpHex"     => config.packet_dump_hex = value.as_bool().unwrap_or(false),
+        "_ui_antiAfk"           => config.anti_afk_enabled = value.as_bool().unwrap_or(false),
+        "_ui_antiAfkIntervalSec"=> config.anti_afk_interval_sec = value.as_i64().unwrap_or(240) as i32,
         "_ui_damageSnifferEnabled" => config.damage_sniffer_enabled = value.as_bool().unwrap_or(false),
         "_ui_logHits"           => config.log_hits = value.as_bool().unwrap_or(false),
         "_ui_dpsWindow"         => {}
@@ -406,12 +458,21 @@ pub fn apply_proxy_plugin_kv(s: &mut Inner, key: &str, value: &serde_json::Value
         "_ui_minEnemyHpPct"         => config.auto_ability_min_enemy_hp_pct = value.as_i64().unwrap_or(0) as i32,
         "_ui_customAbilityCooldownMs" => config.auto_ability_cooldown_ms = value.as_i64().unwrap_or(1000) as i32,
         "_ui_abilityTargetMode"     => config.auto_ability_target_mode = value.as_str().and_then(|s| s.parse().ok()).or_else(|| value.as_i64().map(|v| v as i32)).unwrap_or(2),
-        "_ui_abilityClassPreset"    => config.auto_ability_class_preset = value.as_str().and_then(|s| s.parse().ok()).or_else(|| value.as_i64().map(|v| v as i32)).unwrap_or(0),
+        "_ui_abilityClassPreset"    => {
+            let raw = value.as_str().and_then(|s| s.parse().ok()).or_else(|| value.as_i64().map(|v| v as i32)).unwrap_or(0);
+            config.auto_ability_class_preset = if raw >= 4 { 3 } else { raw };
+        }
         "_ui_healAllies"            => config.auto_ability_heal_allies = value.as_bool().unwrap_or(true),
         "_ui_abilityKey"            => config.auto_ability_key = value.as_str().unwrap_or("RMB").to_string(),
-        "_ui_skipScenery" | "_ui_minEnemyGroupSize"
-        | "_ui_offsetPenetratingBlast" | "_ui_mysticOrbTargetSelf"
-        | "_ui_autoDrinkMpAfterQuiet" | "_ui_showAutoAbilityNotifs" => {}
+        "_ui_skipScenery"           => config.auto_ability_skip_scenery = value.as_bool().unwrap_or(true),
+        "_ui_minEnemyGroupSize"     => config.auto_ability_min_enemy_group_size = value.as_i64().unwrap_or(0) as i32,
+        "_ui_offsetPenetratingBlast"=> config.auto_ability_offset_penetrating_blast = value.as_bool().unwrap_or(false),
+        "_ui_mysticOrbTargetSelf"   => config.auto_ability_mystic_orb_target_self = value.as_bool().unwrap_or(false),
+        "_ui_autoDrinkMpAfterQuiet" => config.auto_ability_auto_drink_mp_after_quiet = value.as_bool().unwrap_or(false),
+        "_ui_showAutoAbilityNotifs" => config.auto_ability_show_notifs = value.as_bool().unwrap_or(false),
+        "_ui_abilityBuffRefresh"    => config.auto_ability_buff_refresh = value.as_bool().unwrap_or(true),
+        "_ui_abilityMundaneSafe"    => config.auto_ability_mundane_safe = value.as_bool().unwrap_or(false),
+        "_ui_ignoreCubes"           => config.auto_ability_ignore_cubes = value.as_bool().unwrap_or(false),
         // Auto-Loot
         "_ui_autoLootEnabled"   => config.auto_loot_enabled = value.as_bool().unwrap_or(false),
         "_ui_bigLootBags"       => config.big_loot_bags = value.as_bool().unwrap_or(false),
@@ -422,6 +483,9 @@ pub fn apply_proxy_plugin_kv(s: &mut Inner, key: &str, value: &serde_json::Value
         "_ui_lootMpPots"        => config.loot_mp_pots = value.as_bool().unwrap_or(false),
         "_ui_lootStatPots"      => config.loot_stat_pots = value.as_bool().unwrap_or(true),
         "_ui_lootUts"           => config.loot_uts = value.as_bool().unwrap_or(true),
+        "_ui_lootSts"           => config.loot_sts = value.as_bool().unwrap_or(true),
+        "_ui_bigPortals"        => config.big_portals = value.as_bool().unwrap_or(false),
+        "_ui_portalScale"       => config.portal_scale = value.as_i64().unwrap_or(200) as i32,
         "_ui_lootMarks"         => config.loot_marks = value.as_bool().unwrap_or(false),
         "_ui_lootEggs"          => config.loot_eggs = value.as_bool().unwrap_or(false),
         "_ui_minWeaponTier"     => config.min_weapon_tier = value.as_i64().unwrap_or(14) as i32,
@@ -429,8 +493,13 @@ pub fn apply_proxy_plugin_kv(s: &mut Inner, key: &str, value: &serde_json::Value
         "_ui_minArmorTier"      => config.min_armor_tier = value.as_i64().unwrap_or(14) as i32,
         "_ui_minRingTier"       => config.min_ring_tier = value.as_i64().unwrap_or(7) as i32,
         "_ui_stackConsumables"  => config.stack_consumables = value.as_bool().unwrap_or(true),
-        "_ui_showQuests" | "_ui_disableWhenAfk"
-        | "_ui_overfillHpPots" | "_ui_overfillMpPots" => {}
+        "_ui_lootWishlist"      => config.loot_wishlist = parse_csv_patterns(value.as_str().unwrap_or("")),
+        "_ui_lootBlacklist"     => config.loot_blacklist = parse_csv_patterns(value.as_str().unwrap_or("")),
+        "_ui_walkToBagLoot"     => config.walk_to_bag_loot = value.as_bool().unwrap_or(false),
+        "_ui_walkToBagMaxDist"  => config.walk_to_bag_max_dist = value.as_f64().unwrap_or(12.0) as f32,
+        "_ui_showQuests" | "_ui_disableWhenAfk" => {}
+        "_ui_overfillHpPots"    => config.overfill_hp_pots = value.as_bool().unwrap_or(false),
+        "_ui_overfillMpPots"    => config.overfill_mp_pots = value.as_bool().unwrap_or(false),
         _ => {
             eprintln!("[proxy-plugin] unknown key: {key}");
         }
@@ -445,6 +514,13 @@ fn toggle_mask(mask: &mut u32, bit: u32, value: &serde_json::Value) {
     } else {
         *mask &= !bit;
     }
+}
+
+fn parse_csv_patterns(raw: &str) -> Vec<String> {
+    raw.split(',')
+        .map(|s| s.trim().to_ascii_lowercase())
+        .filter(|s| !s.is_empty())
+        .collect()
 }
 
 /// Read the local game build version and its file modification time.
@@ -652,7 +728,7 @@ fn resolve_dll_path() -> Option<PathBuf> {
 
     #[cfg(not(debug_assertions))]
     {
-        static EMBEDDED_DLL: &[u8] = include_bytes!("../../client/assets/dank-realm.dll");
+        static EMBEDDED_DLL: &[u8] = include_bytes!("../../assets/dank-realm.dll");
         if let Some(path) = extract_embedded_dll("dank-realm.dll", EMBEDDED_DLL) {
             eprintln!("[startup] Extracted embedded DLL to {}", path.display());
             return Some(path);
@@ -851,6 +927,9 @@ fn main() {
             save_plugin_config,
             load_plugin_config,
             sync_ui_keybind,
+            reconnect_last_dungeon,
+            walk_to_portal,
+            send_chat_command,
             get_logs,
         ])
         .build(tauri::generate_context!())

@@ -37,8 +37,8 @@
       "icons/icon.ico"
     ],
     "resources": {
-      "../client/assets/winhttp.dll": "winhttp.dll",
-      "../client/assets/dank-realm.dll": "dank-realm.dll"
+      "../assets/winhttp.dll": "winhttp.dll",
+      "../assets/dank-realm.dll": "dank-realm.dll"
     }
   }
 }

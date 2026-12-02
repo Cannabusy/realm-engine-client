@@ -22,6 +22,7 @@ using TestTAB::DodgeMode;
 #include <cstdlib>
 #include <algorithm>
 #include <vector>
+#include <queue>
 #include <cstdint>
 #include <atomic>
 #include "W2S.h"
@@ -35,6 +36,8 @@ using TestTAB::DodgeMode;
 #include "ProjectileTracking.h"
 #include "features/combat/autoaim/modes/AutoAim.h"
 #include "features/combat/autoaim/modes/KillAura.h"
+#include "features/combat/enemytracker/EnemyTracker.h"
+#include "features/movement/dodge/AoeTracking.h"
 #include "BagLooter.h"
 #include "RuntimeOffsets.h"
 #include "core/runtime/MemRead.h"
@@ -80,6 +83,15 @@ static float g_refreshInterval = 0.1f;  // 100 ms
 
 // Combat debug overlay
 static bool g_showAimOverlay = false;
+static bool g_endgameOverlay = false;
+static bool g_aoeDangerOverlay = false;
+
+struct WalkWaypoint { float x, y; };
+static std::vector<WalkWaypoint> g_walkPath;
+static size_t    g_walkPathIdx      = 0;
+static float     g_walkPathGoalX    = 0.f;
+static float     g_walkPathGoalY    = 0.f;
+static ULONGLONG g_walkPathBuiltMs  = 0;
 
 // Fixed timestep speed (Time.fixedDeltaTime — not Time.timeScale)
 
@@ -364,6 +376,157 @@ static bool IsCircleBlocked(float cx, float cy)
         cx, cy);
 }
 
+static bool IsTileCenterWalkable(int tx, int ty)
+{
+    const float wx = static_cast<float>(tx) + 0.5f;
+    const float wy = static_cast<float>(ty) + 0.5f;
+    return !IsPositionBlocked(wx, wy) && !IsCircleBlocked(wx, wy);
+}
+
+static bool HasClearWalkLOS(float x0, float y0, float x1, float y1)
+{
+    const float dx = x1 - x0;
+    const float dy = y1 - y0;
+    const float dist = sqrtf(dx * dx + dy * dy);
+    const int steps = static_cast<int>(ceilf(dist * 3.f));
+    if (steps <= 1) return true;
+    for (int i = 1; i < steps; ++i) {
+        const float t = static_cast<float>(i) / static_cast<float>(steps);
+        const float sx = x0 + dx * t;
+        const float sy = y0 + dy * t;
+        if (IsPositionBlocked(sx, sy) || IsCircleBlocked(sx, sy))
+            return false;
+    }
+    return true;
+}
+
+static void RebuildWalkPath(float px, float py, float gx, float gy)
+{
+    g_walkPath.clear();
+    g_walkPathIdx = 0;
+    g_walkPathGoalX = gx;
+    g_walkPathGoalY = gy;
+    g_walkPathBuiltMs = GetTickCount64();
+
+    if (HasClearWalkLOS(px, py, gx, gy)) {
+        g_walkPath.push_back({ gx, gy });
+        return;
+    }
+
+    const int sx = static_cast<int>(floorf(px));
+    const int sy = static_cast<int>(floorf(py));
+    const int ex = static_cast<int>(floorf(gx));
+    const int ey = static_cast<int>(floorf(gy));
+
+    constexpr int kHalfW = 48;
+    const int minX = (std::min)(sx, ex) - 16;
+    const int maxX = (std::max)(sx, ex) + 16;
+    const int minY = (std::min)(sy, ey) - 16;
+    const int maxY = (std::max)(sy, ey) + 16;
+    const int cx0 = (std::max)(minX, sx - kHalfW);
+    const int cy0 = (std::max)(minY, sy - kHalfW);
+    const int w = (std::min)(96, maxX - cx0 + 1);
+    const int h = (std::min)(96, maxY - cy0 + 1);
+    if (w <= 2 || h <= 2 || ex < cx0 || ex >= cx0 + w || ey < cy0 || ey >= cy0 + h) {
+        g_walkPath.push_back({ gx, gy });
+        return;
+    }
+
+    const int n = w * h;
+    std::vector<float> gScore(n, 1e9f);
+    std::vector<int> parent(n, -1);
+    std::vector<uint8_t> closed(n, 0);
+
+    struct Node { float f; int idx; bool operator>(const Node& o) const { return f > o.f; } };
+    std::priority_queue<Node, std::vector<Node>, std::greater<Node>> open;
+
+    auto toIdx = [&](int tx, int ty) { return (ty - cy0) * w + (tx - cx0); };
+    const int startIdx = toIdx(sx, sy);
+    const int goalIdx  = toIdx(ex, ey);
+    if (startIdx < 0 || startIdx >= n || goalIdx < 0 || goalIdx >= n) {
+        g_walkPath.push_back({ gx, gy });
+        return;
+    }
+
+    auto hCost = [&](int tx, int ty) -> float {
+        const float dx = static_cast<float>(ex - tx);
+        const float dy = static_cast<float>(ey - ty);
+        return sqrtf(dx * dx + dy * dy);
+    };
+
+    gScore[startIdx] = 0.f;
+    open.push({ hCost(sx, sy), startIdx });
+
+    static const int kDirs[8][2] = { {1,0},{-1,0},{0,1},{0,-1},{1,1},{1,-1},{-1,1},{-1,-1} };
+    bool found = false;
+    int iters = 0;
+    while (!open.empty() && iters++ < 6000) {
+        const int cur = open.top().idx;
+        open.pop();
+        if (closed[cur]) continue;
+        closed[cur] = 1;
+        if (cur == goalIdx) { found = true; break; }
+
+        const int curX = cx0 + (cur % w);
+        const int curY = cy0 + (cur / w);
+        for (int d = 0; d < 8; ++d) {
+            const int nx = curX + kDirs[d][0];
+            const int ny = curY + kDirs[d][1];
+            if (nx < cx0 || nx >= cx0 + w || ny < cy0 || ny >= cy0 + h) continue;
+            const int nIdx = toIdx(nx, ny);
+            if (closed[nIdx]) continue;
+            if (nIdx != goalIdx && !IsTileCenterWalkable(nx, ny)) continue;
+            if (kDirs[d][0] != 0 && kDirs[d][1] != 0) {
+                if (!IsTileCenterWalkable(curX + kDirs[d][0], curY) || !IsTileCenterWalkable(curX, curY + kDirs[d][1]))
+                    continue;
+            }
+            const float stepCost = (kDirs[d][0] != 0 && kDirs[d][1] != 0) ? 1.4142135f : 1.0f;
+            const float ng = gScore[cur] + stepCost;
+            if (ng < gScore[nIdx]) {
+                gScore[nIdx] = ng;
+                parent[nIdx] = cur;
+                open.push({ ng + hCost(nx, ny), nIdx });
+            }
+        }
+    }
+
+    if (!found) {
+        g_walkPath.push_back({ gx, gy });
+        return;
+    }
+
+    std::vector<WalkWaypoint> rev;
+    rev.push_back({ gx, gy });
+    for (int p = parent[goalIdx]; p != -1 && p != startIdx; p = parent[p]) {
+        const int tx = cx0 + (p % w);
+        const int ty = cy0 + (p / w);
+        rev.push_back({ static_cast<float>(tx) + 0.5f, static_cast<float>(ty) + 0.5f });
+    }
+    std::reverse(rev.begin(), rev.end());
+    g_walkPath = std::move(rev);
+}
+
+static WalkWaypoint GetWalkStepTarget(float px, float py, float gx, float gy)
+{
+    const ULONGLONG now = GetTickCount64();
+    const bool goalChanged = fabsf(gx - g_walkPathGoalX) > 0.25f || fabsf(gy - g_walkPathGoalY) > 0.25f;
+    if (g_walkPath.empty() || goalChanged || (now - g_walkPathBuiltMs) >= 400) {
+        RebuildWalkPath(px, py, gx, gy);
+    }
+    while (g_walkPathIdx + 1 < g_walkPath.size()) {
+        const float dx = g_walkPath[g_walkPathIdx].x - px;
+        const float dy = g_walkPath[g_walkPathIdx].y - py;
+        if (dx * dx + dy * dy < 0.16f || HasClearWalkLOS(px, py, g_walkPath[g_walkPathIdx + 1].x, g_walkPath[g_walkPathIdx + 1].y)) {
+            ++g_walkPathIdx;
+        } else {
+            break;
+        }
+    }
+    if (g_walkPathIdx < g_walkPath.size())
+        return g_walkPath[g_walkPathIdx];
+    return { gx, gy };
+}
+
 // Clamp movement along one axis so the hitbox's LEADING EDGE doesn't cross
 // into a blocked tile.  axis 0 = X, axis 1 = Y.
 // otherCenter = player's perpendicular-axis centre (fixed during this slide).
@@ -639,14 +802,21 @@ void TestTAB::Tick(bool menuVisible)
         }
 
         if (g_walkActive) {
+            float prevX = cx, prevY = cy;
+            for (size_t i = g_walkPathIdx; i < g_walkPath.size(); ++i) {
+                float wSX, wSY;
+                if (W2S(g_walkPath[i].x, g_walkPath[i].y, wSX, wSY, camX, camY, angleRad, zoom, cx, cy)) {
+                    dl->AddLine(ImVec2(prevX, prevY), ImVec2(wSX, wSY), IM_COL32(50, 220, 255, 220), 2.0f);
+                    prevX = wSX;
+                    prevY = wSY;
+                }
+            }
             float tSX, tSY;
             if (W2S(g_walkX, g_walkY, tSX, tSY,
                     camX, camY, angleRad, zoom, cx, cy)) {
-                dl->AddLine(
-                    ImVec2(cx, cy),
-                    ImVec2(tSX, tSY),
-                    IM_COL32(50, 220, 255, 220),    // cyan
-                    2.0f);
+                if (g_walkPath.empty()) {
+                    dl->AddLine(ImVec2(cx, cy), ImVec2(tSX, tSY), IM_COL32(50, 220, 255, 220), 2.0f);
+                }
                 dl->AddCircleFilled(ImVec2(tSX, tSY), 5.f, IM_COL32(50, 220, 255, 255));
             }
         }
@@ -746,6 +916,84 @@ void TestTAB::Tick(bool menuVisible)
             }
         }
 
+        if (g_aoeDangerOverlay) {
+            const float px = (cs.playerX != 0.f || cs.playerY != 0.f) ? cs.playerX : camX;
+            const float py = (cs.playerX != 0.f || cs.playerY != 0.f) ? cs.playerY : camY;
+            const int ptx = static_cast<int>(floorf(px));
+            const int pty = static_cast<int>(floorf(py));
+            for (int ty = pty - 9; ty <= pty + 9; ++ty) {
+                for (int tx = ptx - 9; tx <= ptx + 9; ++tx) {
+                    if (!WorldTAB::IsDamagingTile(tx, ty)) continue;
+                    float sx0, sy0, sx1, sy1, sx2, sy2, sx3, sy3;
+                    if (W2S((float)tx, (float)ty, sx0, sy0, camX, camY, angleRad, zoom, cx, cy)
+                        && W2S((float)(tx + 1), (float)ty, sx1, sy1, camX, camY, angleRad, zoom, cx, cy)
+                        && W2S((float)(tx + 1), (float)(ty + 1), sx2, sy2, camX, camY, angleRad, zoom, cx, cy)
+                        && W2S((float)tx, (float)(ty + 1), sx3, sy3, camX, camY, angleRad, zoom, cx, cy))
+                    {
+                        ImVec2 quad[4] = { ImVec2(sx0, sy0), ImVec2(sx1, sy1), ImVec2(sx2, sy2), ImVec2(sx3, sy3) };
+                        dl->AddConvexPolyFilled(quad, 4, IM_COL32(255, 70, 40, 55));
+                        dl->AddPolyline(quad, 4, IM_COL32(255, 95, 50, 150), ImDrawFlags_Closed, 1.2f);
+                    }
+                }
+            }
+
+            static std::vector<WorldAoe> s_aoeDrawBuf;
+            AoeTracking::CopyActiveForDraw(s_aoeDrawBuf);
+            const uint64_t nowTick = GetTickCount64();
+            for (const WorldAoe& a : s_aoeDrawBuf) {
+                if (!a.valid || (!a.isEnemy && a.isEnemyChecked) || a.radius <= 0.f) continue;
+                float aSX = 0.f, aSY = 0.f, eSX = 0.f, eSY = 0.f;
+                if (!W2S(a.destX, a.destY, aSX, aSY, camX, camY, angleRad, zoom, cx, cy)) continue;
+                if (!W2S(a.destX + a.radius, a.destY, eSX, eSY, camX, camY, angleRad, zoom, cx, cy)) continue;
+                const float rPx = sqrtf((eSX - aSX) * (eSX - aSX) + (eSY - aSY) * (eSY - aSY));
+                if (rPx < 4.f) continue;
+
+                const float elapsed = static_cast<float>(nowTick - a.spawnTick);
+                const float landMs  = AoeTracking::LandDelayMs(a);
+                const bool  armed   = (landMs <= 1.f) || (elapsed >= landMs);
+                const ImU32 fillCol = armed ? IM_COL32(255, 50, 50, 65) : IM_COL32(255, 190, 40, 45);
+                const ImU32 ringCol = armed ? IM_COL32(255, 65, 65, 235) : IM_COL32(255, 200, 60, 220);
+
+                dl->AddCircleFilled(ImVec2(aSX, aSY), rPx, fillCol, 32);
+                dl->AddCircle(ImVec2(aSX, aSY), rPx, ringCol, 32, 2.0f);
+                if (!armed && landMs > 1.f) {
+                    const float frac = (std::max)(0.f, (std::min)(1.f, elapsed / landMs));
+                    dl->AddCircle(ImVec2(aSX, aSY), rPx * (1.f - frac), IM_COL32(255, 240, 120, 210), 28, 1.5f);
+                    char tLbl[24];
+                    std::snprintf(tLbl, sizeof(tLbl), "%.1fs", (double)((landMs - elapsed) * 0.001f));
+                    dl->AddText(ImVec2(aSX - 10.f, aSY - 7.f), IM_COL32(255, 245, 170, 255), tLbl);
+                }
+            }
+        }
+
+        if (g_endgameOverlay) {
+            EnemyTracker::Tick();
+            const auto& snap = EnemyTracker::GetSnapshot();
+            for (const EnemyTracker::Entry& e : snap) {
+                const char* callout = nullptr;
+                ImU32 col = IM_COL32(255, 220, 80, 240);
+                switch (e.objType) {
+                    case 0x7527: callout = "Sword Monument";         col = IM_COL32(255, 90, 90, 245);  break;
+                    case 0x7528: callout = "[ACTIVE] Sword";         col = IM_COL32(255, 50, 50, 255);  break;
+                    case 0x7529: callout = "Shield Monument";        col = IM_COL32(90, 210, 255, 245); break;
+                    case 0x752A: callout = "[ACTIVE] Shield";        col = IM_COL32(50, 240, 255, 255); break;
+                    case 0x752B: callout = "Helmet Monument";        col = IM_COL32(255, 230, 80, 245); break;
+                    case 0x752C: callout = "[ACTIVE] Helmet";        col = IM_COL32(255, 255, 60, 255); break;
+                    case 0x660D: callout = "Light Counter";          col = IM_COL32(255, 245, 160, 255); break;
+                    case 0x660E: callout = "Chaos Counter";          col = IM_COL32(200, 90, 255, 255); break;
+                    case 0x21FC: callout = "Treasurer Gemsbok";      col = IM_COL32(255, 110, 240, 255); break;
+                    default: break;
+                }
+                if (!callout) continue;
+                float sX = 0.f, sY = 0.f;
+                if (W2S(e.x, e.y, sX, sY, camX, camY, angleRad, zoom, cx, cy)) {
+                    dl->AddCircle(ImVec2(sX, sY), 12.f, col, 20, 2.2f);
+                    dl->AddLine(ImVec2(cx, cy), ImVec2(sX, sY), (col & 0x00FFFFFF) | 0x70000000, 1.5f);
+                    dl->AddText(ImVec2(sX + 14.f, sY - 7.f), col, callout);
+                }
+            }
+        }
+
     }
 
     // ── Local player KJNHLADHEMH / HODJPKFINKF — live read + HUD (runs every frame when enabled) ─
@@ -810,12 +1058,15 @@ void TestTAB::Tick(bool menuVisible)
 
         if (!dodgeMoved && !dodgeHandlesNav && g_walkActive) {
             if (localPlayer) {
-                float dx = g_walkX - camX;
-                float dy = g_walkY - camY;
-                if (sqrtf(dx * dx + dy * dy) < 0.15f) {
+                const float px = (cs.playerX != 0.f || cs.playerY != 0.f) ? cs.playerX : camX;
+                const float py = (cs.playerX != 0.f || cs.playerY != 0.f) ? cs.playerY : camY;
+                float dx = g_walkX - px;
+                float dy = g_walkY - py;
+                if (sqrtf(dx * dx + dy * dy) < 0.2f) {
                     FeatureState::SetWalkTarget(g_walkX, g_walkY, false);
                 } else {
-                    MovePlayer(g_walkX, g_walkY, dt, camX, camY, localPlayer);
+                    const WalkWaypoint wp = GetWalkStepTarget(px, py, g_walkX, g_walkY);
+                    MovePlayer(wp.x, wp.y, dt, px, py, localPlayer);
                 }
             } else {
                 FeatureState::SetWalkTarget(g_walkX, g_walkY, false);
@@ -1199,6 +1450,8 @@ void TestTAB::SetBotWalkTarget(float worldX, float worldY, bool active)
         DangerPlanner::SetWalkGoal(worldX, worldY);
     } else {
         g_walkActive = false;
+        g_walkPath.clear();
+        g_walkPathIdx = 0;
         DangerPlanner::ClearExternalGoal();
         DangerPlanner::ClearWalkGoal();
     }
@@ -1552,6 +1805,8 @@ namespace TestTAB {
 
     bool IsWalkPositionBlocked(float cx, float cy) { return IsPositionBlocked(cx, cy); }
     void SetShowAimOverlay(bool enabled) { g_showAimOverlay = enabled; }
+    void SetEndgameOverlay(bool enabled) { g_endgameOverlay = enabled; }
+    void SetAoeDangerOverlay(bool enabled) { g_aoeDangerOverlay = enabled; }
     
     bool IsDamagingPosition(float cx, float cy) {
         int x0 = static_cast<int>(floorf(cx - kPlayerChebyshevScale));

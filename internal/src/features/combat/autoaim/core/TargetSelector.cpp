@@ -141,6 +141,7 @@ Result Select(const Config& cfg,
         // Soft filters
         if (cfg.ignoreWalls && !e.hasHealthBar) goto next_entry;
         if (cfg.ignoreScenery && e.isScenery) goto next_entry;
+        if (cfg.ignoreCubes && (e.objType == 0x0916 || (e.objType >= 0x0d59 && e.objType <= 0x0d5c) || (e.objType >= 0x562d && e.objType <= 0x5632))) goto next_entry;
         if (e.isInvulnerable && !cfg.shootInvulnerable) goto next_entry;
 
         {
