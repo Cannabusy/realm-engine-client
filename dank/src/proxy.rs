@@ -347,7 +347,7 @@ fn process_server_events(
 
                         if s.proxy_plugin_config.auto_nexus_proj_predict {
                             if let Some(ref threats) = s.latest_threats {
-                                if threats.received_at.elapsed().as_millis() <= 100 {
+                                if threats.received_at.elapsed().as_millis() <= 250 {
                                     let horizon = s.proxy_plugin_config.auto_nexus_pred_time_ms as f32;
                                     let mut incoming_dmg = 0i32;
                                     for t in &threats.threats {
@@ -368,6 +368,12 @@ fn process_server_events(
                                         incoming_dmg += threats.ground_raw_damage;
                                     }
                                     predicted_hp -= incoming_dmg as f32;
+                                    if incoming_dmg > 0 {
+                                        crate::dlog!(
+                                            "[auto-nexus] predict hp={}/{} incoming={} pred_hp={:.0} thresh={:.0} threats={}",
+                                            player.hp, player.max_hp, incoming_dmg, predicted_hp, threshold_hp, threats.threats.len()
+                                        );
+                                    }
                                 }
                             }
                         }

@@ -229,7 +229,7 @@ float SpeedTilesPerMs(float moveBudget, float frameMs)
 } // namespace
 
 bool IsSweepSafe(Vec2 from, Vec2 to, const Settings& settings, const SensorSnapshot& sensors,
-                 float moveBudget, float frameMs)
+                 float moveBudget, float frameMs, bool wallBlocks)
 {
     const float dist = Len(Sub(to, from));
     // Time the sweep against the REAL traversal speed (per-frame move budget),
@@ -244,8 +244,8 @@ bool IsSweepSafe(Vec2 from, Vec2 to, const Settings& settings, const SensorSnaps
         const float arrivalMs = dist > 0.f ? (dist * f) / speed : 0.f;
         const bool endpoint = (i == kSweepSteps);
         const bool hazardBlocks = endpoint ? true : !onHazard;
-        const bool wallBlocks   = endpoint ? true : !onWall;
-        if (RejectAt(p, from, arrivalMs, 0.f, settings, sensors, hazardBlocks, wallBlocks) != CandidateRejectReason::None)
+        const bool stepWallBlocks = wallBlocks ? (endpoint ? true : !onWall) : false;
+        if (RejectAt(p, from, arrivalMs, 0.f, settings, sensors, hazardBlocks, stepWallBlocks) != CandidateRejectReason::None)
             return false;
     }
     return true;
@@ -287,8 +287,9 @@ PlanResult Evaluate(const PlanRequest& req)
     bool intentSafe = false;
     if (hasIntent) {
         const float arrMs = moveBudget > 0.f ? Len(Sub(intended, player)) / speed : 0.f;
-        intentSafe = IsSweepSafe(player, intended, s, sn, moveBudget, frameMs) &&
-                     RejectAt(intended, player, arrMs, kArrivalHoldMs, s, sn, /*hazardBlocks*/true) == CandidateRejectReason::None;
+        const bool checkWalls = (s.mode == static_cast<int>(Mode::Autopilot));
+        intentSafe = IsSweepSafe(player, intended, s, sn, moveBudget, frameMs, checkWalls) &&
+                     RejectAt(intended, player, arrMs, kArrivalHoldMs, s, sn, /*hazardBlocks*/true, checkWalls) == CandidateRejectReason::None;
     } else if (!playerOnHazard) {
         intentSafe = RejectAt(player, player, 0.f, reactMs, s, sn, /*hazardBlocks*/true) == CandidateRejectReason::None;
     }

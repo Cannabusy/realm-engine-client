@@ -877,6 +877,15 @@ fn upsert_str_stat(stats: &mut Vec<(u8, i32, String, i32)>, stat_id: u8, value: 
 // PROXY SESSION — packet accumulator + parser
 // ═══════════════════════════════════════════════════════════════════════════
 
+static LAST_MANUAL_SWAP_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+fn now_epoch_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
 /// Holds the per-connection RC4 cipher state and accumulated player data.
 /// One `ProxySession` per TCP connection pair (client ↔ server).
 pub struct ProxySession {
@@ -1456,7 +1465,7 @@ impl ProxySession {
                         modified |= upsert_int_stat(&mut stats, STAT_SIZE, base_sz);
                     }
                 } else {
-                    let is_pet = stats.iter().any(|(id, _, _, _)| *id == STAT_PET_INSTANCE_ID)
+                    let is_pet = stats.iter().any(|(id, _, _, _)| matches!(*id, STAT_PET_INSTANCE_ID | 78 | 79 | 81))
                         || ent_opt.map(|e| e.is_pet).unwrap_or(false);
                     if is_pet {
                         if self.plugin_config.anti_lag_enabled && self.plugin_config.pet_visibility > 0 {
@@ -1633,7 +1642,7 @@ impl ProxySession {
                         STAT_NAME => ent.name = sval.clone(),
                         STAT_GUILD_NAME => ent.guild = sval.clone(),
                         STAT_STARS => ent.is_player = true,
-                        STAT_PET_INSTANCE_ID => ent.is_pet = true,
+                        STAT_PET_INSTANCE_ID | 78 | 79 | 81 => ent.is_pet = true,
                         s if s >= STAT_INV0 && s <= STAT_INV0 + 7 => {
                             ent.bag_slots[(s - STAT_INV0) as usize] = *ival;
                         }
@@ -1729,8 +1738,8 @@ impl ProxySession {
         let hp_pct = (self.player.hp * 100) / self.player.max_hp;
         let mp_pct = (self.player.mp * 100) / self.player.max_mp;
 
-        let need_hp = self.plugin_config.auto_eat_hp_enabled && hp_pct < self.plugin_config.auto_eat_hp_pct;
-        let need_mp = self.plugin_config.auto_eat_mp_enabled && mp_pct < self.plugin_config.auto_eat_mp_pct;
+        let need_hp = self.plugin_config.auto_eat_hp_enabled && hp_pct <= self.plugin_config.auto_eat_hp_pct;
+        let need_mp = self.plugin_config.auto_eat_mp_enabled && mp_pct <= self.plugin_config.auto_eat_mp_pct;
 
         let find_slot = |want_hp: bool| -> Option<(i32, i32)> {
             let matches = |id: i32| if want_hp { is_hp_consumable(id) } else { is_mp_consumable(id) };
@@ -1895,6 +1904,10 @@ impl ProxySession {
                 return;
             }
         }
+        let last_manual = LAST_MANUAL_SWAP_MS.load(std::sync::atomic::Ordering::Relaxed);
+        if last_manual > 0 && now_epoch_ms().saturating_sub(last_manual) < 2000 {
+            return;
+        }
         self.swapped_bag_slots.retain(|_, t| now.duration_since(*t).as_millis() < 2500);
         self.pending_loot_dest.retain(|_, t| now.duration_since(*t).as_millis() < 2500);
         if self.player.backpack[..8].iter().any(|&x| x > 0) {
@@ -1934,12 +1947,16 @@ impl ProxySession {
 
         // Collect candidate bag & slot that also has a valid destination
         let mut chosen: Option<(i32, i32, i32, i32, i32)> = None;
-        let mut best_dist_sq = 1.1_f32 * 1.1_f32;
+        let mut best_dist_sq = 0.95_f32 * 0.95_f32;
         for ent in self.entities.values() {
             if !is_bag_type(ent.object_type) {
                 continue;
             }
-            if public_delay && is_public_bag_type(ent.object_type) && now.duration_since(ent.spawned_at).as_millis() < 2000 {
+            let bag_age_ms = now.duration_since(ent.spawned_at).as_millis();
+            if bag_age_ms < 500 {
+                continue;
+            }
+            if public_delay && is_public_bag_type(ent.object_type) && bag_age_ms < 2000 {
                 continue;
             }
             let dx = ent.x - px;
@@ -2412,6 +2429,9 @@ impl ClientPacketSession {
                 let mut r = PacketReader::new(body);
                 self.last_client_time = r.read_i32();
                 self.last_client_time_at = Some(Instant::now());
+                if pkt_id == PKT_INVENTORYSWAP {
+                    LAST_MANUAL_SWAP_MS.store(now_epoch_ms(), std::sync::atomic::Ordering::Relaxed);
+                }
             } else if pkt_id == PKT_PONG && body.len() >= 8 {
                 let mut r = PacketReader::new(body);
                 let _serial = r.read_i32();

@@ -257,6 +257,26 @@ async fn set_feature(
 /// Send a plugin setting value to the DLL through the IPC bridge (and cache for replay).
 /// Uses the DLL's native setFeature format with valueType "b"|"n"|"s".
 /// The `key` parameter is the DLL feature key (e.g. "autoAimEnabled").
+pub fn mirror_dll_feature_to_proxy(s: &mut Inner, key: &str, value: &serde_json::Value) {
+    if key == "killauraEnabled" {
+        s.proxy_plugin_config.killaura_enabled = value.as_bool().unwrap_or(false);
+    } else if key == "followEntityActive" {
+        s.proxy_plugin_config.follow_entity_active = value.as_bool().unwrap_or(false);
+    } else if key == "followEntityName" {
+        s.proxy_plugin_config.follow_entity_name = value.as_str().unwrap_or("").trim().to_string();
+    } else if key == "autoNexusEnabled" {
+        s.proxy_plugin_config.auto_nexus_enabled = value.as_bool().unwrap_or(false);
+    } else if key == "autoNexusProjPredict" {
+        s.proxy_plugin_config.auto_nexus_proj_predict = value.as_bool().unwrap_or(false);
+    } else if key == "autoNexusPredictedTimeMs" {
+        s.proxy_plugin_config.auto_nexus_pred_time_ms = value.as_i64().unwrap_or(250) as i32;
+    } else if key == "autoAbilityEnabled" {
+        s.proxy_plugin_config.auto_ability_enabled = value.as_bool().unwrap_or(false);
+    } else if key == "autoAbilityMpPct" {
+        s.proxy_plugin_config.auto_ability_mp_pct = value.as_i64().unwrap_or(25) as i32;
+    }
+}
+
 #[tauri::command]
 async fn set_plugin_setting(
     _plugin: String,
@@ -266,23 +286,7 @@ async fn set_plugin_setting(
 ) -> Result<(), String> {
     let mut s = state.inner.lock().unwrap();
     if should_cache_feature(&key) {
-        if key == "killauraEnabled" {
-            s.proxy_plugin_config.killaura_enabled = value.as_bool().unwrap_or(false);
-        } else if key == "followEntityActive" {
-            s.proxy_plugin_config.follow_entity_active = value.as_bool().unwrap_or(false);
-        } else if key == "followEntityName" {
-            s.proxy_plugin_config.follow_entity_name = value.as_str().unwrap_or("").trim().to_string();
-        } else if key == "autoNexusEnabled" {
-            s.proxy_plugin_config.auto_nexus_enabled = value.as_bool().unwrap_or(false);
-        } else if key == "autoNexusProjPredict" {
-            s.proxy_plugin_config.auto_nexus_proj_predict = value.as_bool().unwrap_or(false);
-        } else if key == "autoNexusPredictedTimeMs" {
-            s.proxy_plugin_config.auto_nexus_pred_time_ms = value.as_i64().unwrap_or(250) as i32;
-        } else if key == "autoAbilityEnabled" {
-            s.proxy_plugin_config.auto_ability_enabled = value.as_bool().unwrap_or(false);
-        } else if key == "autoAbilityMpPct" {
-            s.proxy_plugin_config.auto_ability_mp_pct = value.as_i64().unwrap_or(25) as i32;
-        }
+        mirror_dll_feature_to_proxy(&mut s, &key, &value);
         s.last_sent_features.insert(key.clone(), value.clone());
     }
     if s.dll_connected {

@@ -138,9 +138,12 @@ impl DankOverlayApp {
             s.last_sent_features.insert(key.to_string(), val.clone());
             if key.starts_with("_ui_") {
                 crate::apply_proxy_plugin_kv(&mut s, key, &val);
-            } else if s.dll_connected {
-                if let Some(bridge) = &s.bridge {
-                    let _ = bridge.send_feature_value(key, &val);
+            } else {
+                crate::mirror_dll_feature_to_proxy(&mut s, key, &val);
+                if s.dll_connected {
+                    if let Some(bridge) = &s.bridge {
+                        let _ = bridge.send_feature_value(key, &val);
+                    }
                 }
             }
         }
@@ -371,6 +374,10 @@ impl eframe::App for DankOverlayApp {
         #[cfg(not(windows))]
         let is_fg = true;
 
+        if !is_fg && self.interactive {
+            self.interactive = false;
+        }
+
         // 3. Hotkey: menu_toggle_key toggles interactive HUD + poll bound feature hotkeys while game/overlay has focus
         #[cfg(windows)]
         {
@@ -475,21 +482,6 @@ impl eframe::App for DankOverlayApp {
             } else {
                 (ctx.screen_rect().width() * 0.5, 6.0)
             };
-            let fps_text = format!("{:.0} FPS", c.fps);
-            fg.text(
-                egui::pos2(center_x + 1.0, text_y + 1.0),
-                egui::Align2::CENTER_TOP,
-                &fps_text,
-                egui::FontId::monospace(13.0),
-                egui::Color32::from_rgba_unmultiplied(2, 2, 2, 200),
-            );
-            fg.text(
-                egui::pos2(center_x, text_y),
-                egui::Align2::CENTER_TOP,
-                &fps_text,
-                egui::FontId::monospace(13.0),
-                egui::Color32::from_rgb(140, 255, 58),
-            );
 
             if let Some(ref a) = aim {
                 if a.armed {

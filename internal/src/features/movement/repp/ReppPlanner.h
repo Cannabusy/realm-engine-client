@@ -13,7 +13,8 @@ PlanResult Evaluate(const PlanRequest& req);
 // True if the straight sweep from `from` to `to` stays clear of projectiles,
 // walls, hazards, and enemy bodies. Used by the commit-dwell layer.
 bool IsSweepSafe(Vec2 from, Vec2 to, const Settings& settings,
-                 const SensorSnapshot& sensors, float moveBudget, float frameMs);
+                 const SensorSnapshot& sensors, float moveBudget, float frameMs,
+                 bool wallBlocks = true);
 
 // ── Shared collision model (reused by the M3 field search / M4 commit so they
 //    never duplicate the threat geometry) ────────────────────────────────────
