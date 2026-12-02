@@ -890,7 +890,7 @@ function PluginsTab({
   useEffect(() => {
     const FEATURE_TO_TARGET: Record<string, string> = {
       autoAimEnabled: "plugin:auto-aim",
-      autoFireEnabled: "plugin:auto-fire",
+      autoFireEnabled: "plugin:auto-aim",
       killauraEnabled: "plugin:killaura",
       autoAbilityEnabled: "plugin:auto-ability",
       autoNexusEnabled: "plugin:auto-nexus",
@@ -942,7 +942,6 @@ function PluginsTab({
   const syncTargetKeybind = useCallback((target: string, keyName: string | null) => {
     const MAP: Record<string, string> = {
       "plugin:auto-aim": "autoAimEnabled",
-      "plugin:auto-fire": "autoFireEnabled",
       "plugin:killaura": "killauraEnabled",
       "plugin:auto-ability": "autoAbilityEnabled",
       "plugin:auto-nexus": "autoNexusEnabled",
@@ -1431,15 +1430,15 @@ const PluginSettingRow = memo(function PluginSettingRow({ setting, pluginId, val
       <div
         onMouseEnter={() => onHoverBind?.(target, s.label)}
         onMouseLeave={() => onHoverBind?.(null)}
-        title="Hover and press A-Z or F1-F12 to bind, Backspace to clear"
+        title={s.hint ? `${s.hint} (Hover + press key to bind)` : "Hover and press A-Z or F1-F12 to bind, Backspace to clear"}
       >
-        <SettingRow label={boundKey ? `${s.label} [${boundKey}]` : s.label}><Toggle checked={!!val} onChange={(v) => onChange(pluginId, s.key, v)} /></SettingRow>
+        <SettingRow label={boundKey ? `${s.label} [${boundKey}]` : s.label} hint={s.hint}><Toggle checked={!!val} onChange={(v) => onChange(pluginId, s.key, v)} /></SettingRow>
       </div>
     );
   }
   if (s.type === "number") {
     return (
-      <SettingRow label={s.label}>
+      <SettingRow label={s.label} hint={s.hint}>
         <input type="number" className="setting-num" value={val ?? 0} min={s.min} max={s.max} step={s.step}
           onChange={(e) => onChange(pluginId, s.key, Number(e.target.value))} />
       </SettingRow>
@@ -1448,7 +1447,7 @@ const PluginSettingRow = memo(function PluginSettingRow({ setting, pluginId, val
   if (s.type === "range") {
     const numVal = Number(val ?? s.default ?? 0);
     return (
-      <SettingRow label={s.label}>
+      <SettingRow label={s.label} hint={s.hint}>
         <div className="setting-range-row">
           <input type="range" className="setting-slider" value={numVal} min={s.min ?? 0} max={s.max ?? 100} step={s.step ?? 1}
             onChange={(e) => onChange(pluginId, s.key, Number(e.target.value))} />
@@ -1460,7 +1459,7 @@ const PluginSettingRow = memo(function PluginSettingRow({ setting, pluginId, val
   if (s.type === "select") {
     const idx = Number(val ?? 0);
     return (
-      <SettingRow label={s.label}>
+      <SettingRow label={s.label} hint={s.hint}>
         <select className="sort-select" value={String(Number.isFinite(idx) ? idx : 0)} onChange={(e) => onChange(pluginId, s.key, Number(e.target.value))}>
           {(s.options ?? []).map((o, i) => <option key={i} value={String(i)}>{o}</option>)}
         </select>
@@ -1469,14 +1468,14 @@ const PluginSettingRow = memo(function PluginSettingRow({ setting, pluginId, val
   }
   if (s.type === "text") {
     return (
-      <SettingRow label={s.label}>
+      <SettingRow label={s.label} hint={s.hint}>
         <input type="text" className="setting-text" value={val ?? ""} onChange={(e) => onChange(pluginId, s.key, e.target.value)} />
       </SettingRow>
     );
   }
   if (s.type === "button") {
     return (
-      <SettingRow label={s.label}>
+      <SettingRow label={s.label} hint={s.hint}>
         <button className="btn-ghost-dank btn-sm" onClick={() => onChange(pluginId, s.key, true)}>{s.label}</button>
       </SettingRow>
     );
@@ -1484,12 +1483,21 @@ const PluginSettingRow = memo(function PluginSettingRow({ setting, pluginId, val
   return null;
 });
 
-function SettingRow({ label, children }: { label: string; children: React.ReactNode }) {
+function SettingRow({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
   return (
-    <div className="setting-row">
-      <span className="setting-label">{label}</span>
+    <div className="setting-row" title={hint}>
+      <span className="setting-label">
+        {label}
+        {hint && (
+          <span
+            title={hint}
+            style={{ marginLeft: 6, fontSize: 10, color: "#7f8ea3", border: "1px solid rgba(255,255,255,0.16)", borderRadius: 9999, padding: "0 5px", cursor: "help" }}
+          >
+            ?
+          </span>
+        )}
+      </span>
       <div className="setting-control">{children}</div>
-
     </div>
   );
 }
@@ -1742,16 +1750,94 @@ function AccountsTab() {
    ═══════════════════════════════════════════════════════════════════════════ */
 
 function ScriptsTab() {
+  const [files, setFiles] = useState<string[]>([]);
+  const [selectedFile, setSelectedFile] = useState("starter.txt");
+  const [content, setContent] = useState("// DankRealm Local Automation Script\n// One command per line: /loc, /recon, /con USEast, /tp <name>, walk <x> <y>\n/loc\n");
+  const [statusMsg, setStatusMsg] = useState("");
+
+  const refresh = useCallback(() => {
+    invoke<string[]>("list_local_scripts")
+      .then((list) => setFiles(list ?? []))
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => { refresh(); }, [refresh]);
+
+  const loadScript = (name: string) => {
+    setSelectedFile(name);
+    invoke<string>("read_local_script", { name })
+      .then((txt) => setContent(txt))
+      .catch(() => setStatusMsg("Failed to read script"));
+  };
+
+  const saveScript = () => {
+    if (!selectedFile.trim()) return;
+    invoke("save_local_script", { name: selectedFile.trim(), content })
+      .then(() => { setStatusMsg(`Saved ${selectedFile}`); refresh(); })
+      .catch(() => setStatusMsg("Failed to save script"));
+  };
+
+  const runScript = async () => {
+    const lines = content.split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith("//") && !l.startsWith("#"));
+    let count = 0;
+    for (const line of lines) {
+      if (line.startsWith("/")) {
+        await invoke("send_chat_command", { command: line }).catch(() => {});
+        count++;
+      } else if (line.toLowerCase().startsWith("walk ")) {
+        const parts = line.split(/\s+/);
+        const x = Number(parts[1]), y = Number(parts[2]);
+        if (Number.isFinite(x) && Number.isFinite(y)) {
+          await invoke("walk_to_portal", { x, y }).catch(() => {});
+          count++;
+        }
+      }
+    }
+    setStatusMsg(`Executed ${count} script command(s)`);
+  };
+
   return (
-    <div className="scripts-tab animate-fade-in">
-      <div className="card" style={{ maxWidth: 600 }}>
-        <div className="card-label">SCRIPTS</div>
-        <p className="empty-text">Script loading and management will be available in Phase 3. The script engine is being overhauled for the Tauri build.</p>
-        <div className="script-btns" style={{ marginTop: 12 }}>
-          <button className="btn-ghost-dank btn-sm">Browse Scripts</button>
+    <div className="scripts-tab animate-fade-in" style={{ display: "grid", gridTemplateColumns: "220px 1fr", gap: 14, height: "100%" }}>
+      <div className="card" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+        <div className="card-hdr">
+          <span className="card-label">LOCAL SCRIPTS</span>
+          <button className="btn-ghost-dank btn-xs" onClick={refresh}>Refresh</button>
+        </div>
+        <div style={{ fontSize: 11, color: "var(--mute)" }}>%LOCALAPPDATA%\DankRealm\scripts</div>
+        <div className="accounts-roster dank-scroll" style={{ flex: 1 }}>
+          {files.length === 0 ? (
+            <div className="empty-text">No saved scripts yet. Save starter.txt to begin.</div>
+          ) : (
+            files.map((f) => (
+              <div
+                key={f}
+                className={`account-row${selectedFile === f ? " selected" : ""}`}
+                style={{ cursor: "pointer", background: selectedFile === f ? "rgba(95,212,255,0.12)" : undefined }}
+                onClick={() => loadScript(f)}
+              >
+                <span className="account-label">{f}</span>
+              </div>
+            ))
+          )}
         </div>
       </div>
 
+      <div className="card" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+        <div className="card-hdr">
+          <input type="text" className="setting-text" style={{ width: 220 }} value={selectedFile} onChange={(e) => setSelectedFile(e.target.value)} placeholder="script_name.txt" />
+          <div style={{ display: "flex", gap: 6 }}>
+            <button className="btn-ghost-dank btn-sm" onClick={saveScript}>Save</button>
+            <button className="btn-kush btn-sm" onClick={runScript}>Run Script</button>
+          </div>
+        </div>
+        <textarea
+          className="dank-scroll"
+          value={content}
+          onChange={(e) => setContent(e.target.value)}
+          style={{ flex: 1, minHeight: 280, background: "rgba(0,0,0,0.28)", color: "var(--frost)", border: "1px solid var(--line)", borderRadius: 8, padding: 10, fontFamily: "monospace", fontSize: 12.5, resize: "none" }}
+        />
+        {statusMsg && <div style={{ fontSize: 11.5, color: "#4ade80" }}>{statusMsg}</div>}
+      </div>
     </div>
   );
 }
@@ -1760,18 +1846,58 @@ function ScriptsTab() {
    SETTINGS TAB
    ═══════════════════════════════════════════════════════════════════════════ */
 
-function SettingsTab({ onExportConfig, onImportConfig, onResetConfig }: { onExportConfig: () => void; onImportConfig: (json: string) => void; onResetConfig: () => void }) {
+function SettingsTab({ getExportJson, onImportConfig, onResetConfig }: { getExportJson: () => string; onImportConfig: (json: string) => void; onResetConfig: () => void }) {
   const [strain, setStrain] = useState(() => document.documentElement.getAttribute("data-strain") ?? "og");
-  const [importText, setImportText] = useState("");
+  const [saveDir, setSaveDir] = useState(() => localStorage.getItem("dank_save_dir") || "%LOCALAPPDATA%\\DankRealm\\");
+  const [profileName, setProfileName] = useState("Default");
+  const [profiles, setProfiles] = useState<Record<string, string>>(() => {
+    try { return JSON.parse(localStorage.getItem("dank_profiles_v1") || "{}"); } catch { return {}; }
+  });
+  const [profileMsg, setProfileMsg] = useState("");
+
+  useEffect(() => {
+    try { localStorage.setItem("dank_save_dir", saveDir); } catch {}
+  }, [saveDir]);
+
+  useEffect(() => {
+    try { localStorage.setItem("dank_profiles_v1", JSON.stringify(profiles)); } catch {}
+  }, [profiles]);
 
   const changeStrain = (s: string) => {
     document.documentElement.setAttribute("data-strain", s);
     setStrain(s);
   };
 
+  const handleSaveProfile = () => {
+    const name = profileName.trim();
+    if (!name) return;
+    setProfiles((prev) => ({ ...prev, [name]: getExportJson() }));
+    setProfileMsg(`Saved profile "${name}"`);
+  };
+
+  const handleExportFile = () => {
+    const blob = new Blob([getExportJson()], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `dankrealm-${profileName.trim() || "config"}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleImportFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    file.text().then((txt) => {
+      onImportConfig(txt);
+      setProfileMsg(`Loaded ${file.name}`);
+    }).catch(() => {});
+    e.target.value = "";
+  };
+
   return (
     <div className="settings-tab animate-fade-in">
-      <div className="card" style={{ maxWidth: 600 }}>
+      <div className="card" style={{ maxWidth: 640 }}>
         <div className="card-label">APPEARANCE</div>
         <SettingRow label="Theme">
           <select className="sort-select" value={strain} onChange={(e) => changeStrain(e.target.value)}>
@@ -1783,29 +1909,39 @@ function SettingsTab({ onExportConfig, onImportConfig, onResetConfig }: { onExpo
           </select>
         </SettingRow>
       </div>
-      <div className="card" style={{ maxWidth: 600, marginTop: 12 }}>
-        <div className="card-label">PATHS</div>
+      <div className="card" style={{ maxWidth: 640, marginTop: 12 }}>
+        <div className="card-label">PATHS &amp; STORAGE</div>
+        <SettingRow label="Default save location">
+          <input type="text" className="setting-text" style={{ width: 260 }} value={saveDir} onChange={(e) => setSaveDir(e.target.value)} />
+        </SettingRow>
         <SettingRow label="Game directory"><span className="setting-text-ro">Auto-detected</span></SettingRow>
-        <SettingRow label="DLL path"><span className="setting-text-ro">dank-realm.dll</span></SettingRow>
-        <SettingRow label="BeeByte map"><span className="setting-text-ro">%LOCALAPPDATA%/DankRealm/il2cpp-meta/</span></SettingRow>
+        <SettingRow label="Metadata &amp; scripts"><span className="setting-text-ro">%LOCALAPPDATA%/DankRealm/</span></SettingRow>
       </div>
-      <div className="card" style={{ maxWidth: 600, marginTop: 12 }}>
-        <div className="card-label">METADATA PIPELINE</div>
-        <SettingRow label="Auto-resolve on launch"><Toggle checked={true} onChange={() => {}} /></SettingRow>
-        <SettingRow label="Cache directory"><span className="setting-text-ro">il2cpp-meta/</span></SettingRow>
-      </div>
-      <div className="card" style={{ maxWidth: 600, marginTop: 12 }}>
-        <div className="card-label">CONFIG BACKUP & RESET</div>
-        <div style={{ display: "flex", gap: 8, marginBottom: 8 }}>
-          <button className="btn-ghost-dank btn-sm" onClick={onExportConfig}>Copy Config JSON</button>
+      <div className="card" style={{ maxWidth: 640, marginTop: 12 }}>
+        <div className="card-label">PROFILES &amp; BACKUP</div>
+        <div style={{ display: "flex", gap: 8, marginBottom: 10 }}>
+          <input type="text" className="setting-text" style={{ flex: 1 }} placeholder="Profile name (e.g. O3, FameFarm)…" value={profileName} onChange={(e) => setProfileName(e.target.value)} />
+          <button className="btn-kush btn-sm" onClick={handleSaveProfile}>Save Profile</button>
+          <button className="btn-ghost-dank btn-sm" onClick={handleExportFile}>Export File</button>
+          <label className="btn-ghost-dank btn-sm" style={{ cursor: "pointer", display: "inline-flex", alignItems: "center" }}>
+            Load File
+            <input type="file" accept=".json,application/json" style={{ display: "none" }} onChange={handleImportFile} />
+          </label>
           <button className="btn-ghost-dank btn-sm" style={{ color: "#f87171" }} onClick={onResetConfig}>Reset Defaults</button>
         </div>
-        <div style={{ display: "flex", gap: 8 }}>
-          <input type="text" className="setting-text" style={{ flex: 1 }} placeholder="Paste exported config JSON here…" value={importText} onChange={(e) => setImportText(e.target.value)} />
-          <button className="btn-ghost-dank btn-sm" onClick={() => { if (importText.trim()) { onImportConfig(importText.trim()); setImportText(""); } }}>Import</button>
-        </div>
+        {Object.keys(profiles).length > 0 && (
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+            {Object.entries(profiles).map(([pname, pjson]) => (
+              <div key={pname} style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: "4px 8px", borderRadius: 6, background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.1)" }}>
+                <span style={{ fontSize: 12, color: "var(--frost)" }}>{pname}</span>
+                <button className="btn-ghost-dank btn-xs" onClick={() => { onImportConfig(pjson); setProfileName(pname); setProfileMsg(`Loaded profile "${pname}"`); }}>Load</button>
+                <button className="btn-ghost-dank btn-xs" style={{ color: "#f87171" }} onClick={() => setProfiles((prev) => { const n = { ...prev }; delete n[pname]; return n; })}>×</button>
+              </div>
+            ))}
+          </div>
+        )}
+        {profileMsg && <div style={{ fontSize: 11.5, color: "#4ade80", marginTop: 8 }}>{profileMsg}</div>}
       </div>
-
     </div>
   );
 }
@@ -2021,7 +2157,6 @@ function syncPluginToBackend(plugin: PluginDef, vals: Record<string, any>) {
   // Standard DLL/hybrid plugins with a primary boolean enable key
   const primaryKeyMap: Record<string, string> = {
     "auto-aim": "autoAimEnabled",
-    "auto-fire": "autoFireEnabled",
     "killaura": "killauraEnabled",
     "auto-ability": "autoAbilityEnabled",
     "auto-nexus": "autoNexusEnabled",
@@ -2035,6 +2170,7 @@ function syncPluginToBackend(plugin: PluginDef, vals: Record<string, any>) {
     sendDllSetting(plugin.id, primaryKey, on);
   }
   if (plugin.id === "auto-aim" && !on) {
+    sendDllSetting(plugin.id, "autoFireEnabled", false);
     sendDllSetting(plugin.id, "projectileNoclipEnabled", false);
   }
   if (on) {
@@ -2092,7 +2228,7 @@ export default function App() {
 
   const [plugins, setPlugins] = useState<PluginDef[]>(() => PLUGIN_DEFINITIONS.map((p) => ({ ...p })));
   const [pluginValues, setPluginValues] = useState<Record<string, any>>(buildDefaultPluginValues);
-  const [favorites, setFavorites] = useState<Set<string>>(() => new Set());
+  const [favorites, setFavorites] = useState<Set<string>>(() => new Set(["auto-nexus", "auto-eat", "auto-aim", "anti-debuffs", "chat-filter", "auto-dodge"]));
   const configLoadedRef = useRef(false);
   const saveTimerRef = useRef<number | null>(null);
 
@@ -2149,7 +2285,7 @@ export default function App() {
   useEffect(() => {
     const FEATURE_TO_PLUGIN: Record<string, string> = {
       autoAimEnabled: "auto-aim",
-      autoFireEnabled: "auto-fire",
+      autoFireEnabled: "auto-aim",
       killauraEnabled: "killaura",
       autoAbilityEnabled: "auto-ability",
       autoNexusEnabled: "auto-nexus",
@@ -2419,14 +2555,11 @@ export default function App() {
             {tab === "scripts" && <ScriptsTab />}
             {tab === "settings" && (
               <SettingsTab
-                onExportConfig={() => {
-                  const payload = {
-                    enabled: Object.fromEntries(plugins.map((p) => [p.id, p.enabled])),
-                    values: pluginValues,
-                    favorites: Array.from(favorites),
-                  };
-                  navigator.clipboard?.writeText(JSON.stringify(payload, null, 2)).catch(() => {});
-                }}
+                getExportJson={() => JSON.stringify({
+                  enabled: Object.fromEntries(plugins.map((p) => [p.id, p.enabled])),
+                  values: pluginValues,
+                  favorites: Array.from(favorites),
+                }, null, 2)}
                 onImportConfig={(raw) => {
                   try {
                     const parsed = JSON.parse(raw);
@@ -2446,7 +2579,7 @@ export default function App() {
                   const defPlugins = PLUGIN_DEFINITIONS.map((p) => ({ ...p }));
                   setPluginValues(defVals);
                   setPlugins(defPlugins);
-                  setFavorites(new Set());
+                  setFavorites(new Set(["auto-nexus", "auto-eat", "auto-aim", "anti-debuffs", "chat-filter", "auto-dodge"]));
                   for (const p of defPlugins) syncPluginToBackend(p, defVals);
                 }}
               />

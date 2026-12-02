@@ -14,6 +14,7 @@
 export interface PluginSetting {
   key: string;
   label: string;
+  hint?: string;
   type: "boolean" | "number" | "range" | "select" | "text" | "button";
   default?: any;
   min?: number;
@@ -40,28 +41,29 @@ export interface PluginDef {
 export const PLUGIN_DEFINITIONS: PluginDef[] = [
   // ═══════════════ COMBAT ═══════════════
   {
-    id: "auto-aim", name: "Auto Aim", category: "Combat", enabled: false, implType: "dll",
-    description: "Automatically aims at the nearest enemy.",
+    id: "auto-aim", name: "Auto Aim & Auto Fire", category: "Combat", enabled: true, implType: "dll",
+    description: "Automatically aims at enemies and fires your weapon.",
     settings: [
-      { key: "autoAimMode", label: "Aim mode", type: "select", default: "0", options: ["Closest to player", "Highest HP", "Closest to mouse"] },
-      { key: "autoAimPrioritizeBosses", label: "Prioritize bosses", type: "boolean", default: true },
-      { key: "autoAimIgnoreWalls", label: "Ignore walls / no-HP-bar", type: "boolean", default: true },
-      { key: "autoAimIgnoreScenery", label: "Ignore walls / breakables", type: "boolean", default: true },
-      { key: "autoAimIgnoreCubes", label: "Friend of the Cubes (skip Cubes)", type: "boolean", default: false },
-      { key: "autoAimShootInvulnerable", label: "Aim at invulnerable", type: "boolean", default: false },
-      { key: "autoAimShootWhileStealthed", label: "Shoot while stealthed", type: "boolean", default: true },
-      { key: "projectileNoclipEnabled", label: "Projectile noclip", type: "boolean", default: false },
-      { key: "autoAimShowTargetOverlay", label: "Show target indicator", type: "boolean", default: true },
-      { key: "autoAimMouseBoundingEnabled", label: "Mouse bounding", type: "boolean", default: true, advanced: true },
-      { key: "autoAimMouseBoundingRange", label: "Mouse bounding range", type: "range", default: 6, min: 0.5, max: 25, step: 0.5, advanced: true },
-      { key: "autoAimRangeLeadBias", label: "Extra lead range", type: "range", default: 1, min: 0, max: 5, step: 0.25, advanced: true },
+      { key: "autoFireEnabled", label: "Auto fire weapon", hint: "Automatically fires your weapon while a valid target is acquired.", type: "boolean", default: true },
+      { key: "autoAimMode", label: "Aim mode", hint: "Target selection rule: closest to you, highest HP, or closest to your cursor.", type: "select", default: "2", options: ["Closest to player", "Highest HP", "Closest to mouse"] },
+      { key: "autoAimPrioritizeBosses", label: "Prioritize bosses", hint: "Locks onto quest/boss targets before regular enemies.", type: "boolean", default: true },
+      { key: "autoAimIgnoreWalls", label: "Ignore walls / no-HP-bar", hint: "Skips entities without health bars such as walls and pillars.", type: "boolean", default: true },
+      { key: "autoAimIgnoreScenery", label: "Ignore walls / breakables", hint: "Skips non-shooting scenery and breakable objects.", type: "boolean", default: true },
+      { key: "autoAimIgnoreCubes", label: "Friend of the Cubes (skip Cubes)", hint: "Skips Cube enemies to preserve the Friend of the Cubes fame bonus.", type: "boolean", default: false },
+      { key: "autoAimShootInvulnerable", label: "Aim at invulnerable", hint: "Allows aiming at enemies while they are invulnerable or in stasis.", type: "boolean", default: false },
+      { key: "autoAimShootWhileStealthed", label: "Shoot while stealthed", hint: "Keeps firing even while your character is invisible/stealthed.", type: "boolean", default: true },
+      { key: "projectileNoclipEnabled", label: "Projectile noclip", hint: "Allows shots to pass through obstacles client-side.", type: "boolean", default: false },
+      { key: "autoAimShowTargetOverlay", label: "Show target indicator", hint: "Draws a reticle and line on your current Auto-Aim target.", type: "boolean", default: true },
+      { key: "autoAimMouseBoundingEnabled", label: "Mouse bounding", hint: "Only targets enemies within the configured radius of your mouse cursor.", type: "boolean", default: true, advanced: true },
+      { key: "autoAimMouseBoundingRange", label: "Mouse bounding range", hint: "Maximum distance (in tiles) from your cursor to acquire a target.", type: "range", default: 4, min: 0.5, max: 25, step: 0.5, advanced: true },
+      { key: "autoAimRangeLeadBias", label: "Extra lead range", hint: "Extra tiles added past weapon range when predicting moving targets.", type: "range", default: 1, min: 0, max: 5, step: 0.25, advanced: true },
     ],
   },
   {
     id: "auto-dodge", name: "Auto Dodge", category: "Combat", enabled: false, implType: "dll",
     description: "Automatically dodges incoming projectiles using multiple algorithms.",
     settings: [
-      { key: "autoDodgeMode", label: "Dodge mode", type: "select", default: "1", options: ["Off", "RE-Plus", "RE-Sim (Grid)", "RE-Sim (Quadtree)", "zDodge", "RE++", "PJDodge", "Unified (RE++ x PJDodge)"] },
+      { key: "autoDodgeMode", label: "Dodge mode", hint: "Selects the active dodge solver. Unified (RE++ x PJDodge) is recommended.", type: "select", default: "7", options: ["Off", "RE-Plus", "RE-Sim (Grid)", "RE-Sim (Quadtree)", "zDodge", "RE++", "PJDodge", "Unified (RE++ x PJDodge)"] },
       { key: "_ui_capFps60", label: "Cap FPS to 60 while dodging", type: "boolean", default: true },
       { key: "dodgeHitScale", label: "Dodge hitbox scale", type: "range", default: 1, min: 0.5, max: 2, step: 0.05, advanced: true },
       // RE-Plus
@@ -153,11 +155,6 @@ export const PLUGIN_DEFINITIONS: PluginDef[] = [
     ],
   },
   {
-    id: "auto-fire", name: "Auto Fire", category: "Combat", enabled: false, implType: "dll",
-    description: "Automatically fires your weapon.",
-    settings: [],
-  },
-  {
     id: "auto-ability", name: "Auto Ability", category: "Combat", enabled: false, implType: "hybrid",
     description: "Automatically uses your ability with class-specific logic.",
     settings: [
@@ -187,33 +184,33 @@ export const PLUGIN_DEFINITIONS: PluginDef[] = [
     id: "auto-nexus", name: "Auto Nexus", category: "Defense", enabled: true, implType: "hybrid",
     description: "Returns to nexus at low HP with burst detection.",
     settings: [
-      { key: "_ui_forceAutoNexusHealth", label: "HP threshold (%)", type: "range", default: 30, min: 5, max: 90, step: 5 },
-      { key: "_ui_burstGuard", label: "Burst guard", type: "boolean", default: true },
-      { key: "autoNexusProjPredict", label: "Predictive (projectile)", type: "boolean", default: true },
-      { key: "autoNexusTilePredict", label: "Predictive (tile damage)", type: "boolean", default: true },
-      { key: "autoNexusPredictedTimeMs", label: "Prediction horizon (ms)", type: "range", default: 250, min: 100, max: 400, step: 10, advanced: true },
-      { key: "autoNexusDebugDraw", label: "Debug draw", type: "boolean", default: false, advanced: true },
-      { key: "_ui_autoReconnectOnNexus", label: "Auto-rejoin dungeon after Auto-Nexus", type: "boolean", default: false },
-      { key: "_ui_suppressPlayerHit", label: "Hitless (suppress client hits — AoE still hits)", type: "boolean", default: false },
+      { key: "_ui_forceAutoNexusHealth", label: "HP threshold (%)", hint: "Automatically escapes to Nexus if your HP drops below this percentage.", type: "range", default: 35, min: 5, max: 90, step: 5 },
+      { key: "_ui_burstGuard", label: "Burst guard", hint: "Escapes early when incoming projectile or AoE burst damage would drop you below threshold.", type: "boolean", default: true },
+      { key: "autoNexusProjPredict", label: "Predictive (projectile)", hint: "Forecasts incoming bullets before they hit so you nexus ahead of lethal bursts.", type: "boolean", default: true },
+      { key: "autoNexusTilePredict", label: "Predictive (tile damage)", hint: "Accounts for damaging ground tiles (lava, etc.) in Auto-Nexus survival math.", type: "boolean", default: true },
+      { key: "autoNexusPredictedTimeMs", label: "Prediction horizon (ms)", hint: "How far ahead (ms) Auto-Nexus checks for incoming hits.", type: "range", default: 250, min: 100, max: 400, step: 10, advanced: true },
+      { key: "autoNexusDebugDraw", label: "Debug draw", hint: "Draws predicted lethal projectile paths on screen.", type: "boolean", default: false, advanced: true },
+      { key: "_ui_autoReconnectOnNexus", label: "Auto-rejoin dungeon after Auto-Nexus", hint: "Automatically reconnects back into your last dungeon after escaping.", type: "boolean", default: false },
+      { key: "_ui_suppressPlayerHit", label: "Hitless (suppress client hits — AoE still hits)", hint: "Drops outbound bullet hit reports (experimental; AoE/ground damage still applies).", type: "boolean", default: false },
     ],
   },
   {
-    id: "auto-eat", name: "Auto Eat", category: "Defense", enabled: false, implType: "proxy",
+    id: "auto-eat", name: "Auto Eat", category: "Defense", enabled: true, implType: "proxy",
     description: "Automatically consumes HP/MP potions from inventory, backpack, and all 3 quickslots.",
     settings: [
-      { key: "_ui_autoEatHpEnabled", label: "Auto drink HP potions", type: "boolean", default: true },
-      { key: "_ui_autoEatHpPct", label: "HP threshold (%)", type: "range", default: 40, min: 5, max: 95, step: 5 },
-      { key: "_ui_autoEatMpEnabled", label: "Auto drink MP potions", type: "boolean", default: false },
-      { key: "_ui_autoEatMpPct", label: "MP threshold (%)", type: "range", default: 25, min: 5, max: 95, step: 5 },
-      { key: "_ui_autoEatCooldownMs", label: "Drink cooldown (ms)", type: "number", default: 400, min: 150, max: 3000, step: 50 },
-      { key: "_ui_autoEatFromInventory", label: "Use from inventory & backpack", type: "boolean", default: true },
-      { key: "_ui_autoEatFromQuickSlots", label: "Use from all 3 quickslots", type: "boolean", default: true },
-      { key: "_ui_autoEatSafeZonePause", label: "Pause in safe zones", type: "boolean", default: true },
-      { key: "_ui_autoEatThirstySafe", label: "Thirsty fame-bonus guard (no pot drinking)", type: "boolean", default: false },
+      { key: "_ui_autoEatHpEnabled", label: "Auto drink HP potions", hint: "Drinks an HP potion when HP falls below the threshold.", type: "boolean", default: true },
+      { key: "_ui_autoEatHpPct", label: "HP threshold (%)", hint: "HP percentage below which an HP potion is consumed.", type: "range", default: 60, min: 5, max: 95, step: 5 },
+      { key: "_ui_autoEatMpEnabled", label: "Auto drink MP potions", hint: "Drinks an MP potion when MP falls below the threshold.", type: "boolean", default: false },
+      { key: "_ui_autoEatMpPct", label: "MP threshold (%)", hint: "MP percentage below which an MP potion is consumed.", type: "range", default: 25, min: 5, max: 95, step: 5 },
+      { key: "_ui_autoEatCooldownMs", label: "Drink cooldown (ms)", hint: "Minimum delay between automatic potion drinks.", type: "number", default: 500, min: 150, max: 3000, step: 50 },
+      { key: "_ui_autoEatFromInventory", label: "Use from inventory & backpack", hint: "Allows drinking potions stored in your 8 inventory or backpack slots.", type: "boolean", default: true },
+      { key: "_ui_autoEatFromQuickSlots", label: "Use from all 3 quickslots", hint: "Allows drinking potions from your 3 quick-access slots.", type: "boolean", default: true },
+      { key: "_ui_autoEatSafeZonePause", label: "Pause in safe zones", hint: "Disables auto-drinking in Nexus, Vault, Guild Hall, etc.", type: "boolean", default: true },
+      { key: "_ui_autoEatThirstySafe", label: "Thirsty fame-bonus guard (no pot drinking)", hint: "Prevents drinking potions from inventory to keep the Thirsty fame bonus.", type: "boolean", default: false },
     ],
   },
   {
-    id: "anti-debuffs", name: "Anti-Debuffs", category: "Defense", enabled: false, implType: "proxy",
+    id: "anti-debuffs", name: "Anti-Debuffs", category: "Defense", enabled: true, implType: "proxy",
     description: "Blocks debuffs by suppressing hit packets and clearing effect bits.",
     settings: [
       { key: "_ui_ignoreBlind", label: "Ignore Blindness", type: "boolean", default: true, section: "Client Side (No DC)" },
@@ -409,7 +406,7 @@ export const PLUGIN_DEFINITIONS: PluginDef[] = [
     ],
   },
   {
-    id: "chat-filter", name: "Chat Filter", category: "Utility", enabled: false, implType: "proxy",
+    id: "chat-filter", name: "Chat Filter", category: "Utility", enabled: true, implType: "proxy",
     description: "Filter TEXT packets from server.",
     settings: [
       { key: "_ui_blockAds", label: "Block ads", type: "boolean", default: true },

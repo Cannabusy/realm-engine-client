@@ -543,24 +543,29 @@ fn parse_csv_patterns(raw: &str) -> Vec<String> {
 /// Returns JSON: { "version": "6.9.0.1.0", "lastModified": "2026-12-01T05:00:00" }
 #[tauri::command]
 fn check_game_version(state: State<'_, AppState>) -> Result<serde_json::Value, String> {
-    // Primary: read gameVersion.txt from project root/client/data/
-    let project_root = std::env::current_exe()
-        .ok()
-        .and_then(|p| p.parent()?.parent()?.parent()?.parent().map(|p| p.to_path_buf()));
+    let exe_dir = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.to_path_buf()));
+    let project_root = exe_dir
+        .as_ref()
+        .and_then(|d| d.parent()?.parent()?.parent().map(|p| p.to_path_buf()));
 
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    if let Some(ref d) = exe_dir {
+        candidates.push(d.join("gameVersion.txt"));
+        candidates.push(d.join("assets").join("gameVersion.txt"));
+    }
     if let Some(ref root) = project_root {
-        let ver_file = root.join("client").join("data").join("gameVersion.txt");
+        candidates.push(root.join("assets").join("gameVersion.txt"));
+        candidates.push(root.join("client").join("data").join("gameVersion.txt"));
+        candidates.push(root.join("client").join("assets").join("gameVersion.txt"));
+    }
+    for ver_file in candidates {
         if let Ok(ver) = std::fs::read_to_string(&ver_file) {
             let ver = ver.trim().to_string();
             if !ver.is_empty() {
-                // Get file modification time
                 let mtime = std::fs::metadata(&ver_file)
                     .ok()
                     .and_then(|m| m.modified().ok())
-                    .map(|t| {
-                        let dur = t.duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
-                        dur.as_millis() as u64
-                    });
+                    .map(|t| t.duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis() as u64);
                 return Ok(serde_json::json!({
                     "version": ver,
                     "lastModifiedMs": mtime,
@@ -569,7 +574,7 @@ fn check_game_version(state: State<'_, AppState>) -> Result<serde_json::Value, S
         }
     }
 
-    // Fallback: try reading from the game directory
+    // Fallback: try reading build_info or globalgamemanagers mtime from game directory
     let s = state.inner.lock().unwrap();
     if let Some(ref game_dir) = s.game_dir {
         let settings = game_dir.join("RotMG Exalt_Data").join("globalgamemanagers");
@@ -577,18 +582,59 @@ fn check_game_version(state: State<'_, AppState>) -> Result<serde_json::Value, S
             let mtime = std::fs::metadata(&settings)
                 .ok()
                 .and_then(|m| m.modified().ok())
-                .map(|t| {
-                    let dur = t.duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
-                    dur.as_millis() as u64
-                });
+                .map(|t| t.duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis() as u64);
+            let ver = std::fs::read_to_string(game_dir.join("version.txt"))
+                .ok()
+                .map(|v| v.trim().to_string())
+                .filter(|v| !v.is_empty())
+                .unwrap_or_else(|| "Exalt (live)".to_string());
             return Ok(serde_json::json!({
-                "version": "installed",
+                "version": ver,
                 "lastModifiedMs": mtime,
             }));
         }
     }
 
     Err("Could not determine game version".into())
+}
+
+fn scripts_dir() -> Result<PathBuf, String> {
+    let base = config_dir().map_err(|e| e.to_string())?;
+    let dir = base.join("scripts");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    Ok(dir)
+}
+
+#[tauri::command]
+fn list_local_scripts() -> Result<Vec<String>, String> {
+    let dir = scripts_dir()?;
+    let mut out = Vec::new();
+    if let Ok(entries) = std::fs::read_dir(&dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_file() {
+                if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
+                    out.push(name.to_string());
+                }
+            }
+        }
+    }
+    out.sort();
+    Ok(out)
+}
+
+#[tauri::command]
+fn read_local_script(name: String) -> Result<String, String> {
+    let safe_name = PathBuf::from(&name).file_name().and_then(|n| n.to_str()).ok_or("Invalid name")?.to_string();
+    let path = scripts_dir()?.join(safe_name);
+    std::fs::read_to_string(&path).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn save_local_script(name: String, content: String) -> Result<(), String> {
+    let safe_name = PathBuf::from(&name).file_name().and_then(|n| n.to_str()).ok_or("Invalid name")?.to_string();
+    let path = scripts_dir()?.join(safe_name);
+    std::fs::write(&path, content).map_err(|e| e.to_string())
 }
 
 /// Get the config directory (`Documents\dankrealm`).
@@ -946,6 +992,9 @@ fn main() {
             reconnect_last_dungeon,
             walk_to_portal,
             send_chat_command,
+            list_local_scripts,
+            read_local_script,
+            save_local_script,
             get_logs,
         ])
         .build(tauri::generate_context!())
