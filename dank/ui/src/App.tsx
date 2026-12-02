@@ -703,6 +703,34 @@ function PluginsTab({
     try { localStorage.setItem("dank_ui_keybinds", JSON.stringify(keybinds)); } catch {}
   }, [keybinds]);
 
+  const syncTargetKeybind = useCallback((target: string, keyName: string | null) => {
+    const MAP: Record<string, string> = {
+      "plugin:auto-aim": "autoAimEnabled",
+      "plugin:auto-fire": "autoFireEnabled",
+      "plugin:killaura": "killauraEnabled",
+      "plugin:auto-ability": "autoAbilityEnabled",
+      "plugin:auto-nexus": "autoNexusEnabled",
+      "plugin:auto-eat": "_ui_autoEatEnabled",
+      "plugin:auto-loot": "_ui_autoLootEnabled",
+      "plugin:collider": "colliderEnabled",
+      "plugin:follow": "followEntityActive",
+      "plugin:socket": "socketHotkeyActive",
+      "plugin:anti-lag": "_ui_antiLagEnabled",
+      "plugin:chat-filter": "_ui_chatFilterEnabled",
+      "plugin:damage-sniffer": "_ui_damageSnifferEnabled",
+      "plugin:packet-logger": "_ui_packetLoggerEnabled",
+    };
+    let fk = MAP[target];
+    if (!fk && target.startsWith("setting:")) {
+      const rest = target.slice(8);
+      const dot = rest.indexOf(".");
+      if (dot > 0) fk = rest.slice(dot + 1);
+    }
+    if (fk) {
+      invoke("sync_ui_keybind", { featureKey: fk, keyName }).catch(() => {});
+    }
+  }, []);
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
@@ -724,6 +752,7 @@ function PluginsTab({
             next[pendingBind.target] = pendingBind.key;
             return next;
           });
+          syncTargetKeybind(pendingBind.target, pendingBind.key);
           setPendingBind(null);
         }
         return;
@@ -741,6 +770,7 @@ function PluginsTab({
             delete next[activeTarget.target];
             return next;
           });
+          syncTargetKeybind(activeTarget.target, null);
           setCapturingTarget(null);
           return;
         }
@@ -951,6 +981,7 @@ function PluginsTab({
                   className="btn-ghost-dank btn-sm"
                   onClick={() => {
                     setKeybinds((prev) => { const n = { ...prev }; delete n[pendingBind.target]; return n; });
+                    syncTargetKeybind(pendingBind.target, null);
                     setPendingBind(null);
                   }}
                 >
@@ -967,6 +998,7 @@ function PluginsTab({
                     n[pendingBind.target] = pendingBind.key;
                     return n;
                   });
+                  syncTargetKeybind(pendingBind.target, pendingBind.key);
                   setPendingBind(null);
                 }}
               >

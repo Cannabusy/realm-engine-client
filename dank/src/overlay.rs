@@ -280,9 +280,13 @@ impl eframe::App for DankOverlayApp {
         }
 
         // 1. Snapshot state from AppState (DebugSnapshot is Arc-wrapped — zero-alloc clone)
-        let (game_pid, dll_connected, cam, aim, threats, proxy_player, unresolved, dbg_snap) = {
+        let (game_pid, dll_connected, cam, aim, threats, proxy_player, unresolved, dbg_snap, reload_kb) = {
             let state = self.app.state::<AppState>();
-            let s = state.inner.lock().unwrap();
+            let mut s = state.inner.lock().unwrap();
+            let rk = s.keybinds_dirty;
+            if rk {
+                s.keybinds_dirty = false;
+            }
             (
                 s.game_pid,
                 s.dll_connected,
@@ -292,8 +296,14 @@ impl eframe::App for DankOverlayApp {
                 s.proxy_player.clone(),
                 s.unresolved_classes.clone(),
                 s.latest_debug.clone(),
+                rk,
             )
         };
+        if reload_kb {
+            let (kb, menu) = load_hud_keybinds();
+            self.keybinds = kb;
+            self.menu_toggle_key = menu;
+        }
 
         // 2. Foreground check: auto-close HUD on Alt-Tab and hide overlay when game isn't active
         #[cfg(windows)]

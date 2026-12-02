@@ -67,6 +67,7 @@ pub struct Inner {
     pub latest_debug: Option<std::sync::Arc<ipc_bridge::DebugSnapshot>>,
     /// Proxy-side plugin config (glow, anti-debuffs, spoofing, etc.).
     pub proxy_plugin_config: packet_parser::ProxyPluginConfig,
+    pub keybinds_dirty: bool,
 }
 
 impl Default for Inner {
@@ -89,6 +90,7 @@ impl Default for Inner {
             latest_camera: None,
             latest_debug: None,
             proxy_plugin_config: packet_parser::ProxyPluginConfig::default(),
+            keybinds_dirty: false,
         }
     }
 }
@@ -510,14 +512,65 @@ fn save_plugin_config(config: serde_json::Value) -> Result<(), String> {
 
 /// Load plugin settings from %APPDATA%/DankRealm/plugin-config.json.
 #[tauri::command]
-fn load_plugin_config() -> Result<serde_json::Value, String> {
+fn load_plugin_config(state: State<'_, AppState>) -> Result<serde_json::Value, String> {
     let dir = config_dir().map_err(|e| e.to_string())?;
     let path = dir.join("plugin-config.json");
     if !path.exists() {
         return Ok(serde_json::json!({}));
     }
     let json = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
-    serde_json::from_str(&json).map_err(|e| e.to_string())
+    let val: serde_json::Value = serde_json::from_str(&json).map_err(|e| e.to_string())?;
+    if let Some(values) = val.get("values").and_then(|v| v.as_object()) {
+        let mut s = state.inner.lock().unwrap();
+        for (full_key, v) in values {
+            let key = full_key.split_once('.').map(|(_, k)| k).unwrap_or(full_key.as_str());
+            if key.starts_with("_ui_") {
+                apply_proxy_plugin_kv(&mut s, key, v);
+            } else {
+                s.last_sent_features.insert(key.to_string(), v.clone());
+            }
+        }
+    }
+    Ok(val)
+}
+
+#[tauri::command]
+fn sync_ui_keybind(
+    feature_key: String,
+    key_name: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    let Some(dir) = logger::dankrealm_dir() else {
+        return Ok(());
+    };
+    let path = dir.join("hud-keybinds.json");
+    let mut root = std::fs::read_to_string(&path)
+        .ok()
+        .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
+        .unwrap_or_else(|| serde_json::json!({ "menuToggle": "Insert", "features": {} }));
+    if !root.is_object() {
+        root = serde_json::json!({ "menuToggle": "Insert", "features": {} });
+    }
+    let feats = root
+        .as_object_mut()
+        .unwrap()
+        .entry("features")
+        .or_insert_with(|| serde_json::json!({}));
+    if let Some(obj) = feats.as_object_mut() {
+        match key_name {
+            Some(k) if !k.is_empty() => {
+                obj.insert(feature_key, serde_json::json!(k));
+            }
+            _ => {
+                obj.remove(&feature_key);
+            }
+        }
+    }
+    if let Ok(s) = serde_json::to_string_pretty(&root) {
+        let _ = std::fs::write(&path, s);
+    }
+    state.inner.lock().unwrap().keybinds_dirty = true;
+    Ok(())
 }
 
 /// Get the DLL connection state from the IPC bridge.
@@ -790,6 +843,7 @@ fn main() {
             check_game_version,
             save_plugin_config,
             load_plugin_config,
+            sync_ui_keybind,
             get_logs,
         ])
         .build(tauri::generate_context!())
