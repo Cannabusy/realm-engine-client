@@ -1551,6 +1551,7 @@ namespace TestTAB {
 
 
     bool IsWalkPositionBlocked(float cx, float cy) { return IsPositionBlocked(cx, cy); }
+    void SetShowAimOverlay(bool enabled) { g_showAimOverlay = enabled; }
     
     bool IsDamagingPosition(float cx, float cy) {
         int x0 = static_cast<int>(floorf(cx - kPlayerChebyshevScale));

@@ -125,6 +125,7 @@ namespace {
             FH_BOOL("autoAimMouseBoundingEnabled", AutoAim::SetMouseBoundingEnabled),
             FH_FLOAT("autoAimMouseBoundingRange", AutoAim::SetMouseBoundingRange),
             FH_FLOAT("autoAimRangeLeadBias", AutoAim::SetRangeLeadBias),
+            FH_BOOL("autoAimShowTargetOverlay", TestTAB::SetShowAimOverlay),
             FH_BOOL("inSafeZone", FeatureState::SetInSafeZone),
             FH_TEXT("useSlotTargeted", FeatureState::SetPendingUseSlot),
             FH_BOOL("bagLooterEnabled", BagLooter::SetEnabled),

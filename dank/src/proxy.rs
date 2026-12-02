@@ -288,14 +288,26 @@ fn process_server_events(
 
                     // Push server-authoritative stats to DLL.
                     if s.dll_connected {
-                        if let Some(bridge) = &s.bridge {
+                        if let Some(bridge) = s.bridge.clone() {
                             let def = player.def;
                             let cls = player.object_type as i32;
                             let spd = player.spd;
-                            let _ = bridge.send_feature_value("clientDefense", &serde_json::json!(def));
-                            let _ = bridge.send_feature_value("clientClassType", &serde_json::json!(cls));
-                            if spd >= 0 && spd <= 200 {
-                                let _ = bridge.send_feature_value("clientSpeed", &serde_json::json!(spd));
+                            if s.last_sent_features.get("clientDefense").and_then(|v| v.as_i64()) != Some(def as i64) {
+                                let v = serde_json::json!(def);
+                                s.last_sent_features.insert("clientDefense".to_string(), v.clone());
+                                let _ = bridge.send_feature_value("clientDefense", &v);
+                            }
+                            if s.last_sent_features.get("clientClassType").and_then(|v| v.as_i64()) != Some(cls as i64) {
+                                let v = serde_json::json!(cls);
+                                s.last_sent_features.insert("clientClassType".to_string(), v.clone());
+                                let _ = bridge.send_feature_value("clientClassType", &v);
+                            }
+                            if spd >= 0 && spd <= 200
+                                && s.last_sent_features.get("clientSpeed").and_then(|v| v.as_i64()) != Some(spd as i64)
+                            {
+                                let v = serde_json::json!(spd);
+                                s.last_sent_features.insert("clientSpeed".to_string(), v.clone());
+                                let _ = bridge.send_feature_value("clientSpeed", &v);
                             }
 
                             // Auto Follow: steer DLL walkTarget toward named entity
@@ -381,7 +393,7 @@ fn process_server_events(
                     let mut s = state.inner.lock().unwrap();
                     s.last_sent_features.insert("inSafeZone".to_string(), serde_json::json!(safe_zone));
                     if s.dll_connected {
-                        if let Some(bridge) = &s.bridge {
+                        if let Some(bridge) = s.bridge.clone() {
                             let dim = format!("{width},{height}");
                             let _ = bridge.send_feature_value("navMapInfo", &serde_json::json!(dim));
                             let _ = bridge.send_feature_value("udodgePacketShot", &serde_json::json!("clear"));
@@ -393,7 +405,8 @@ fn process_server_events(
             ParsedEvent::EnemyShoot { owner_id, bullet_id, x, y, angle, .. } => {
                 if let Some(state) = app.try_state::<AppState>() {
                     let s = state.inner.lock().unwrap();
-                    if s.dll_connected {
+                    let udodge_active = s.last_sent_features.get("autoDodgeMode").and_then(|v| v.as_i64()) == Some(7);
+                    if s.dll_connected && udodge_active {
                         if let Some(bridge) = &s.bridge {
                             let feed = format!(
                                 "{owner_id},{bullet_id},{x:.3},{y:.3},{angle:.4},0,0,0.5,0"
@@ -406,7 +419,8 @@ fn process_server_events(
             ParsedEvent::Aoe { x, y, radius, damage, effect, duration } => {
                 if let Some(state) = app.try_state::<AppState>() {
                     let s = state.inner.lock().unwrap();
-                    if s.dll_connected {
+                    let udodge_active = s.last_sent_features.get("autoDodgeMode").and_then(|v| v.as_i64()) == Some(7);
+                    if s.dll_connected && udodge_active {
                         if let Some(bridge) = &s.bridge {
                             let feed = format!(
                                 "{x:.3},{y:.3},{radius:.3},{damage},{effect},{duration:.3}"
@@ -447,7 +461,7 @@ fn process_server_events(
                 } else if let Some(state) = app.try_state::<AppState>() {
                     let s = state.inner.lock().unwrap();
                     if s.dll_connected {
-                        if let Some(bridge) = &s.bridge {
+                        if let Some(bridge) = s.bridge.clone() {
                             let spec = format!("{},{:.3},{:.3}", req.slot, req.x, req.y);
                             let _ = bridge.send_feature_value("useSlotTargeted", &serde_json::json!(spec));
                         }

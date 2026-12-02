@@ -736,9 +736,12 @@ pub struct TrackedEntity {
     pub hp: i32,
     pub max_hp: i32,
     pub name: String,
+    pub guild: String,
+    pub base_size: i32,
     pub bag_slots: [i32; 8],
     pub spawned_at: Instant,
     pub is_player: bool,
+    pub is_pet: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -913,6 +916,8 @@ pub struct ProxySession {
     swapped_bag_slots: HashMap<(i32, i32), Instant>,
     last_ability_at: Option<Instant>,
     last_eat_at: Option<Instant>,
+    last_anti_lag_sig: (bool, bool, bool, i32, i32, i32),
+    pending_antilag_refresh: bool,
     last_tick_id: i32,
     in_safe_zone: bool,
     third_quickslot_locked: bool,
@@ -957,6 +962,8 @@ impl ProxySession {
             swapped_bag_slots: HashMap::new(),
             last_ability_at: None,
             last_eat_at: None,
+            last_anti_lag_sig: (false, false, true, 100, 100, 0),
+            pending_antilag_refresh: false,
             last_tick_id: 0,
             in_safe_zone: false,
             third_quickslot_locked: false,
@@ -1138,6 +1145,18 @@ impl ProxySession {
     /// Attempt to rewrite a server packet body for proxy-side plugins.
     /// Returns Some(new_body) if modified, None to use original.
     fn rewrite_server_packet(&mut self, pkt_id: u8, body: &[u8]) -> Option<Vec<u8>> {
+        let anti_lag_sig = (
+            self.plugin_config.anti_lag_enabled,
+            self.plugin_config.hide_other_players,
+            self.plugin_config.show_guild_players,
+            self.plugin_config.ally_player_size,
+            self.plugin_config.local_player_size,
+            self.plugin_config.pet_visibility,
+        );
+        if anti_lag_sig != self.last_anti_lag_sig {
+            self.last_anti_lag_sig = anti_lag_sig;
+            self.pending_antilag_refresh = true;
+        }
         let needs_stat_rewrite = self.plugin_config.glow_mode != GlowMode::Off
             || self.plugin_config.anti_debuff_effects1_mask != 0
             || self.plugin_config.anti_debuff_effects2_mask != 0
@@ -1145,13 +1164,18 @@ impl ProxySession {
             || self.plugin_config.spoof_stars
             || self.plugin_config.spoof_guild
             || self.plugin_config.anti_lag_enabled
+            || self.pending_antilag_refresh
             || (self.plugin_config.auto_loot_enabled && self.plugin_config.big_loot_bags);
         if !needs_stat_rewrite {
             return None;
         }
         match pkt_id {
             PKT_UPDATE => self.rewrite_update(body),
-            PKT_NEWTICK => self.rewrite_newtick(body),
+            PKT_NEWTICK => {
+                let res = self.rewrite_newtick(body);
+                self.pending_antilag_refresh = false;
+                res
+            }
             _ => None,
         }
     }
@@ -1260,12 +1284,74 @@ impl ProxySession {
 
         // statuses — NEWTICK uses int16 for count!
         let status_count = r.read_i16().max(0).min(5_000);
-        w.write_i16(status_count);
+        let mut sw = PacketWriter::new();
+        let mut seen_ids = std::collections::HashSet::with_capacity(status_count as usize + 32);
         let mut modified = false;
+        let mut total_count = status_count;
+
         for _ in 0..status_count {
-            let did_modify = self.read_and_rewrite_status(&mut r, &mut w, None);
+            let (did_modify, obj_id) = self.read_and_rewrite_status_tracked(&mut r, &mut sw, None);
+            seen_ids.insert(obj_id);
             if did_modify { modified = true; }
         }
+
+        if self.pending_antilag_refresh {
+            let cfg = &self.plugin_config;
+            let write_size_entry = |out: &mut PacketWriter, oid: i32, x: f32, y: f32, sz: i32| {
+                out.write_compressed_int(oid);
+                out.write_float(x);
+                out.write_float(y);
+                out.write_compressed_int(1);
+                out.write_byte(STAT_SIZE);
+                out.write_compressed_int(sz);
+                out.write_compressed_int(0);
+            };
+
+            if self.player.object_id > 0 && !seen_ids.contains(&self.player.object_id) {
+                let sz = if cfg.anti_lag_enabled { cfg.local_player_size } else { 100 };
+                write_size_entry(&mut sw, self.player.object_id, self.player.x, self.player.y, sz);
+                total_count += 1;
+                modified = true;
+            }
+
+            for ent in self.entities.values() {
+                if ent.object_id == self.player.object_id || seen_ids.contains(&ent.object_id) {
+                    continue;
+                }
+                if ent.is_player {
+                    let is_guildmate = !self.player.guild.is_empty() && ent.guild == self.player.guild;
+                    let sz = if cfg.anti_lag_enabled {
+                        if is_guildmate {
+                            if !cfg.show_guild_players && cfg.hide_other_players {
+                                0
+                            } else if cfg.ally_player_size != 100 {
+                                cfg.ally_player_size
+                            } else {
+                                ent.base_size
+                            }
+                        } else if cfg.hide_other_players {
+                            0
+                        } else {
+                            ent.base_size
+                        }
+                    } else {
+                        ent.base_size
+                    };
+                    write_size_entry(&mut sw, ent.object_id, ent.x, ent.y, sz);
+                    total_count += 1;
+                    modified = true;
+                } else if ent.is_pet {
+                    let sz = if cfg.anti_lag_enabled && cfg.pet_visibility > 0 { 0 } else { ent.base_size };
+                    write_size_entry(&mut sw, ent.object_id, ent.x, ent.y, sz);
+                    total_count += 1;
+                    modified = true;
+                }
+            }
+        }
+
+        w.write_i16(total_count);
+        let sw_bytes = sw.finish();
+        w.write_raw(&sw_bytes);
 
         // Copy remaining
         if r.pos < r.buf.len() {
@@ -1275,10 +1361,14 @@ impl ProxySession {
         if modified { Some(w.finish()) } else { None }
     }
 
-    /// Read a Status from `r`, write it (possibly modified) to `w`.
-    /// Returns true if any modifications were applied.
-    #[allow(dead_code)]
     fn read_and_rewrite_status(&self, r: &mut PacketReader, w: &mut PacketWriter, obj_type: Option<u16>) -> bool {
+        self.read_and_rewrite_status_tracked(r, w, obj_type).0
+    }
+
+    /// Read a Status from `r`, write it (possibly modified) to `w`.
+    /// Returns (modified, obj_id).
+    #[allow(dead_code)]
+    fn read_and_rewrite_status_tracked(&self, r: &mut PacketReader, w: &mut PacketWriter, obj_type: Option<u16>) -> (bool, i32) {
         let obj_id = r.read_compressed_int();
         let x = r.read_float();
         let y = r.read_float();
@@ -1326,31 +1416,55 @@ impl ProxySession {
             }
             if self.plugin_config.anti_lag_enabled && self.plugin_config.local_player_size != 100 {
                 modified |= upsert_int_stat(&mut stats, STAT_SIZE, self.plugin_config.local_player_size);
+            } else if self.pending_antilag_refresh {
+                modified |= upsert_int_stat(&mut stats, STAT_SIZE, 100);
             }
         } else {
-            let resolved_obj_type = obj_type.or_else(|| self.entities.get(&obj_id).map(|e| e.object_type));
+            let ent_opt = self.entities.get(&obj_id);
+            let resolved_obj_type = obj_type.or_else(|| ent_opt.map(|e| e.object_type));
             if self.plugin_config.auto_loot_enabled && self.plugin_config.big_loot_bags {
                 if resolved_obj_type.map(|t| should_scale_bag(t, self.plugin_config.bag_scale_filter)).unwrap_or(false) {
                     modified |= upsert_int_stat(&mut stats, STAT_SIZE, self.plugin_config.bag_scale.clamp(50, 300));
                 }
             }
-            if self.plugin_config.anti_lag_enabled {
-                let is_other_player = stats.iter().any(|(id, _, _, _)| *id == STAT_STARS);
+            if self.plugin_config.anti_lag_enabled || self.pending_antilag_refresh {
+                let is_other_player = stats.iter().any(|(id, _, _, _)| *id == STAT_STARS)
+                    || ent_opt.map(|e| e.is_player).unwrap_or(false);
                 if is_other_player {
                     let guild_name = stats.iter()
                         .find(|(id, _, _, _)| *id == STAT_GUILD_NAME)
                         .map(|(_, _, s, _)| s.as_str())
+                        .or_else(|| ent_opt.map(|e| e.guild.as_str()))
                         .unwrap_or("");
                     let is_guildmate = !self.player.guild.is_empty() && guild_name == self.player.guild;
-                    if self.plugin_config.hide_other_players && !(is_guildmate && self.plugin_config.show_guild_players) {
-                        modified |= upsert_int_stat(&mut stats, STAT_SIZE, 0);
-                    } else if self.plugin_config.ally_player_size != 100 && !(is_guildmate && self.plugin_config.show_guild_players) {
-                        modified |= upsert_int_stat(&mut stats, STAT_SIZE, self.plugin_config.ally_player_size);
+                    let base_sz = ent_opt.map(|e| e.base_size).unwrap_or(100);
+                    if self.plugin_config.anti_lag_enabled {
+                        if is_guildmate {
+                            if !self.plugin_config.show_guild_players && self.plugin_config.hide_other_players {
+                                modified |= upsert_int_stat(&mut stats, STAT_SIZE, 0);
+                            } else if self.plugin_config.ally_player_size != 100 {
+                                modified |= upsert_int_stat(&mut stats, STAT_SIZE, self.plugin_config.ally_player_size);
+                            } else if self.pending_antilag_refresh {
+                                modified |= upsert_int_stat(&mut stats, STAT_SIZE, base_sz);
+                            }
+                        } else if self.plugin_config.hide_other_players {
+                            modified |= upsert_int_stat(&mut stats, STAT_SIZE, 0);
+                        } else if self.pending_antilag_refresh {
+                            modified |= upsert_int_stat(&mut stats, STAT_SIZE, base_sz);
+                        }
+                    } else if self.pending_antilag_refresh {
+                        modified |= upsert_int_stat(&mut stats, STAT_SIZE, base_sz);
                     }
-                } else if self.plugin_config.pet_visibility > 0 {
-                    let is_pet = stats.iter().any(|(id, _, _, _)| *id == STAT_PET_INSTANCE_ID);
+                } else {
+                    let is_pet = stats.iter().any(|(id, _, _, _)| *id == STAT_PET_INSTANCE_ID)
+                        || ent_opt.map(|e| e.is_pet).unwrap_or(false);
                     if is_pet {
-                        modified |= upsert_int_stat(&mut stats, STAT_SIZE, 0);
+                        if self.plugin_config.anti_lag_enabled && self.plugin_config.pet_visibility > 0 {
+                            modified |= upsert_int_stat(&mut stats, STAT_SIZE, 0);
+                        } else if self.pending_antilag_refresh {
+                            let base_sz = ent_opt.map(|e| e.base_size).unwrap_or(100);
+                            modified |= upsert_int_stat(&mut stats, STAT_SIZE, base_sz);
+                        }
                     }
                 }
             }
@@ -1371,7 +1485,7 @@ impl ProxySession {
             w.write_compressed_int(*stack_count);
         }
 
-        modified
+        (modified, obj_id)
     }
 
     /// Apply glow stat rewriting: upsert STAT_GLOWING and STAT_SUPPORTER.
@@ -1504,16 +1618,22 @@ impl ProxySession {
                     hp: 0,
                     max_hp: 0,
                     name: String::new(),
+                    guild: String::new(),
+                    base_size: 100,
                     bag_slots: [-1; 8],
                     spawned_at: Instant::now(),
                     is_player: false,
+                    is_pet: false,
                 };
                 for (sid, ival, sval, _) in &stats {
                     match *sid {
                         STAT_HP => ent.hp = *ival,
                         STAT_MAX_HP => ent.max_hp = *ival,
+                        STAT_SIZE => ent.base_size = *ival,
                         STAT_NAME => ent.name = sval.clone(),
+                        STAT_GUILD_NAME => ent.guild = sval.clone(),
                         STAT_STARS => ent.is_player = true,
+                        STAT_PET_INSTANCE_ID => ent.is_pet = true,
                         s if s >= STAT_INV0 && s <= STAT_INV0 + 7 => {
                             ent.bag_slots[(s - STAT_INV0) as usize] = *ival;
                         }

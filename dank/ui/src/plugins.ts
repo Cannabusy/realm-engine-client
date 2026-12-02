@@ -50,6 +50,7 @@ export const PLUGIN_DEFINITIONS: PluginDef[] = [
       { key: "autoAimShootInvulnerable", label: "Aim at invulnerable", type: "boolean", default: false },
       { key: "autoAimShootWhileStealthed", label: "Shoot while stealthed", type: "boolean", default: true },
       { key: "projectileNoclipEnabled", label: "Projectile noclip", type: "boolean", default: false },
+      { key: "autoAimShowTargetOverlay", label: "Show target indicator", type: "boolean", default: false },
       { key: "autoAimMouseBoundingEnabled", label: "Mouse bounding", type: "boolean", default: true, advanced: true },
       { key: "autoAimMouseBoundingRange", label: "Mouse bounding range", type: "range", default: 6, min: 0.5, max: 25, step: 0.5, advanced: true },
       { key: "autoAimRangeLeadBias", label: "Extra lead range", type: "range", default: 1, min: 0, max: 5, step: 0.25, advanced: true },
@@ -156,17 +157,6 @@ export const PLUGIN_DEFINITIONS: PluginDef[] = [
     id: "auto-fire", name: "Auto Fire", category: "Combat", enabled: false, implType: "dll",
     description: "Automatically fires your weapon.",
     settings: [],
-  },
-  {
-    id: "killaura", name: "Killaura", category: "Combat", enabled: false, implType: "hybrid",
-    description: "Rewrites shot origin for extended range. Off by default.",
-    settings: [
-      { key: "killauraMode", label: "Aim mode", type: "select", default: "0", options: ["At target", "At mouse"] },
-      { key: "killauraRangeTiles", label: "Range cap (tiles, 0=auto)", type: "number", default: 0, min: 0, max: 30, step: 0.5 },
-      { key: "killauraStandoffTiles", label: "Standoff (tiles)", type: "number", default: 0.35, min: 0, max: 3, step: 0.05 },
-      { key: "_ui_rewriteOutbound", label: "Shot-origin rewrite (experimental)", type: "boolean", default: false, advanced: true },
-      { key: "_ui_spoofPlayerPosition", label: "Spoof playerPosition (consistent frame)", type: "boolean", default: true, advanced: true },
-    ],
   },
   {
     id: "auto-ability", name: "Auto Ability", category: "Combat", enabled: false, implType: "hybrid",

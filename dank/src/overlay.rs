@@ -570,6 +570,7 @@ impl eframe::App for DankOverlayApp {
                                     self.checkbox(ui, "Aim at invulnerable", "autoAimShootInvulnerable");
                                     self.checkbox_default(ui, "Shoot while stealthed", "autoAimShootWhileStealthed", true);
                                     self.checkbox(ui, "Projectile noclip", "projectileNoclipEnabled");
+                                    self.checkbox(ui, "Show target indicator", "autoAimShowTargetOverlay");
                                     self.checkbox_default(ui, "Mouse bounding", "autoAimMouseBoundingEnabled", true);
                                     self.slider_f32(ui, "Mouse bounding range", "autoAimMouseBoundingRange", 0.5..=25.0, 6.0);
                                     self.slider_f32(ui, "Extra lead range", "autoAimRangeLeadBias", 0.0..=5.0, 1.0);
@@ -717,15 +718,6 @@ impl eframe::App for DankOverlayApp {
 
                                 ui.collapsing("Auto Fire", |ui| {
                                     self.checkbox(ui, "Enable Auto Fire", "autoFireEnabled");
-                                });
-
-                                ui.collapsing("Killaura", |ui| {
-                                    self.checkbox(ui, "Enable Killaura", "killauraEnabled");
-                                    self.select_i64(ui, "Aim mode", "killauraMode", &["At target", "At mouse"], 0);
-                                    self.slider_f32(ui, "Range cap (tiles, 0=auto)", "killauraRangeTiles", 0.0..=30.0, 0.0);
-                                    self.slider_f32(ui, "Standoff (tiles)", "killauraStandoffTiles", 0.0..=3.0, 0.35);
-                                    self.checkbox(ui, "Shot-origin rewrite (exp)", "_ui_rewriteOutbound");
-                                    self.checkbox_default(ui, "Spoof playerPosition", "_ui_spoofPlayerPosition", true);
                                 });
 
                                 ui.collapsing("Auto Ability", |ui| {
