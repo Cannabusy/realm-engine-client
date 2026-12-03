@@ -9,6 +9,7 @@
 
 #[macro_use]
 mod logger;
+mod behavior_profile;
 mod feature_registry;
 mod exalt_finder;
 mod game_hooker;
@@ -848,6 +849,11 @@ pub fn apply_proxy_plugin_kv(s: &mut Inner, key: &str, value: &serde_json::Value
         "_ui_logServer"         => config.log_server = value.as_bool().unwrap_or(true),
         "_ui_logClient"         => config.log_client = value.as_bool().unwrap_or(false),
         "_ui_packetDumpHex"     => config.packet_dump_hex = value.as_bool().unwrap_or(false),
+        "_ui_recordBehavior"    => {
+            let on = value.as_bool().unwrap_or(false);
+            behavior_profile::RECORD_BEHAVIOR.store(on, std::sync::atomic::Ordering::Relaxed);
+            if !on { behavior_profile::flush_corpus(); }
+        }
         "_ui_antiAfk"           => config.anti_afk_enabled = value.as_bool().unwrap_or(false),
         "_ui_antiAfkIntervalSec"=> config.anti_afk_interval_sec = value.as_i64().unwrap_or(240) as i32,
         "_ui_damageSnifferEnabled" => config.damage_sniffer_enabled = value.as_bool().unwrap_or(false),
@@ -1633,6 +1639,7 @@ fn main() {
         .run(|app_handle, event| {
             if let tauri::RunEvent::Exit = event {
                 flush_stash_cache();
+                behavior_profile::flush_corpus();
                 if let Some(state) = app_handle.try_state::<AppState>() {
                     let game_dir = state.inner.lock().unwrap().game_dir.clone();
                     if let Some(dir) = game_dir {

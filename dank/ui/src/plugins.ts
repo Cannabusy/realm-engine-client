@@ -489,6 +489,7 @@ export const PLUGIN_DEFINITIONS: PluginDef[] = [
       { key: "_ui_logServer", label: "Log server", hint: "Logs incoming S->C packet IDs and sizes.", type: "boolean", default: true },
       { key: "_ui_logClient", label: "Log client", hint: "Logs outgoing C->S packet IDs and sizes.", type: "boolean", default: false },
       { key: "_ui_packetDumpHex", label: "Dump decrypted hex & ASCII", hint: "Includes full decrypted payload hex/ASCII dumps (heavy I/O — enable only while inspecting packets).", type: "boolean", default: false },
+      { key: "_ui_recordBehavior", label: "Record behavior corpus (JSONL)", hint: "Records schema-versioned (ctx, action, dt) JSONL events for offline profile distillation. Zero credentials logged.", type: "boolean", default: false },
     ],
   },
   {

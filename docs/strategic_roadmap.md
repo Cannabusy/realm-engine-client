@@ -27,8 +27,9 @@
    - **Danger-Gated Looting (`Δ₂`):** Looter consults the same threat partition as JIT Pre-Eat, deferring unsafe pickups until post-phase clear.
    - **Crowd-Density Predicates (`Δ₃`) & Portal Identity Check (`Δ₄`):** Use `UPDATE` player density as a safety/endgame-run signal; verify `object_type -> expected dungeon` inside `walkAndEnter` and `auto-recon`.
    - **Feed-Power Metadata (`Δ₆`):** Record item feed-power in `stash_cache.json` for future pet-goal optionality.
-5. **Plugin & Config Audit (Stages 0–6):**
-   - Machine-generated census ([config_census.json](file:///C:/Users/canna/Desktop/Workspace/dank-realm/docs/audit/config_census.json)), automated findings ([AUDIT_REPORT.md](file:///C:/Users/canna/Desktop/Workspace/dank-realm/docs/audit/AUDIT_REPORT.md)), and CI config linter (`tools/lint_config.mjs`).
+5. **Plugin & Config Audit (Stages 0–6) & Learned-Statistics Profile Pipeline:**
+   - Machine-generated census ([config_census.json](file:///C:/Users/canna/Desktop/Workspace/dank-realm/docs/audit/config_census.json)), automated findings ([AUDIT_REPORT.md](file:///C:/Users/canna/Desktop/Workspace/dank-realm/docs/audit/AUDIT_REPORT.md)), CI config linter (`tools/lint_config.mjs`), `cargo test` unit suite, and GitHub Actions CI (`.github/workflows/ci.yml`).
+   - **Behavior Corpus & Deterministic Sampler (`behavior_profile.rs` + `tools/distill_profile.mjs`):** Schema-v1 JSONL recorder (`_ui_recordBehavior`, zero credentials), offline distribution distiller (`player_profiles/*.json`), sequence-mined `@dankrealm/sdk` flow generator, and `SeededSampler` (SplitMix64) for reproducible human-like timing.
 6. **Live-Capture / In-Game Verification Queue:**
    - **Show Full Map (`NoFog`)** (`MiniMapManager::MarkDiscovered` / `DPEKMAGGJCD`).
    - **Lost Halls Real-Pot Tracker**, **Vault Chest Auto-Organizer**, **`INVDROP` Auto-Drop Junk**, and **Dungeon Modifier / Daily Mission / Exaltation / Enchantment** live hooks.

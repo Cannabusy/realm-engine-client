@@ -1,12 +1,12 @@
 {
-  "generatedAt": "2026-12-03T10:38:06.664Z",
+  "generatedAt": "2026-12-03T10:46:15.643Z",
   "counts": {
-    "totalTunables": 325,
+    "totalTunables": 326,
     "uiPlugins": 35,
     "registryEntries": 35,
-    "uiSettings": 233,
+    "uiSettings": 234,
     "dllKeys": 193,
-    "proxyKeys": 138,
+    "proxyKeys": 139,
     "sdkSafetyKeys": 3
   },
   "plugins": [
@@ -3156,6 +3156,29 @@
       "min": null,
       "max": null,
       "ui_occurrences": 0,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_recordBehavior",
+      "pluginId": "packet-logger",
+      "category": "Debug",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": "false",
+      "tier": "expert",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": true,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
       "proxy_noop": false,
       "conflicts_with": []
     },

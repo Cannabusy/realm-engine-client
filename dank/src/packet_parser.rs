@@ -1029,6 +1029,11 @@ pub enum ParsedEvent {
     RealmHeroesLeft(i32),
     /// Outbound ACCEPTTRADE blocked during Trade Guard cooldown.
     TradeGuardBlocked,
+    /// Schema-versioned C->S human behavior sample for offline corpus distillation.
+    BehaviorSample {
+        action: &'static str,
+        detail: String,
+    },
 }
 
 /// Upsert an integer stat in a stats list. Returns true if modified.
@@ -3203,6 +3208,15 @@ impl ClientPacketSession {
                 let _serial = r.read_i32();
                 self.last_client_time = r.read_i32();
                 self.last_client_time_at = Some(Instant::now());
+            }
+            if crate::behavior_profile::RECORD_BEHAVIOR.load(std::sync::atomic::Ordering::Relaxed) {
+                match pkt_id {
+                    PKT_USEITEM => events.push(ParsedEvent::BehaviorSample { action: "USEITEM", detail: format!("len={}", body.len()) }),
+                    PKT_USEPORTAL => events.push(ParsedEvent::BehaviorSample { action: "USEPORTAL", detail: String::new() }),
+                    PKT_ESCAPE => events.push(ParsedEvent::BehaviorSample { action: "ESCAPE", detail: String::new() }),
+                    PKT_ACCEPTTRADE => events.push(ParsedEvent::BehaviorSample { action: "ACCEPTTRADE", detail: String::new() }),
+                    _ => {}
+                }
             }
             if pkt_id == PKT_PLAYERHIT && body.len() >= 6 {
                 let mut r = PacketReader::new(body);

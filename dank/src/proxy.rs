@@ -1533,6 +1533,22 @@ fn process_server_events(
                 });
                 let _ = app.emit("realm-heroes-left", *count);
             }
+            ParsedEvent::BehaviorSample { action, detail } => {
+                crate::behavior_profile::record_event(
+                    action,
+                    detail,
+                    crate::behavior_profile::BehaviorContext {
+                        map: session.player.map_name.clone(),
+                        class_name: session.player.class_name.clone(),
+                        hp: session.player.hp,
+                        max_hp: session.player.max_hp,
+                        mp: session.player.mp,
+                        max_mp: session.player.max_mp,
+                        committed_dmg: crate::packet_parser::PREDICTED_INCOMING_DMG.load(std::sync::atomic::Ordering::Relaxed),
+                        effects: session.player.effects,
+                    },
+                );
+            }
         }
     }
 
