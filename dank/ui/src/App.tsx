@@ -224,7 +224,7 @@ async function fetchGameBuild(): Promise<{ buildId: string; lastUpdated: string 
    PLUGIN DATA — imported from plugins.ts (ported from Electron client)
    ═══════════════════════════════════════════════════════════════════════════ */
 
-import { PLUGIN_DEFINITIONS, CATEGORIES, type PluginDef, type PluginSetting } from "./plugins";
+import { PLUGIN_DEFINITIONS, CATEGORIES, GUIDED_PLUGIN_IDS, EXPERT_PLUGIN_IDS, type PluginDef, type PluginSetting } from "./plugins";
 import { runDankScript, DEFAULT_SCRIPT_SAFETY, type ScriptSafetyConfig } from "./scriptRunner";
 
 const CLASS_MAX_CAPS: Record<number, [number, number, number, number, number, number, number, number]> = {
@@ -1080,6 +1080,14 @@ function PluginsTab({
   const [selected, setSelected] = useState<string>(PLUGIN_DEFINITIONS[0]?.id ?? "");
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("All categories");
+  const [tier, setTier] = useState<"guided" | "standard" | "expert">(() => {
+    const saved = localStorage.getItem("dank_ui_tier");
+    return saved === "guided" || saved === "standard" || saved === "expert" ? saved : "expert";
+  });
+
+  useEffect(() => {
+    try { localStorage.setItem("dank_ui_tier", tier); } catch {}
+  }, [tier]);
   const [damageHits, setDamageHits] = useState<{ source: string; damage: number; kill: boolean; ts: number }[]>([]);
   const [outgoingHits, setOutgoingHits] = useState<{ targetId: number; targetName: string; damage: number; kill: boolean; isBoss: boolean; ts: number }[]>([]);
   const [lootHistory, setLootHistory] = useState<{ itemId: number; itemName: string; slot: number; ts: number }[]>([]);
@@ -1270,6 +1278,8 @@ function PluginsTab({
 
   const filtered = useMemo(() => {
     let list = plugins;
+    if (tier === "guided") list = list.filter((p) => GUIDED_PLUGIN_IDS.has(p.id));
+    else if (tier === "standard") list = list.filter((p) => !EXPERT_PLUGIN_IDS.has(p.id));
     const q = search.trim().toLowerCase();
     if (q) {
       list = list.filter(
@@ -1285,11 +1295,12 @@ function PluginsTab({
       const bf = favorites.has(b.id) ? 0 : 1;
       return af - bf || a.name.localeCompare(b.name);
     });
-  }, [plugins, search, category, favorites]);
+  }, [plugins, search, category, favorites, tier]);
 
   const [showAdvanced, setShowAdvanced] = useState(false);
   const active = plugins.find((p) => p.id === selected);
-  const [debugHealth, setDebugHealth] = useState<{ packetsPerSec: number; dllConnected: boolean; unresolvedClasses: string[]; reconnectCmd: string | null } | null>(null);
+  const [debugHealth, setDebugHealth] = useState<{ packetsPerSec: number; dllConnected: boolean; connectionPhase?: string; unresolvedClasses: string[]; reconnectCmd: string | null } | null>(null);
+  const [diagMsg, setDiagMsg] = useState("");
 
   useEffect(() => {
     if (active?.category !== "Debug") return;
@@ -1406,6 +1417,19 @@ function PluginsTab({
           <select className="sort-select" value={category} onChange={(e) => setCategory(e.target.value)}>
             {CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
           </select>
+          <div style={{ display: "flex", gap: 4 }}>
+            {(["guided", "standard", "expert"] as const).map((t) => (
+              <button
+                key={t}
+                className={tier === t ? "btn-kush btn-xs" : "btn-ghost-dank btn-xs"}
+                style={{ flex: 1, textTransform: "capitalize" }}
+                onClick={() => setTier(t)}
+                title={t === "guided" ? "Essential 7 plugins" : t === "standard" ? "Standard gameplay plugins" : "All plugins & debug internals"}
+              >
+                {t}
+              </button>
+            ))}
+          </div>
         </div>
         <div className="plugin-list dank-scroll">
           {filtered.map((p) => (
@@ -1488,6 +1512,13 @@ function PluginsTab({
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                   <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: "0.06em", color: "var(--kush)" }}>LIVE PACKET & OFFSET HEALTH</span>
                   <div style={{ display: "flex", gap: 6 }}>
+                    <button
+                      className="btn-ghost-dank btn-xs"
+                      onClick={() => invoke<string>("export_diagnostic_bundle").then((p) => setDiagMsg(`Exported to ${p}`)).catch(() => setDiagMsg("Export failed"))}
+                      title="Export config, health, unknown packets, and logs (no credentials)"
+                    >
+                      Export Diag
+                    </button>
                     {debugHealth.reconnectCmd && (
                       <button
                         className="btn-ghost-dank btn-xs"
@@ -1505,11 +1536,13 @@ function PluginsTab({
                     </button>
                   </div>
                 </div>
-                <div style={{ display: "flex", gap: 14, fontSize: 12, color: "#cbd5e1" }}>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 14, fontSize: 12, color: "#cbd5e1" }}>
+                  <span>Phase: <strong style={{ color: "var(--kush)" }}>{debugHealth.connectionPhase ?? "Disconnected"}</strong></span>
                   <span>Packets/s: <strong>{debugHealth.packetsPerSec}</strong></span>
                   <span>DLL Bridge: <strong style={{ color: debugHealth.dllConnected ? "#4ade80" : "#f87171" }}>{debugHealth.dllConnected ? "Connected" : "Offline"}</strong></span>
                   <span>Unresolved IL2CPP: <strong style={{ color: debugHealth.unresolvedClasses.length ? "#facc15" : "#4ade80" }}>{debugHealth.unresolvedClasses.length}</strong></span>
                 </div>
+                {diagMsg && <div style={{ fontSize: 11, color: "#4ade80" }}>{diagMsg}</div>}
                 {debugHealth.unresolvedClasses.length > 0 && (
                   <div style={{ fontSize: 11, color: "#facc15", fontFamily: "monospace" }}>
                     {debugHealth.unresolvedClasses.join(", ")}

@@ -56,11 +56,13 @@ DankRealm pairs an **IL2CPP internal DLL (`dank-realm.dll`)** with a **Rust/Taur
 
 ---
 
-## 3. R&D Diagnostics & Local Storage
+## 3. R&D Diagnostics, Contracts & Local Storage
 
-- **`Documents\dankrealm\dankrealm.log`**: Fresh diagnostic log truncated on every startup.
-- **`Documents\dankrealm\unknown_packets.log`**: Fresh per-session log of first-seen unhandled `S→C` and `C→S` packet IDs (`[NEW-PKT]`) with length, hex, and ASCII preview.
-- **`Documents\dankrealm\stash_cache.json`**: Zero-credential passive cache of character gear, inventory, backpack, stats, and fame updated during natural play.
+- **`FeatureRegistry` (`dank/src/feature_registry.rs`):** Canonical versioned schema (`SCHEMA_VERSION = 1`) with `FeatureLayer` (`Proxy` / `Dll` / `Hybrid`), `ExperienceTier` (`Guided` / `Standard` / `Expert`), and `WriteOwner` priority (`Script > Manual > Profile > Default`).
+- **`ConnectionPhase` FSM (`dank/src/proxy.rs`):** Explicit lifecycle state machine (`Disconnected`, `Handshake`, `Nexus`, `Realm`, `Dungeon`, `PendingReconnect`, `Trade`, `Escaping`) exposed to `Debug` Health Monitor.
+- **Atomic Hot State (`write_atomic`):** `last_recon.json` (survives restarts within 120s TTL) and `stash_cache.json` use temp+rename atomic writes.
+- **Diagnostic Bundle (`export_diagnostic_bundle`):** 1-click export to `Documents\dankrealm\dankrealm_diag_bundle.json` (config, health, `unknown_packets.log`, recent logs — zero credentials).
+- **`Documents\dankrealm\dankrealm.log` & `unknown_packets.log`**: Fresh diagnostic & first-seen unknown packet logs truncated on every startup.
 
 ---
 

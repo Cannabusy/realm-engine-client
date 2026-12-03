@@ -9,6 +9,7 @@
 
 #[macro_use]
 mod logger;
+mod feature_registry;
 mod exalt_finder;
 mod game_hooker;
 mod injector;
@@ -396,6 +397,12 @@ pub struct StashAccountEntry {
 static STASH_CACHE_WRITE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 static LAST_STASH_HASH: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
+pub fn write_atomic(path: &std::path::Path, data: &[u8]) -> std::io::Result<()> {
+    let tmp = path.with_extension("tmp");
+    std::fs::write(&tmp, data)?;
+    std::fs::rename(&tmp, path)
+}
+
 fn stash_cache_path() -> Option<PathBuf> {
     logger::dankrealm_dir().map(|d| d.join("stash_cache.json"))
 }
@@ -469,7 +476,7 @@ pub fn record_stash_snapshot(player: &packet_parser::PlayerState) {
         },
     );
     if let Ok(json) = serde_json::to_string_pretty(&map) {
-        let _ = std::fs::write(&path, json);
+        let _ = write_atomic(&path, json.as_bytes());
     }
 }
 
@@ -488,6 +495,7 @@ fn get_stash_cache() -> Vec<StashAccountEntry> {
 pub struct DebugHealthInfo {
     pub packets_per_sec: u32,
     pub dll_connected: bool,
+    pub connection_phase: &'static str,
     pub unresolved_classes: Vec<String>,
     pub reconnect_cmd: Option<String>,
 }
@@ -498,9 +506,41 @@ fn get_debug_health(state: State<'_, AppState>) -> DebugHealthInfo {
     DebugHealthInfo {
         packets_per_sec: proxy::packets_per_sec(),
         dll_connected: s.dll_connected,
+        connection_phase: proxy::connection_phase(),
         unresolved_classes: s.unresolved_classes.clone(),
         reconnect_cmd: proxy::last_server_cmd(),
     }
+}
+
+#[tauri::command]
+fn get_feature_registry() -> feature_registry::FeatureRegistrySnapshot {
+    feature_registry::FeatureRegistrySnapshot {
+        schema_version: feature_registry::SCHEMA_VERSION,
+        entries: feature_registry::canonical_registry(),
+    }
+}
+
+#[tauri::command]
+fn export_diagnostic_bundle(state: State<'_, AppState>) -> Result<String, String> {
+    let dir = logger::dankrealm_dir().ok_or_else(|| "Unable to resolve DankRealm directory".to_string())?;
+    let health = get_debug_health(state);
+    let unknown_pkts = std::fs::read_to_string(dir.join("unknown_packets.log")).unwrap_or_default();
+    let recent_log = logger::read_recent_logs();
+    let plugin_cfg = std::fs::read_to_string(dir.join("plugin_config.json"))
+        .ok()
+        .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
+        .unwrap_or(serde_json::Value::Null);
+    let bundle = serde_json::json!({
+        "schemaVersion": feature_registry::SCHEMA_VERSION,
+        "health": health,
+        "pluginConfig": plugin_cfg,
+        "unknownPacketsLog": unknown_pkts,
+        "recentLogs": recent_log,
+    });
+    let out_path = dir.join("dankrealm_diag_bundle.json");
+    let bytes = serde_json::to_vec_pretty(&bundle).map_err(|e| e.to_string())?;
+    write_atomic(&out_path, &bytes).map_err(|e| e.to_string())?;
+    Ok(out_path.to_string_lossy().into_owned())
 }
 
 #[tauri::command]
@@ -1497,6 +1537,8 @@ fn main() {
             get_script_snapshot,
             get_stash_cache,
             get_debug_health,
+            get_feature_registry,
+            export_diagnostic_bundle,
             trigger_escape_now,
             auto_enter_portal,
             send_chat_command,

@@ -51,6 +51,78 @@ fn dump_recent_threats(tag: &str, hp: i32, max_hp: i32, x: f32, y: f32, map: &st
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub enum ConnectionPhase {
+    Disconnected = 0,
+    Handshake = 1,
+    Nexus = 2,
+    Realm = 3,
+    Dungeon = 4,
+    PendingReconnect = 5,
+    Trade = 6,
+    Escaping = 7,
+}
+
+static CONNECTION_PHASE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+pub fn set_connection_phase(phase: ConnectionPhase) {
+    CONNECTION_PHASE.store(phase as u8, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn connection_phase() -> &'static str {
+    match CONNECTION_PHASE.load(std::sync::atomic::Ordering::Relaxed) {
+        1 => "Handshake",
+        2 => "Nexus",
+        3 => "Realm",
+        4 => "Dungeon",
+        5 => "PendingReconnect",
+        6 => "Trade",
+        7 => "Escaping",
+        _ => "Disconnected",
+    }
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct PersistedRecon {
+    target: ReconnectTarget,
+    map_name: String,
+    saved_epoch_ms: u64,
+}
+
+fn save_last_recon_disk(target: &ReconnectTarget, map_name: &str) {
+    let Some(dir) = crate::logger::dankrealm_dir() else { return };
+    let path = dir.join("last_recon.json");
+    let now_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0);
+    let rec = PersistedRecon {
+        target: target.clone(),
+        map_name: map_name.to_string(),
+        saved_epoch_ms: now_ms,
+    };
+    if let Ok(json) = serde_json::to_vec(&rec) {
+        let _ = crate::write_atomic(&path, &json);
+    }
+}
+
+fn load_last_recon_disk() -> Option<(ReconnectTarget, String)> {
+    let dir = crate::logger::dankrealm_dir()?;
+    let path = dir.join("last_recon.json");
+    let raw = std::fs::read_to_string(&path).ok()?;
+    let rec: PersistedRecon = serde_json::from_str(&raw).ok()?;
+    let now_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0);
+    if now_ms.saturating_sub(rec.saved_epoch_ms) <= 120_000 {
+        Some((rec.target, rec.map_name))
+    } else {
+        None
+    }
+}
+
 pub fn packets_per_sec() -> u32 {
     PACKETS_PER_SEC.load(std::sync::atomic::Ordering::Relaxed)
 }
@@ -117,13 +189,15 @@ pub fn last_dungeon_reconnect_name() -> Option<String> {
 
 fn take_valid_dungeon_reconnect() -> Option<(ReconnectTarget, String)> {
     let guard = LAST_DUNGEON_RECONNECT.lock().unwrap();
-    let (target, name, at) = guard.as_ref()?;
-    let ttl = dungeon_portal_ttl_secs(name);
-    if at.elapsed().as_secs() <= ttl {
-        Some((target.clone(), if name.is_empty() { "Dungeon".to_string() } else { name.clone() }))
-    } else {
-        None
+    if let Some((target, name, at)) = guard.as_ref() {
+        let ttl = dungeon_portal_ttl_secs(name);
+        if at.elapsed().as_secs() <= ttl {
+            return Some((target.clone(), if name.is_empty() { "Dungeon".to_string() } else { name.clone() }));
+        }
+        return None;
     }
+    drop(guard);
+    load_last_recon_disk()
 }
 
 /// Default game server when no DLL target file is found.
@@ -778,6 +852,7 @@ fn process_client_events(
     for event in events {
         match event {
             ParsedEvent::ClientHello => {
+                set_connection_phase(ConnectionPhase::Handshake);
                 let s = state.inner.lock().unwrap();
                 if s.dll_connected {
                     if let Some(bridge) = &s.bridge {
@@ -1021,6 +1096,7 @@ fn process_server_events(
                         }
 
                         if (player.hp as f32) <= threshold_hp || predicted_hp <= threshold_hp {
+                            set_connection_phase(ConnectionPhase::Escaping);
                             dump_recent_threats("ESCAPE-REPLAY", player.hp, player.max_hp, player.x, player.y, &player.map_name);
                             eprintln!(
                                 "[auto-nexus] ESCAPE triggered! hp={}/{} predicted={:.0} threshold={:.0} map={}",
@@ -1078,9 +1154,18 @@ fn process_server_events(
                     name.as_str(),
                     "Nexus" | "Vault" | "Guild Hall" | "Pet Yard" | "Daily Quest Room" | "Cloth Bazaar"
                 );
+                if name == "Nexus" {
+                    set_connection_phase(ConnectionPhase::Nexus);
+                } else if name.to_ascii_lowercase().contains("realm") {
+                    set_connection_phase(ConnectionPhase::Realm);
+                } else if !safe_zone {
+                    set_connection_phase(ConnectionPhase::Dungeon);
+                }
                 if !safe_zone {
-                    if let Some((_, ref mut map_n, _)) = *LAST_DUNGEON_RECONNECT.lock().unwrap() {
+                    let mut recon_guard = LAST_DUNGEON_RECONNECT.lock().unwrap();
+                    if let Some((ref target, ref mut map_n, _)) = *recon_guard {
                         *map_n = name.clone();
+                        save_last_recon_disk(target, map_n);
                     }
                 } else if name == "Nexus" {
                     let armed = AUTO_RECONNECT_ARMED_UNTIL

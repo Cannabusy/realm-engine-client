@@ -1097,7 +1097,7 @@ pub struct ProxySession {
 }
 
 /// Target server for a pending RECONNECT.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct ReconnectTarget {
     pub host: String,
     pub port: u16,

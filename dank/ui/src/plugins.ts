@@ -32,11 +32,19 @@ export interface PluginDef {
   id: string;
   name: string;
   category: string;
+  tier?: "guided" | "standard" | "expert";
   enabled: boolean;
   description?: string;
   implType?: "dll" | "proxy" | "hybrid";
   settings: PluginSetting[];
 }
+
+export const GUIDED_PLUGIN_IDS = new Set([
+  "auto-aim", "auto-shoot", "auto-dodge", "auto-nexus", "auto-eat", "anti-debuffs", "auto-loot",
+]);
+export const EXPERT_PLUGIN_IDS = new Set([
+  "hitless", "collider", "noclip", "spoofing", "socket", "admin", "damage-sniffer", "packet-logger", "ping-watcher",
+]);
 
 export const PLUGIN_DEFINITIONS: PluginDef[] = [
   // ═══════════════ COMBAT ═══════════════
