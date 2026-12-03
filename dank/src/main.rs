@@ -9,6 +9,7 @@
 
 #[macro_use]
 mod logger;
+mod account_store;
 mod behavior_profile;
 mod intelligence;
 mod overseer;
@@ -1985,6 +1986,11 @@ fn main() {
             set_script_active,
             get_script_snapshot,
             get_stash_cache,
+            account_store::list_managed_accounts,
+            account_store::save_managed_accounts,
+            account_store::get_daily_login_history,
+            account_store::sync_account_char_list,
+            account_store::run_daily_logins,
             get_debug_health,
             get_overseer_status,
             trigger_kill_switch,

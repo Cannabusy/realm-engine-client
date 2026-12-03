@@ -164,12 +164,12 @@ function resolveClassName(gameData: GameData | null, objectType: number, fallbac
 }
 
 /** Render an inventory/equipment slot with sprite icon and name. */
-function ItemSlot({ id, gameData, label, slotNum }: { id: number; gameData: GameData | null; label?: string; slotNum?: number }) {
+function ItemSlot({ id, gameData, label, slotNum, badge, titleOverride }: { id: number; gameData: GameData | null; label?: string; slotNum?: number; badge?: string; titleOverride?: string }) {
   const entry = itemLookup(gameData, id);
-  const name = entry ? entry[0] : (id > 0 ? `0x${id.toString(16)}` : "");
+  const name = titleOverride || (entry ? entry[0] : (id > 0 ? `0x${id.toString(16)}` : ""));
 
   return (
-    <div className="equip-slot" title={label ? `${label}: ${name}` : name}>
+    <div className="equip-slot" style={{ position: "relative" }} title={label ? `${label}: ${name}` : name}>
       {entry ? (
         <div
           className="slot-icon"
@@ -185,7 +185,23 @@ function ItemSlot({ id, gameData, label, slotNum }: { id: number; gameData: Game
           {slotNum}
         </span>
       ) : null}
-
+      {badge && (
+        <span
+          style={{
+            position: "absolute",
+            right: 2,
+            bottom: 1,
+            fontSize: 10,
+            fontWeight: 800,
+            color: "#fde047",
+            textShadow: "0 1px 2px #000, 0 0 3px #000",
+            lineHeight: 1,
+            pointerEvents: "none",
+          }}
+        >
+          {badge}
+        </span>
+      )}
     </div>
   );
 }
@@ -2083,13 +2099,18 @@ interface EamAccount {
 }
 
 export function AccountsTab({ gameData }: { gameData: GameData | null }) {
-  const [accounts, setAccounts] = useState<EamAccount[]>(() => {
-    try {
-      return JSON.parse(localStorage.getItem("dank_accounts_v1") || "[]");
-    } catch {
-      return [];
-    }
-  });
+  const [subTab, setSubTab] = useState<"accounts" | "vault" | "daily">("accounts");
+  const [vaultView, setVaultView] = useState<"totals" | "accounts">("totals");
+  const [vaultTypeFilter, setVaultTypeFilter] = useState<"all" | "consumables" | "gear">("all");
+  const [vaultTierFilter, setVaultTierFilter] = useState<"all" | "utst" | "high">("all");
+  const [accounts, setAccounts] = useState<EamAccount[]>([]);
+  const accountsLoadedRef = useRef(false);
+  const [syncMsg, setSyncMsg] = useState("");
+  const [dailyHistory, setDailyHistory] = useState<Array<{
+    finished: boolean; startTime: string; endTime: string; durationSec: number; accounts: number; failed: number; successful: number;
+  }>>([]);
+  const [dailyRunning, setDailyRunning] = useState(false);
+
   const [search, setSearch] = useState("");
   const [groupFilter, setGroupFilter] = useState("All");
   const [rowsPerPage, setRowsPerPage] = useState(25);
@@ -2119,9 +2140,37 @@ export function AccountsTab({ gameData }: { gameData: GameData | null }) {
   const [stashSearch, setStashSearch] = useState("");
   const [expandedStash, setExpandedStash] = useState<Record<string, boolean>>({});
 
-  useEffect(() => {
+  const refreshStash = useCallback(() => {
     invoke<any[]>("get_stash_cache").then((res) => setStashEntries(res ?? [])).catch(() => {});
   }, []);
+
+  useEffect(() => {
+    refreshStash();
+    invoke<any[]>("get_daily_login_history").then((h) => setDailyHistory(h ?? [])).catch(() => {});
+    invoke<any[]>("list_managed_accounts")
+      .then((dpapiList) => {
+        if (Array.isArray(dpapiList) && dpapiList.length > 0) {
+          setAccounts(dpapiList.map((a) => ({ ...a, label: a.label ?? a.name ?? "" })));
+        } else {
+          try {
+            const legacy = JSON.parse(localStorage.getItem("dank_accounts_v1") || "[]");
+            if (Array.isArray(legacy) && legacy.length > 0) {
+              setAccounts(legacy);
+            }
+          } catch {}
+        }
+      })
+      .catch(() => {
+        try {
+          const legacy = JSON.parse(localStorage.getItem("dank_accounts_v1") || "[]");
+          if (Array.isArray(legacy)) setAccounts(legacy);
+        } catch {}
+      })
+      .finally(() => {
+        accountsLoadedRef.current = true;
+      });
+  }, [refreshStash]);
+
   const [newAcc, setNewAcc] = useState<{
     group: string;
     name: string;
@@ -2132,9 +2181,20 @@ export function AccountsTab({ gameData }: { gameData: GameData | null }) {
   }>({ group: "Main", name: "", email: "", password: "", method: "email", server: "Default" });
 
   useEffect(() => {
-    try {
-      localStorage.setItem("dank_accounts_v1", JSON.stringify(accounts));
-    } catch {}
+    if (!accountsLoadedRef.current) return;
+    const payload = accounts.map((a) => ({
+      id: a.id,
+      group: a.group,
+      label: a.name,
+      email: a.email,
+      password: a.password ?? "",
+      method: a.method,
+      server: a.server,
+      dailyLogin: a.dailyLogin,
+      lastLogin: a.lastLogin,
+      lastState: a.lastState,
+    }));
+    invoke("save_managed_accounts", { accounts: payload }).catch(() => {});
   }, [accounts]);
 
   const groups = useMemo(() => ["All", ...Array.from(new Set(accounts.map((a) => a.group || "Default")))], [accounts]);
@@ -2189,288 +2249,446 @@ export function AccountsTab({ gameData }: { gameData: GameData | null }) {
 
   return (
     <div className="eam-accounts animate-fade-in">
-      <div className="eam-toolbar">
-        <div className="eam-toolbar-left">
-          <button className="btn-kush btn-sm" onClick={() => setShowAdd(true)}>+ Add Account</button>
-          <button
-            className="btn-ghost-dank btn-sm"
-            onClick={() => {
-              navigator.clipboard?.writeText(JSON.stringify(accounts, null, 2)).catch(() => {});
-            }}
-            title="Copy account roster JSON to clipboard"
-          >
-            Export JSON
-          </button>
-          <button
-            className="btn-ghost-dank btn-sm"
-            onClick={() => { setImportAccountsRaw(""); setShowImportAccounts(true); }}
-            title="Import account roster JSON"
-          >
-            Import JSON
-          </button>
-          <select className="sort-select" value={groupFilter} onChange={(e) => { setGroupFilter(e.target.value); setPage(1); }}>
-            {groups.map((g) => <option key={g} value={g}>Group: {g}</option>)}
-          </select>
+      {/* EAM-Style Sub-Tabs */}
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", borderBottom: "1px solid var(--line)", marginBottom: 10, paddingBottom: 4 }}>
+        <div style={{ display: "flex", gap: 4 }}>
+          {([
+            ["accounts", `Accounts (${accounts.length})`],
+            ["vault", `Vault Peeker (${stashEntries.length})`],
+            ["daily", `Daily Logins (${accounts.filter((a) => a.dailyLogin).length})`],
+          ] as const).map(([id, label]) => {
+            const active = subTab === id;
+            return (
+              <button
+                key={id}
+                onClick={() => setSubTab(id)}
+                style={{
+                  background: active ? "rgba(116,255,33,0.12)" : "transparent",
+                  border: active ? "1px solid rgba(116,255,33,0.35)" : "1px solid transparent",
+                  color: active ? "var(--kush)" : "#9aa5b5",
+                  fontWeight: active ? 700 : 500,
+                  fontSize: 12.5,
+                  padding: "6px 12px",
+                  borderRadius: 6,
+                  cursor: "pointer",
+                }}
+              >
+                {label}
+              </button>
+            );
+          })}
         </div>
-        <div className="eam-toolbar-right">
-          <input
-            type="search"
-            className="search-input"
-            style={{ width: 220, marginBottom: 0 }}
-            placeholder="Search accounts…"
-            value={search}
-            onChange={(e) => { setSearch(e.target.value); setPage(1); }}
-          />
-        </div>
+        {syncMsg && <span style={{ fontSize: 11.5, color: "#4ade80" }}>{syncMsg}</span>}
       </div>
 
-      <div className="eam-table-wrap dank-scroll">
-        <table className="eam-table">
-          <thead>
-            <tr>
-              <th>Group</th>
-              <th>Accountname</th>
-              <th>Email / Method</th>
-              <th>Last Login</th>
-              <th>Server</th>
-              <th>Daily Login</th>
-              <th>Last State</th>
-              <th style={{ textAlign: "right" }}>Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {paged.length === 0 ? (
-              <tr>
-                <td colSpan={8} style={{ textAlign: "center", padding: 28, color: "var(--mute)" }}>
-                  No accounts added yet. Click <strong>+ Add Account</strong> to configure multi-account logins.
-                </td>
-              </tr>
-            ) : (
-              paged.map((acc) => (
-                <tr key={acc.id}>
-                  <td><span className="eam-pill">{acc.group}</span></td>
-                  <td style={{ fontWeight: 600 }}>{acc.name}</td>
-                  <td style={{ color: "var(--mute)" }}>{acc.method === "steam" ? "Steam Library" : (acc.email || "—")}</td>
-                  <td style={{ color: "var(--mute)", fontSize: 11.5 }}>{acc.lastLogin}</td>
-                  <td><span className="eam-pill server">{acc.server}</span></td>
-                  <td>
-                    <input
-                      type="checkbox"
-                      checked={acc.dailyLogin}
-                      onChange={() =>
-                        setAccounts((prev) => prev.map((a) => (a.id === acc.id ? { ...a, dailyLogin: !a.dailyLogin } : a)))
-                      }
-                    />
-                  </td>
-                  <td>
-                    <span className={`eam-pill${acc.lastState === "Pending" ? " warn" : ""}`}>{acc.lastState}</span>
-                  </td>
-                  <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
-                    <button className="btn-kush btn-sm" style={{ marginRight: 6 }} onClick={() => launchAccount(acc)}>Launch</button>
-                    <button
-                      className="btn-ghost-dank btn-sm"
-                      onClick={() => setAccounts((prev) => prev.filter((a) => a.id !== acc.id))}
-                    >
-                      Remove
-                    </button>
-                  </td>
+      {subTab === "accounts" && (
+        <>
+          <div className="eam-toolbar">
+            <div className="eam-toolbar-left">
+              <button className="btn-kush btn-sm" onClick={() => setShowAdd(true)}>+ Add Account</button>
+              <button
+                className="btn-ghost-dank btn-sm"
+                onClick={() => {
+                  navigator.clipboard?.writeText(JSON.stringify(accounts, null, 2)).catch(() => {});
+                }}
+                title="Copy account roster JSON to clipboard"
+              >
+                Export JSON
+              </button>
+              <button
+                className="btn-ghost-dank btn-sm"
+                onClick={() => { setImportAccountsRaw(""); setShowImportAccounts(true); }}
+                title="Import account roster JSON"
+              >
+                Import JSON
+              </button>
+              <select className="sort-select" value={groupFilter} onChange={(e) => { setGroupFilter(e.target.value); setPage(1); }}>
+                {groups.map((g) => <option key={g} value={g}>Group: {g}</option>)}
+              </select>
+            </div>
+            <div className="eam-toolbar-right">
+              <input
+                type="search"
+                className="search-input"
+                style={{ width: 220, marginBottom: 0 }}
+                placeholder="Search accounts…"
+                value={search}
+                onChange={(e) => { setSearch(e.target.value); setPage(1); }}
+              />
+            </div>
+          </div>
+
+          <div className="eam-table-wrap dank-scroll" style={{ flex: 1, minHeight: 0 }}>
+            <table className="eam-table">
+              <thead>
+                <tr>
+                  <th>Group</th>
+                  <th>Accountname</th>
+                  <th>Email / Method</th>
+                  <th>Last Login</th>
+                  <th>Server</th>
+                  <th>Daily Login</th>
+                  <th>Last State</th>
+                  <th style={{ textAlign: "right" }}>Actions</th>
                 </tr>
-              ))
-            )}
-          </tbody>
-        </table>
-      </div>
-
-      <div className="eam-footer">
-        <span>Rows per page:</span>
-        <select className="sort-select" value={rowsPerPage} onChange={(e) => { setRowsPerPage(Number(e.target.value)); setPage(1); }}>
-          {[25, 50, 100].map((n) => <option key={n} value={n}>{n}</option>)}
-        </select>
-        <button className="btn-ghost-dank btn-sm" disabled={page <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))}>&lt;</button>
-        <span>{page} / {totalPages}</span>
-        <button className="btn-ghost-dank btn-sm" disabled={page >= totalPages} onClick={() => setPage((p) => Math.min(totalPages, p + 1))}>&gt;</button>
-      </div>
-
-      <div className="card" style={{ marginTop: 12 }}>
-        <div className="card-hdr">
-          <span className="card-label">PASSIVE ACCOUNT & STASH CACHE ({stashEntries.length})</span>
-          <div style={{ display: "flex", gap: 6 }}>
-            <input
-              type="search"
-              className="search-input"
-              style={{ width: 180, marginBottom: 0 }}
-              placeholder="Search cached items / IGN…"
-              value={stashSearch}
-              onChange={(e) => setStashSearch(e.target.value)}
-            />
-            <button className="btn-ghost-dank btn-xs" onClick={() => invoke<any[]>("get_stash_cache").then((r) => setStashEntries(r ?? [])).catch(() => {})}>
-              Refresh
-            </button>
+              </thead>
+              <tbody>
+                {paged.length === 0 ? (
+                  <tr>
+                    <td colSpan={8} style={{ textAlign: "center", padding: 28, color: "var(--mute)" }}>
+                      No accounts added yet. Click <strong>+ Add Account</strong> to configure multi-account logins.
+                    </td>
+                  </tr>
+                ) : (
+                  paged.map((acc) => (
+                    <tr key={acc.id}>
+                      <td><span className="eam-pill">{acc.group}</span></td>
+                      <td style={{ fontWeight: 600 }}>{acc.name}</td>
+                      <td style={{ color: "var(--mute)" }}>{acc.method === "steam" ? "Steam Library" : (acc.email || "—")}</td>
+                      <td style={{ color: "var(--mute)", fontSize: 11.5 }}>{acc.lastLogin}</td>
+                      <td><span className="eam-pill server">{acc.server}</span></td>
+                      <td>
+                        <input
+                          type="checkbox"
+                          checked={acc.dailyLogin}
+                          onChange={() =>
+                            setAccounts((prev) => prev.map((a) => (a.id === acc.id ? { ...a, dailyLogin: !a.dailyLogin } : a)))
+                          }
+                        />
+                      </td>
+                      <td>
+                        <span className={`eam-pill${acc.lastState === "Pending" ? " warn" : ""}`}>{acc.lastState}</span>
+                      </td>
+                      <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
+                        {acc.method === "email" && acc.email && acc.password && (
+                          <button
+                            className="btn-ghost-dank btn-sm"
+                            style={{ marginRight: 6 }}
+                            onClick={() => {
+                              setSyncMsg(`Syncing ${acc.name}…`);
+                              invoke<string>("sync_account_char_list", { accountId: acc.id })
+                                .then((msg) => { setSyncMsg(msg); refreshStash(); })
+                                .catch((err) => setSyncMsg(`Sync failed: ${err}`));
+                            }}
+                            title="Sync characters, vault, gifts & potions via /char/list"
+                          >
+                            Sync
+                          </button>
+                        )}
+                        <button className="btn-kush btn-sm" style={{ marginRight: 6 }} onClick={() => launchAccount(acc)}>Launch</button>
+                        <button
+                          className="btn-ghost-dank btn-sm"
+                          onClick={() => setAccounts((prev) => prev.filter((a) => a.id !== acc.id))}
+                        >
+                          Remove
+                        </button>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
           </div>
-        </div>
-        {stashEntries.length === 0 ? (
-          <div className="empty-text" style={{ fontSize: 12 }}>
-            Log into any character and visit Nexus or Vault — gear, inventory, backpack, stats, and fame auto-cache here without credentials.
+
+          <div className="eam-footer">
+            <span>Rows per page:</span>
+            <select className="sort-select" value={rowsPerPage} onChange={(e) => { setRowsPerPage(Number(e.target.value)); setPage(1); }}>
+              {[25, 50, 100].map((n) => <option key={n} value={n}>{n}</option>)}
+            </select>
+            <button className="btn-ghost-dank btn-sm" disabled={page <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))}>&lt;</button>
+            <span>{page} / {totalPages}</span>
+            <button className="btn-ghost-dank btn-sm" disabled={page >= totalPages} onClick={() => setPage((p) => Math.min(totalPages, p + 1))}>&gt;</button>
           </div>
-        ) : (
-          <div className="accounts-roster dank-scroll" style={{ maxHeight: 340, display: "flex", flexDirection: "column", gap: 6 }}>
-            {(() => {
-              const stockMap = new Map<string, { id: number; name: string; count: number }>();
-              for (const st of stashEntries) {
-                const chars = st.characters && Object.keys(st.characters).length > 0
-                  ? Object.values(st.characters)
-                  : [{ equipment: st.equipment, inventory: st.inventory, backpack: st.backpack }];
-                for (const ch of chars) {
-                  for (const [id, n] of [...ch.equipment, ...ch.inventory, ...ch.backpack]) {
+        </>
+      )}
+
+      {subTab === "vault" && (
+        <div className="card" style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", gap: 10 }}>
+          <div className="card-hdr" style={{ flexWrap: "wrap", gap: 8 }}>
+            <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+              <button
+                className={vaultView === "totals" ? "btn-kush btn-xs" : "btn-ghost-dank btn-xs"}
+                onClick={() => setVaultView("totals")}
+              >
+                Totals
+              </button>
+              <button
+                className={vaultView === "accounts" ? "btn-kush btn-xs" : "btn-ghost-dank btn-xs"}
+                onClick={() => setVaultView("accounts")}
+              >
+                Per Account ({stashEntries.length})
+              </button>
+            </div>
+            <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+              <select className="sort-select" style={{ fontSize: 11.5 }} value={vaultTypeFilter} onChange={(e) => setVaultTypeFilter(e.target.value as any)}>
+                <option value="all">Type: All</option>
+                <option value="consumables">Potions &amp; Consumables</option>
+                <option value="gear">Gear / Equips</option>
+              </select>
+              <select className="sort-select" style={{ fontSize: 11.5 }} value={vaultTierFilter} onChange={(e) => setVaultTierFilter(e.target.value as any)}>
+                <option value="all">Tier: All</option>
+                <option value="utst">UT / ST</option>
+                <option value="high">T12+</option>
+              </select>
+              <input
+                type="search"
+                className="search-input"
+                style={{ width: 190, marginBottom: 0 }}
+                placeholder="Search items / IGN…"
+                value={stashSearch}
+                onChange={(e) => setStashSearch(e.target.value)}
+              />
+              <button className="btn-ghost-dank btn-xs" onClick={refreshStash}>Refresh</button>
+            </div>
+          </div>
+
+          {stashEntries.length === 0 ? (
+            <div className="empty-text" style={{ fontSize: 12 }}>
+              Log into any character or click <strong>Sync</strong> on an account — characters, vault, gifts, and potions appear here.
+            </div>
+          ) : vaultView === "totals" ? (
+            <div className="dank-scroll" style={{ flex: 1, minHeight: 0, overflowY: "auto" }}>
+              {(() => {
+                const stockMap = new Map<number, { id: number; name: string; tier: number; count: number }>();
+                for (const st of stashEntries) {
+                  const chars = st.characters && Object.keys(st.characters).length > 0
+                    ? Object.values(st.characters)
+                    : [{ equipment: st.equipment, inventory: st.inventory, backpack: st.backpack }];
+                  for (const ch of chars) {
+                    for (const [id, n] of [...ch.equipment, ...ch.inventory, ...ch.backpack]) {
+                      if (id > 0) {
+                        const meta = itemLookup(gameData, id);
+                        const label = meta?.[0] || n || `Item #${id}`;
+                        const tier = meta?.[3] ?? -1;
+                        const prev = stockMap.get(id);
+                        if (prev) prev.count += 1;
+                        else stockMap.set(id, { id, name: label, tier, count: 1 });
+                      }
+                    }
+                  }
+                  const vaultPool = (st.vaultItems && st.vaultItems.length > 0)
+                    ? st.vaultItems
+                    : (st.vaultChests ?? []).flat();
+                  for (const [id, n] of [...vaultPool, ...(st.giftItems ?? []), ...(st.potionItems ?? [])]) {
                     if (id > 0) {
-                      const label = n || `Item #${id}`;
-                      const prev = stockMap.get(label);
+                      const meta = itemLookup(gameData, id);
+                      const label = meta?.[0] || n || `Item #${id}`;
+                      const tier = meta?.[3] ?? -1;
+                      const prev = stockMap.get(id);
                       if (prev) prev.count += 1;
-                      else stockMap.set(label, { id, name: label, count: 1 });
+                      else stockMap.set(id, { id, name: label, tier, count: 1 });
                     }
                   }
                 }
-                const vaultPool = (st.vaultItems && st.vaultItems.length > 0)
-                  ? st.vaultItems
-                  : (st.vaultChests ?? []).flat();
-                for (const [id, n] of [...vaultPool, ...(st.giftItems ?? []), ...(st.potionItems ?? [])]) {
-                  if (id > 0) {
-                    const label = n || `Item #${id}`;
-                    const prev = stockMap.get(label);
-                    if (prev) prev.count += 1;
-                    else stockMap.set(label, { id, name: label, count: 1 });
-                  }
-                }
-              }
-              const topStock = Array.from(stockMap.values()).sort((a, b) => b.count - a.count).slice(0, 16);
-              return topStock.length > 0 ? (
-                <div style={{ padding: "6px 8px", borderRadius: 6, background: "rgba(116,255,33,0.05)", border: "1px solid rgba(116,255,33,0.16)", marginBottom: 4 }}>
-                  <div style={{ fontSize: 10.5, fontWeight: 700, color: "var(--kush)", marginBottom: 4 }}>OWNED ITEM STOCK ({stockMap.size} unique)</div>
-                  <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-                    {topStock.map((it) => (
-                      <div key={it.name} style={{ display: "inline-flex", alignItems: "center", gap: 4, padding: "2px 6px", borderRadius: 4, background: "rgba(0,0,0,0.28)", fontSize: 11 }} title={it.name}>
-                        <ItemSlot id={it.id} gameData={gameData} />
-                        <span>{it.name}</span>
-                        <strong style={{ color: "var(--kush)" }}>×{it.count}</strong>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              ) : null;
-            })()}
-            {stashEntries
-              .filter((st) => {
-                if (!stashSearch.trim()) return true;
-                const q = stashSearch.toLowerCase();
-                const chars = st.characters && Object.keys(st.characters).length > 0 ? Object.values(st.characters) : [st];
-                return st.name.toLowerCase().includes(q)
-                  || chars.some((ch) =>
-                    ch.equipment.some(([, n]) => n.toLowerCase().includes(q))
-                    || ch.inventory.some(([, n]) => n.toLowerCase().includes(q))
-                    || ch.backpack.some(([, n]) => n.toLowerCase().includes(q)))
-                  || (st.vaultItems ?? []).some(([, n]) => n.toLowerCase().includes(q))
-                  || (st.giftItems ?? []).some(([, n]) => n.toLowerCase().includes(q))
-                  || (st.potionItems ?? []).some(([, n]) => n.toLowerCase().includes(q))
-                  || (st.vaultChests ?? []).some((c) => c.some(([, n]) => n.toLowerCase().includes(q)));
-              })
-              .map((st) => {
-                const isExp = !!expandedStash[st.name];
-                const chars = st.characters && Object.keys(st.characters).length > 0
-                  ? Object.values(st.characters).sort((a, b) => b.updatedAtMs - a.updatedAtMs)
-                  : [{ charId: 0, className: st.className, level: st.level, fame: st.fame, equipment: st.equipment, inventory: st.inventory, backpack: st.backpack, freeInvSlots: st.freeInvSlots, updatedAtMs: st.updatedAtMs }];
-                const freeInv = st.freeInvSlots ?? [...st.inventory, ...st.backpack].filter(([id]) => id <= 0).length;
-                const freeVault = st.vaultFreeSlots ?? 0;
-                const totVault = st.vaultTotalSlots ?? 0;
+                const q = stashSearch.trim().toLowerCase();
+                const items = Array.from(stockMap.values())
+                  .filter((it) => {
+                    if (q && !it.name.toLowerCase().includes(q)) return false;
+                    const isConsumable = /potion|tincture|elixir|juice|ichor|wine|candy|clover/i.test(it.name);
+                    if (vaultTypeFilter === "consumables" && !isConsumable) return false;
+                    if (vaultTypeFilter === "gear" && isConsumable) return false;
+                    if (vaultTierFilter === "utst" && it.tier !== -1 && !/\b(UT|ST|SB)\b/i.test(it.name)) return false;
+                    if (vaultTierFilter === "high" && it.tier < 12) return false;
+                    return true;
+                  })
+                  .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
                 return (
-                  <div key={st.name} style={{ padding: "7px 10px", borderRadius: 6, background: "rgba(0,0,0,0.24)", border: "1px solid rgba(255,255,255,0.08)" }}>
-                    <div
-                      style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 12, cursor: "pointer" }}
-                      onClick={() => setExpandedStash((prev) => ({ ...prev, [st.name]: !prev[st.name] }))}
-                    >
-                      <span>
-                        <strong style={{ color: "var(--kush)" }}>{st.name}</strong> · {chars.length} Char{chars.length === 1 ? "" : "s"} · {st.className || "Hero"} Lv{st.level} · {st.fame} Fame
-                      </span>
-                      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                        <span style={{ fontSize: 11, color: "#9aa5b5" }}>
-                          Free Inv: <strong style={{ color: "#4ade80" }}>{freeInv}</strong>
-                          {totVault > 0 ? <> · Vault Free: <strong style={{ color: "#4ade80" }}>{freeVault}/{totVault}</strong></> : " · Visit Vault"}
-                        </span>
-                        <span style={{ color: "var(--mute)", fontSize: 11 }}>{isExp ? "▲" : "▼"}</span>
-                      </div>
+                  <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                    <div style={{ fontSize: 11, color: "var(--mute)" }}>
+                      Showing <strong style={{ color: "var(--kush)" }}>{items.length}</strong> unique items ({items.reduce((s, x) => s + x.count, 0)} total)
                     </div>
-                    {isExp && (
-                      <div style={{ marginTop: 8, display: "flex", flexDirection: "column", gap: 10 }}>
-                        {chars.map((ch) => {
-                          const chFree = ch.freeInvSlots ?? [...ch.inventory, ...ch.backpack].filter(([id]) => id <= 0).length;
-                          return (
-                            <div key={ch.charId} style={{ padding: "6px 8px", borderRadius: 6, background: "rgba(255,255,255,0.025)", border: "1px solid rgba(255,255,255,0.06)" }}>
-                              <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, color: "#cbd5e1", marginBottom: 5 }}>
-                                <span><strong>{ch.className || "Hero"}</strong> Lv{ch.level} · {ch.fame} Fame</span>
-                                <span style={{ color: "var(--mute)" }}>Free Inv: <strong style={{ color: "#4ade80" }}>{chFree}</strong></span>
-                              </div>
-                              <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 4 }}>
-                                {ch.equipment.map(([id], idx) => <ItemSlot key={`eq-${ch.charId}-${idx}`} id={id} gameData={gameData} />)}
-                                <span style={{ width: 1, height: 24, background: "rgba(255,255,255,0.14)", margin: "0 3px" }} />
-                                {ch.inventory.map(([id], idx) => <ItemSlot key={`inv-${ch.charId}-${idx}`} id={id} gameData={gameData} />)}
-                                {ch.backpack.length > 0 && (
-                                  <>
-                                    <span style={{ width: 1, height: 24, background: "rgba(255,255,255,0.14)", margin: "0 3px" }} />
-                                    {ch.backpack.map(([id], idx) => <ItemSlot key={`bp-${ch.charId}-${idx}`} id={id} gameData={gameData} />)}
-                                  </>
-                                )}
-                              </div>
-                            </div>
-                          );
-                        })}
-                        {(st.vaultItems && st.vaultItems.length > 0) && (
-                          <div>
-                            <div style={{ fontSize: 10.5, color: "var(--mute)", marginBottom: 4 }}>
-                              VAULT STORAGE ({st.vaultItems.filter(([id]) => id > 0).length}/{st.vaultItems.length} used)
-                            </div>
-                            <div style={{ display: "grid", gridTemplateColumns: "repeat(8, auto)", justifyContent: "start", gap: 3, padding: 6, borderRadius: 6, background: "rgba(255,255,255,0.03)", border: "1px solid var(--line)", maxHeight: 210, overflowY: "auto" }} className="dank-scroll">
-                              {st.vaultItems.map(([id], si) => <ItemSlot key={`vi-${si}`} id={id} gameData={gameData} />)}
-                            </div>
-                          </div>
-                        )}
-                        {(!st.vaultItems || st.vaultItems.length === 0) && ((st.vaultChestDetails && st.vaultChestDetails.length > 0) || (st.vaultChests ?? []).length > 0) && (
-                          <div>
-                            <div style={{ fontSize: 10.5, color: "var(--mute)", marginBottom: 4 }}>
-                              VAULT CHESTS ({st.vaultChestDetails?.length ?? st.vaultChests!.length})
-                            </div>
-                            <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-                              {(st.vaultChestDetails && st.vaultChestDetails.length > 0
-                                ? st.vaultChestDetails
-                                : st.vaultChests!.map((slots, idx) => ({ entityId: idx + 1, slots, lastSeenMs: st.updatedAtMs, liveVerified: false }))
-                              ).map((chest, ci) => (
-                                <div key={`${chest.entityId}-${ci}`} style={{ padding: 5, borderRadius: 6, background: "rgba(255,255,255,0.03)", border: "1px solid var(--line)" }}>
-                                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 9.5, color: "var(--mute)", marginBottom: 4, gap: 6 }}>
-                                    <span>#{chest.entityId}</span>
-                                    <span style={{ color: chest.liveVerified ? "#4ade80" : "#facc15" }}>
-                                      {chest.liveVerified ? "live" : "live-verify"} · {new Date(chest.lastSeenMs).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
-                                    </span>
-                                  </div>
-                                  <div style={{ display: "grid", gridTemplateColumns: "repeat(4, auto)", gap: 3 }}>
-                                    {chest.slots.map(([id], si) => <ItemSlot key={`vc-${chest.entityId}-${si}`} id={id} gameData={gameData} />)}
-                                  </div>
-                                </div>
-                              ))}
-                            </div>
-                          </div>
-                        )}
-                        {((st.giftItems && st.giftItems.length > 0) || (st.potionItems && st.potionItems.length > 0)) && (
-                          <div style={{ display: "flex", flexWrap: "wrap", gap: 10, fontSize: 11, color: "#9aa5b5" }}>
-                            {st.giftItems && st.giftItems.length > 0 && <span>Gift Chest: <strong style={{ color: "var(--frost)" }}>{st.giftItems.filter(([id]) => id > 0).length}</strong> items</span>}
-                            {st.potionItems && st.potionItems.length > 0 && <span>Potion Storage: <strong style={{ color: "var(--frost)" }}>{st.potionItems.filter(([id]) => id > 0).length}</strong> pots</span>}
-                          </div>
-                        )}
-                      </div>
-                    )}
+                    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(44px, 1fr))", gap: 6 }}>
+                      {items.map((it) => (
+                        <ItemSlot
+                          key={it.id}
+                          id={it.id}
+                          gameData={gameData}
+                          badge={it.count > 1 ? `×${it.count}` : undefined}
+                          titleOverride={`${it.name} (×${it.count})`}
+                        />
+                      ))}
+                    </div>
                   </div>
                 );
-              })}
+              })()}
+            </div>
+          ) : (
+            <div className="accounts-roster dank-scroll" style={{ flex: 1, minHeight: 0, overflowY: "auto", display: "flex", flexDirection: "column", gap: 6 }}>
+              {stashEntries
+                .filter((st) => {
+                  if (!stashSearch.trim()) return true;
+                  const q = stashSearch.toLowerCase();
+                  const chars = st.characters && Object.keys(st.characters).length > 0 ? Object.values(st.characters) : [st];
+                  return st.name.toLowerCase().includes(q)
+                    || chars.some((ch) =>
+                      ch.equipment.some(([, n]) => n.toLowerCase().includes(q))
+                      || ch.inventory.some(([, n]) => n.toLowerCase().includes(q))
+                      || ch.backpack.some(([, n]) => n.toLowerCase().includes(q)))
+                    || (st.vaultItems ?? []).some(([, n]) => n.toLowerCase().includes(q))
+                    || (st.giftItems ?? []).some(([, n]) => n.toLowerCase().includes(q))
+                    || (st.potionItems ?? []).some(([, n]) => n.toLowerCase().includes(q))
+                    || (st.vaultChests ?? []).some((c) => c.some(([, n]) => n.toLowerCase().includes(q)));
+                })
+                .map((st) => {
+                  const isExp = !!expandedStash[st.name];
+                  const chars = st.characters && Object.keys(st.characters).length > 0
+                    ? Object.values(st.characters).sort((a, b) => b.updatedAtMs - a.updatedAtMs)
+                    : [{ charId: 0, className: st.className, level: st.level, fame: st.fame, equipment: st.equipment, inventory: st.inventory, backpack: st.backpack, freeInvSlots: st.freeInvSlots, updatedAtMs: st.updatedAtMs }];
+                  const freeInv = st.freeInvSlots ?? [...st.inventory, ...st.backpack].filter(([id]) => id <= 0).length;
+                  const freeVault = st.vaultFreeSlots ?? 0;
+                  const totVault = st.vaultTotalSlots ?? 0;
+                  return (
+                    <div key={st.name} style={{ padding: "7px 10px", borderRadius: 6, background: "rgba(0,0,0,0.24)", border: "1px solid rgba(255,255,255,0.08)" }}>
+                      <div
+                        style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 12, cursor: "pointer" }}
+                        onClick={() => setExpandedStash((prev) => ({ ...prev, [st.name]: !prev[st.name] }))}
+                      >
+                        <span>
+                          <strong style={{ color: "var(--kush)" }}>{st.name}</strong> · {chars.length} Char{chars.length === 1 ? "" : "s"} · {st.className || "Hero"} Lv{st.level} · {st.fame} Fame
+                        </span>
+                        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                          <span style={{ fontSize: 11, color: "#9aa5b5" }}>
+                            Free Inv: <strong style={{ color: "#4ade80" }}>{freeInv}</strong>
+                            {totVault > 0 ? <> · Vault Free: <strong style={{ color: "#4ade80" }}>{freeVault}/{totVault}</strong></> : " · Visit Vault"}
+                          </span>
+                          <span style={{ color: "var(--mute)", fontSize: 11 }}>{isExp ? "▲" : "▼"}</span>
+                        </div>
+                      </div>
+                      {isExp && (
+                        <div style={{ marginTop: 8, display: "flex", flexDirection: "column", gap: 10 }}>
+                          {chars.map((ch) => {
+                            const chFree = ch.freeInvSlots ?? [...ch.inventory, ...ch.backpack].filter(([id]) => id <= 0).length;
+                            return (
+                              <div key={ch.charId} style={{ padding: "6px 8px", borderRadius: 6, background: "rgba(255,255,255,0.025)", border: "1px solid rgba(255,255,255,0.06)" }}>
+                                <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, color: "#cbd5e1", marginBottom: 5 }}>
+                                  <span><strong>{ch.className || "Hero"}</strong> Lv{ch.level} · {ch.fame} Fame</span>
+                                  <span style={{ color: "var(--mute)" }}>Free Inv: <strong style={{ color: "#4ade80" }}>{chFree}</strong></span>
+                                </div>
+                                <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 4 }}>
+                                  {ch.equipment.map(([id], idx) => <ItemSlot key={`eq-${ch.charId}-${idx}`} id={id} gameData={gameData} />)}
+                                  <span style={{ width: 1, height: 24, background: "rgba(255,255,255,0.14)", margin: "0 3px" }} />
+                                  {ch.inventory.map(([id], idx) => <ItemSlot key={`inv-${ch.charId}-${idx}`} id={id} gameData={gameData} />)}
+                                  {ch.backpack.length > 0 && (
+                                    <>
+                                      <span style={{ width: 1, height: 24, background: "rgba(255,255,255,0.14)", margin: "0 3px" }} />
+                                      {ch.backpack.map(([id], idx) => <ItemSlot key={`bp-${ch.charId}-${idx}`} id={id} gameData={gameData} />)}
+                                    </>
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          })}
+                          {(st.vaultItems && st.vaultItems.length > 0) && (
+                            <div>
+                              <div style={{ fontSize: 10.5, color: "var(--mute)", marginBottom: 4 }}>
+                                VAULT STORAGE ({st.vaultItems.filter(([id]) => id > 0).length}/{st.vaultItems.length} used)
+                              </div>
+                              <div style={{ display: "grid", gridTemplateColumns: "repeat(8, auto)", justifyContent: "start", gap: 3, padding: 6, borderRadius: 6, background: "rgba(255,255,255,0.03)", border: "1px solid var(--line)", maxHeight: 210, overflowY: "auto" }} className="dank-scroll">
+                                {st.vaultItems.map(([id], si) => <ItemSlot key={`vi-${si}`} id={id} gameData={gameData} />)}
+                              </div>
+                            </div>
+                          )}
+                          {(!st.vaultItems || st.vaultItems.length === 0) && ((st.vaultChestDetails && st.vaultChestDetails.length > 0) || (st.vaultChests ?? []).length > 0) && (
+                            <div>
+                              <div style={{ fontSize: 10.5, color: "var(--mute)", marginBottom: 4 }}>
+                                VAULT CHESTS ({st.vaultChestDetails?.length ?? st.vaultChests!.length})
+                              </div>
+                              <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+                                {(st.vaultChestDetails && st.vaultChestDetails.length > 0
+                                  ? st.vaultChestDetails
+                                  : st.vaultChests!.map((slots, idx) => ({ entityId: idx + 1, slots, lastSeenMs: st.updatedAtMs, liveVerified: false }))
+                                ).map((chest, ci) => (
+                                  <div key={`${chest.entityId}-${ci}`} style={{ padding: 5, borderRadius: 6, background: "rgba(255,255,255,0.03)", border: "1px solid var(--line)" }}>
+                                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 9.5, color: "var(--mute)", marginBottom: 4, gap: 6 }}>
+                                      <span>#{chest.entityId}</span>
+                                      <span style={{ color: chest.liveVerified ? "#4ade80" : "#facc15" }}>
+                                        {chest.liveVerified ? "live" : "live-verify"} · {new Date(chest.lastSeenMs).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                                      </span>
+                                    </div>
+                                    <div style={{ display: "grid", gridTemplateColumns: "repeat(4, auto)", gap: 3 }}>
+                                      {chest.slots.map(([id], si) => <ItemSlot key={`vc-${chest.entityId}-${si}`} id={id} gameData={gameData} />)}
+                                    </div>
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+                          {((st.giftItems && st.giftItems.length > 0) || (st.potionItems && st.potionItems.length > 0)) && (
+                            <div style={{ display: "flex", flexWrap: "wrap", gap: 10, fontSize: 11, color: "#9aa5b5" }}>
+                              {st.giftItems && st.giftItems.length > 0 && <span>Gift Chest: <strong style={{ color: "var(--frost)" }}>{st.giftItems.filter(([id]) => id > 0).length}</strong> items</span>}
+                              {st.potionItems && st.potionItems.length > 0 && <span>Potion Storage: <strong style={{ color: "var(--frost)" }}>{st.potionItems.filter(([id]) => id > 0).length}</strong> pots</span>}
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {subTab === "daily" && (
+        <div className="card" style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", gap: 10 }}>
+          <div className="card-hdr">
+            <span className="card-label">DAILY LOGIN REPORTS ({dailyHistory.length})</span>
+            <button
+              className="btn-kush btn-sm"
+              disabled={dailyRunning || accounts.filter((a) => a.dailyLogin).length === 0}
+              onClick={() => {
+                setDailyRunning(true);
+                invoke<any>("run_daily_logins")
+                  .then((run) => {
+                    if (run) setDailyHistory((prev) => [run, ...prev].slice(0, 50));
+                    refreshStash();
+                    setSyncMsg(`Daily login complete: ${run?.successful ?? 0}/${run?.accounts ?? 0} succeeded`);
+                  })
+                  .catch((err) => setSyncMsg(`Daily login error: ${err}`))
+                  .finally(() => setDailyRunning(false));
+              }}
+            >
+              {dailyRunning ? "Running…" : `Run Daily Logins (${accounts.filter((a) => a.dailyLogin).length})`}
+            </button>
           </div>
-        )}
-      </div>
+          <div className="eam-table-wrap dank-scroll" style={{ flex: 1, minHeight: 0 }}>
+            <table className="eam-table">
+              <thead>
+                <tr>
+                  <th>Finished</th>
+                  <th>Start Time</th>
+                  <th>End Time</th>
+                  <th>Duration</th>
+                  <th>Accounts</th>
+                  <th>Failed</th>
+                  <th>Successful</th>
+                </tr>
+              </thead>
+              <tbody>
+                {dailyHistory.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} style={{ textAlign: "center", padding: 24, color: "var(--mute)" }}>
+                      No daily login runs recorded yet.
+                    </td>
+                  </tr>
+                ) : (
+                  dailyHistory.map((r, i) => (
+                    <tr key={i}>
+                      <td style={{ color: r.finished ? "#4ade80" : "#f87171", fontWeight: 700 }}>{r.finished ? "✓" : "✕"}</td>
+                      <td>{new Date(Number(r.startTime) * 1000).toLocaleString()}</td>
+                      <td>{new Date(Number(r.endTime) * 1000).toLocaleString()}</td>
+                      <td>{r.durationSec}s</td>
+                      <td>{r.accounts}</td>
+                      <td style={{ color: r.failed > 0 ? "#f87171" : "var(--mute)" }}>{r.failed}</td>
+                      <td style={{ color: "#4ade80" }}>{r.successful}</td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
 
       {showAdd && (
         <div

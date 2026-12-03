@@ -55,7 +55,8 @@ describe("AccountsTab stash & vault rendering", () => {
   beforeEach(() => {
     mockInvoke.mockReset();
     mockInvoke.mockImplementation(async (cmd: string) => {
-      if (cmd === "list_accounts") return [];
+      if (cmd === "list_managed_accounts") return [];
+      if (cmd === "get_daily_login_history") return [];
       if (cmd === "get_stash_cache") {
         return [
           {
@@ -93,10 +94,13 @@ describe("AccountsTab stash & vault rendering", () => {
     });
   });
 
-  it("renders aggregated stock and expandable vault chest with live-verify badge", async () => {
+  it("renders Vault Peeker Totals sprite badges and Per Account vault chest", async () => {
     render(<AccountsTab gameData={null} />);
+    await waitFor(() => expect(screen.getByText(/Vault Peeker \(1\)/)).toBeInTheDocument());
+    fireEvent.click(screen.getByText(/Vault Peeker \(1\)/));
+    await waitFor(() => expect(screen.getByText("×2")).toBeInTheDocument());
+    fireEvent.click(screen.getByText(/Per Account \(1\)/));
     await waitFor(() => expect(screen.getByText("UndeadKilo")).toBeInTheDocument());
-    expect(screen.getByText(/OWNED ITEM STOCK/i)).toBeInTheDocument();
     fireEvent.click(screen.getByText("UndeadKilo"));
     await waitFor(() => expect(screen.getByText("#101")).toBeInTheDocument());
     expect(screen.getByText(/live-verify/)).toBeInTheDocument();
