@@ -227,6 +227,7 @@ async function fetchGameBuild(): Promise<{ buildId: string; lastUpdated: string 
 import { PLUGIN_DEFINITIONS, CATEGORIES, GUIDED_PLUGIN_IDS, EXPERT_PLUGIN_IDS, type PluginDef, type PluginSetting } from "./plugins";
 import { runDankScript, DEFAULT_SCRIPT_SAFETY, type ScriptSafetyConfig } from "./scriptRunner";
 import {
+  resolveScriptCapabilities,
   resolveScriptTabs,
   buildDefaultScriptConfig,
   loadScriptConfig,
@@ -445,7 +446,7 @@ function Sidebar({ active, onSelect }: { active: TabId; onSelect: (id: TabId) =>
    TOP BAR
    ═══════════════════════════════════════════════════════════════════════════ */
 
-function TopBar({
+export function TopBar({
   status,
   onLaunch,
   realmHeroesLeft,
@@ -716,13 +717,13 @@ function PortalCountdown({ seenAt, name, nowMs }: { seenAt: number; name: string
   return <span style={{ color, fontWeight: rem <= 5 ? 700 : 600 }}>{rem}s</span>;
 }
 
-function HomeTab({
+export function HomeTab({
   player, updater, accounts, gameData, portals, realmDeck, marketDeals,
   callouts, autoTpEnabled, setAutoTpEnabled, autoTpFilter, setAutoTpFilter,
   selectedScript, scriptRunning, onRunScript, onStopScript, onOpenScripts,
   whiteBagCount, soulboundDmg, realmAlert, lootNotifs,
   bossPhaseAlert, realmTimeline, tinkererPots, autoCallPortals, setAutoCallPortals,
-  plugins, favorites, onTogglePlugin, defaultServer, onChangeDefaultServer,
+  plugins, favorites, onTogglePlugin, defaultServer, onChangeDefaultServer, serverPingRollup,
 }: {
   player?: PlayerData;
   updater: GameUpdaterState;
@@ -755,6 +756,7 @@ function HomeTab({
   onTogglePlugin: (id: string) => void;
   defaultServer: string;
   onChangeDefaultServer: (idx: string) => void;
+  serverPingRollup?: { p50: number; p95: number; jitter: number; count: number } | null;
 }) {
   const showCharacter = plugins.find((p) => p.id === "character-tracker")?.enabled ?? true;
   const showAccounts = plugins.find((p) => p.id === "account-manager")?.enabled ?? true;
@@ -1023,6 +1025,14 @@ function HomeTab({
               <button className="btn-ghost-dank btn-xs" onClick={() => invoke("send_chat_command", { command: "/orgbp" }).catch(() => {})}>Sort BP</button>
               <button className="btn-ghost-dank btn-xs" onClick={() => invoke("set_plugin_setting", { plugin: "camera-controls", key: "cameraAngleValue", value: 0 }).catch(() => {})}>Cam 0°</button>
             </div>
+            {serverPingRollup && serverPingRollup.count > 0 && (
+              <div style={{ marginTop: 8, paddingTop: 6, borderTop: "1px solid var(--line)", display: "flex", justifyContent: "space-between", fontSize: 11, color: "var(--mute)" }}>
+                <span>Saved Server Ping ({serverPingRollup.count}s)</span>
+                <span style={{ color: "var(--frost)", fontVariantNumeric: "tabular-nums" }}>
+                  p50 {serverPingRollup.p50}ms · p95 {serverPingRollup.p95}ms · jitter {serverPingRollup.jitter}ms
+                </span>
+              </div>
+            )}
             {realmTimeline.length > 0 && (
               <div style={{ marginTop: 8, fontSize: 11, color: "#9aa5b5", borderTop: "1px solid rgba(255,255,255,0.06)", paddingTop: 6 }}>
                 {realmTimeline.slice(0, 3).map((ev, i) => (
@@ -1034,6 +1044,35 @@ function HomeTab({
               </div>
             )}
           </div>
+
+          {(realmAlert || bossPhaseAlert || lootNotifs.length > 0) && (
+            <div className="card">
+              <div className="card-hdr">
+                <span className="card-label">NOTIFICATION CENTER</span>
+                <span style={{ fontSize: 11, color: "var(--mute)" }}>
+                  {lootNotifs.length} loot · {realmTimeline.length} events
+                </span>
+              </div>
+              <div style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 11.5 }}>
+                {bossPhaseAlert && (
+                  <div style={{ color: "#facc15" }}>
+                    Boss Phase: {bossPhaseAlert.bossName} ({bossPhaseAlert.pct}%)
+                  </div>
+                )}
+                {realmAlert && (
+                  <div style={{ color: "#4ade80" }}>{realmAlert.text}</div>
+                )}
+                {lootNotifs.slice(0, 3).map((ln, idx) => (
+                  <div key={idx} style={{ display: "flex", justifyContent: "space-between", color: "#cbd5e1", gap: 8 }}>
+                    <span style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                      [{ln.bagLabel}] {ln.items.join(", ") || ln.mapName}
+                    </span>
+                    <span style={{ color: "var(--mute)", flexShrink: 0 }}>{new Date(ln.ts).toLocaleTimeString()}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
 
           <div className="card">
             <div className="card-hdr">
@@ -1982,17 +2021,28 @@ const PluginSettingRow = memo(function PluginSettingRow({ setting, pluginId, val
 });
 
 function SettingRow({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
+  const [focused, setFocused] = useState(false);
   return (
     <div className="setting-row" title={hint}>
-      <span className="setting-label">
+      <span className="setting-label" style={{ position: "relative" }}>
         {label}
         {hint && (
           <span
+            tabIndex={0}
+            role="button"
+            aria-label={hint}
             title={hint}
-            style={{ marginLeft: 6, fontSize: 10, color: "#7f8ea3", border: "1px solid rgba(255,255,255,0.16)", borderRadius: 9999, padding: "0 5px", cursor: "help" }}
+            onFocus={() => setFocused(true)}
+            onBlur={() => setFocused(false)}
+            style={{ marginLeft: 6, fontSize: 10, color: "#7f8ea3", border: "1px solid rgba(255,255,255,0.16)", borderRadius: 9999, padding: "0 5px", cursor: "help", outline: focused ? "1px solid var(--kush)" : "none" }}
           >
             ?
           </span>
+        )}
+        {hint && focused && (
+          <div style={{ position: "absolute", left: 0, top: "100%", marginTop: 4, zIndex: 40, background: "var(--panel)", border: "1px solid var(--kush)", borderRadius: 6, padding: "5px 8px", fontSize: 11, color: "var(--frost)", maxWidth: 260, boxShadow: "0 6px 18px rgba(0,0,0,0.45)" }}>
+            {hint}
+          </div>
         )}
       </span>
       <div className="setting-control">{children}</div>
@@ -2017,7 +2067,7 @@ interface EamAccount {
   lastState: "Success" | "In use" | "Pending";
 }
 
-function AccountsTab({ gameData }: { gameData: GameData | null }) {
+export function AccountsTab({ gameData }: { gameData: GameData | null }) {
   const [accounts, setAccounts] = useState<EamAccount[]>(() => {
     try {
       return JSON.parse(localStorage.getItem("dank_accounts_v1") || "[]");
@@ -2037,6 +2087,7 @@ function AccountsTab({ gameData }: { gameData: GameData | null }) {
     equipment: [number, string][]; inventory: [number, string][]; backpack: [number, string][];
     quickSlots?: [number, number, string][];
     vaultChests?: [number, string][][];
+    vaultChestDetails?: { entityId: number; slots: [number, string][]; lastSeenMs: number; liveVerified: boolean }[];
     freeInvSlots?: number;
     vaultFreeSlots?: number;
     vaultTotalSlots?: number;
@@ -2309,13 +2360,26 @@ function AccountsTab({ gameData }: { gameData: GameData | null }) {
                             {st.backpack.map(([id], idx) => <ItemSlot key={`bp-${idx}`} id={id} gameData={gameData} />)}
                           </div>
                         </div>
-                        {(st.vaultChests ?? []).length > 0 && (
+                        {((st.vaultChestDetails && st.vaultChestDetails.length > 0) || (st.vaultChests ?? []).length > 0) && (
                           <div>
-                            <div style={{ fontSize: 10.5, color: "var(--mute)", marginBottom: 3 }}>VAULT CHESTS ({st.vaultChests!.length})</div>
+                            <div style={{ fontSize: 10.5, color: "var(--mute)", marginBottom: 4 }}>
+                              VAULT CHESTS ({st.vaultChestDetails?.length ?? st.vaultChests!.length})
+                            </div>
                             <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-                              {st.vaultChests!.map((chest, ci) => (
-                                <div key={ci} style={{ display: "grid", gridTemplateColumns: "repeat(4, auto)", gap: 3, padding: 4, borderRadius: 4, background: "rgba(255,255,255,0.03)", border: "1px solid var(--line)" }}>
-                                  {chest.map(([id], si) => <ItemSlot key={`vc-${ci}-${si}`} id={id} gameData={gameData} />)}
+                              {(st.vaultChestDetails && st.vaultChestDetails.length > 0
+                                ? st.vaultChestDetails
+                                : st.vaultChests!.map((slots, idx) => ({ entityId: idx + 1, slots, lastSeenMs: st.updatedAtMs, liveVerified: false }))
+                              ).map((chest, ci) => (
+                                <div key={`${chest.entityId}-${ci}`} style={{ padding: 5, borderRadius: 6, background: "rgba(255,255,255,0.03)", border: "1px solid var(--line)" }}>
+                                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 9.5, color: "var(--mute)", marginBottom: 4, gap: 6 }}>
+                                    <span>#{chest.entityId}</span>
+                                    <span style={{ color: chest.liveVerified ? "#4ade80" : "#facc15" }}>
+                                      {chest.liveVerified ? "live" : "live-verify"} · {new Date(chest.lastSeenMs).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                                    </span>
+                                  </div>
+                                  <div style={{ display: "grid", gridTemplateColumns: "repeat(4, auto)", gap: 3 }}>
+                                    {chest.slots.map(([id], si) => <ItemSlot key={`vc-${chest.entityId}-${si}`} id={id} gameData={gameData} />)}
+                                  </div>
                                 </div>
                               ))}
                             </div>
@@ -2481,7 +2545,7 @@ function ScriptFieldControl({
   );
 }
 
-function ScriptsTab({
+export function ScriptsTab({
   scriptsDir, setScriptsDir, selectedScript, setSelectedScript, scriptRunning, scriptStatus, scriptLogs,
   scriptSafety, setScriptSafety, onRunScript, onStopScript, player, gameData,
 }: {
@@ -2520,20 +2584,26 @@ function ScriptsTab({
 
   const activeScriptId = selectedScript?.id ?? "__scratch__";
   const activeScriptName = selectedScript?.name ?? "Custom Script";
-  const configTabs: ScriptConfigTabDef[] = useMemo(
-    () => resolveScriptTabs(activeScriptId, activeScriptName, selectedScript?.configSchema),
+  const capabilities = useMemo(
+    () => resolveScriptCapabilities(activeScriptId, activeScriptName, selectedScript?.configSchema),
     [activeScriptId, activeScriptName, selectedScript?.configSchema],
   );
-  const [cfgState, setCfgState] = useState<ScriptConfigState>(() => loadScriptConfig(activeScriptId, configTabs));
+  const configTabs: ScriptConfigTabDef[] = capabilities.tabs;
+  const [cfgState, setCfgState] = useState<ScriptConfigState>(() => loadScriptConfig(activeScriptId, configTabs, capabilities.addons));
 
   useEffect(() => {
-    const loaded = loadScriptConfig(activeScriptId, configTabs);
+    const loaded = loadScriptConfig(activeScriptId, configTabs, capabilities.addons);
     setCfgState(loaded);
     setSelectedProfile("");
-    if (cfgTab !== "equipment" && cfgTab !== "runorder" && cfgTab !== "stop" && cfgTab !== "code" && !configTabs.some((t) => t.id === cfgTab)) {
+    if (
+      (cfgTab === "addons" && capabilities.addons.length === 0)
+      || (cfgTab === "equipment" && !capabilities.supportsEquipment)
+      || (cfgTab === "runorder" && !capabilities.supportsRunOrder)
+      || (cfgTab !== "addons" && cfgTab !== "equipment" && cfgTab !== "runorder" && cfgTab !== "stop" && cfgTab !== "code" && !configTabs.some((t) => t.id === cfgTab))
+    ) {
       setCfgTab(configTabs[0]?.id ?? "main");
     }
-  }, [activeScriptId, configTabs]);
+  }, [activeScriptId, configTabs, capabilities]);
 
   const updateCfg = useCallback((updater: (prev: ScriptConfigState) => ScriptConfigState) => {
     setCfgState((prev) => {
@@ -2688,6 +2758,20 @@ function ScriptsTab({
                     <div style={{ display: "flex", gap: 4, flexShrink: 0 }}>
                       <button
                         className="btn-ghost-dank btn-xs"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          const rel = pkg.isPackage ? pkg.id : pkg.entry;
+                          const copyName = `${pkg.id}-copy-${Date.now().toString().slice(-3)}`;
+                          invoke("duplicate_script_package", { name: rel, newName: copyName, dir: scriptsDir.trim() || null })
+                            .then(() => { setStatusMsg(`Duplicated ${pkg.name}`); refresh(); })
+                            .catch(() => setStatusMsg("Failed to duplicate script"));
+                        }}
+                        title="Duplicate script"
+                      >
+                        Dup
+                      </button>
+                      <button
+                        className="btn-ghost-dank btn-xs"
                         style={{ color: "#f87171" }}
                         onClick={(e) => { e.stopPropagation(); setDeleteTarget(pkg); }}
                         title="Delete script"
@@ -2807,8 +2891,9 @@ function ScriptsTab({
         <div style={{ display: "flex", gap: 2, padding: "0 14px", borderBottom: "1px solid var(--line)", background: "rgba(0,0,0,0.18)" }}>
           {[
             ...configTabs.map((t) => ({ id: t.id, label: t.label })),
-            { id: "equipment", label: "Equipment" },
-            { id: "runorder", label: "Run Order" },
+            ...(capabilities.addons.length > 0 ? [{ id: "addons", label: `Addons (${capabilities.addons.length})` }] : []),
+            ...(capabilities.supportsEquipment ? [{ id: "equipment", label: "Equipment" }] : []),
+            ...(capabilities.supportsRunOrder ? [{ id: "runorder", label: "Run Order" }] : []),
             { id: "stop", label: "Stop & Break" },
             { id: "code", label: "Code" },
           ].map((t) => {
@@ -2877,6 +2962,31 @@ function ScriptsTab({
               </div>
             </fieldset>
           ))}
+
+          {cfgTab === "addons" && capabilities.addons.length > 0 && (
+            <fieldset style={{ border: "1px solid rgba(255,255,255,0.12)", borderRadius: 8, padding: "10px 14px 12px", margin: 0, background: "rgba(0,0,0,0.18)" }}>
+              <legend style={{ padding: "0 6px", fontSize: 11.5, fontWeight: 700, color: "var(--kush)" }}>Script Addons</legend>
+              <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                {capabilities.addons.map((addon) => (
+                  <label key={addon.id} style={{ display: "flex", alignItems: "flex-start", gap: 8, cursor: "pointer" }}>
+                    <input
+                      type="checkbox"
+                      checked={Boolean(cfgState.addons?.[addon.id] ?? addon.defaultEnabled)}
+                      onChange={(e) => updateCfg((prev) => ({
+                        ...prev,
+                        addons: { ...(prev.addons ?? {}), [addon.id]: e.target.checked },
+                      }))}
+                      style={{ marginTop: 2 }}
+                    />
+                    <div>
+                      <div style={{ fontSize: 12.5, fontWeight: 600, color: "var(--frost)" }}>{addon.name}</div>
+                      <div style={{ fontSize: 11, color: "#9aa5b5" }}>{addon.description}</div>
+                    </div>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+          )}
 
           {cfgTab === "equipment" && (
             <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
@@ -4164,13 +4274,24 @@ export default function App() {
     });
   }, []);
 
+  const [serverPings, setServerPings] = useState<Record<string, { p50: number; p95: number; jitter: number; samples: number[]; updatedAt: number }>>({});
+
   // Load saved plugin config on startup and seed Rust backend cache
   useEffect(() => {
     const savedWinHk = localStorage.getItem("dank_window_hotkey") || "";
     if (savedWinHk) {
       invoke("set_window_toggle_hotkey", { hotkey: savedWinHk }).catch(() => {});
     }
-    invoke<{ enabled?: Record<string, boolean>; values?: Record<string, any>; favorites?: string[] }>("load_plugin_config")
+    invoke<{
+      enabled?: Record<string, boolean>;
+      values?: Record<string, any>;
+      favorites?: string[];
+      uiPrefs?: {
+        defaultServer?: string;
+        mapAutoProfile?: boolean;
+        serverPings?: Record<string, { p50: number; p95: number; jitter: number; samples: number[]; updatedAt: number }>;
+      };
+    }>("load_plugin_config")
       .then((saved) => {
         const nextValues = { ...buildDefaultPluginValues(), ...(saved?.values ?? {}) };
         // Normalize any legacy string select values to numeric indices
@@ -4192,6 +4313,15 @@ export default function App() {
         }));
         if (Array.isArray(saved?.favorites)) {
           setFavorites(new Set(saved.favorites));
+        }
+        if (typeof saved?.uiPrefs?.mapAutoProfile === "boolean") {
+          setMapAutoProfile(saved.uiPrefs.mapAutoProfile);
+        }
+        if (saved?.uiPrefs?.serverPings && typeof saved.uiPrefs.serverPings === "object") {
+          setServerPings(saved.uiPrefs.serverPings);
+        }
+        if (saved?.uiPrefs?.defaultServer !== undefined) {
+          nextValues["connect-tools._ui_defaultServer"] = Number(saved.uiPrefs.defaultServer) || 0;
         }
         setPluginValues(nextValues);
         setPlugins(nextPlugins);
@@ -4273,15 +4403,31 @@ export default function App() {
     saveTimerRef.current = window.setTimeout(() => {
       const enabled: Record<string, boolean> = {};
       for (const p of plugins) enabled[p.id] = p.enabled;
-      invoke("save_plugin_config", { config: { enabled, values: pluginValues, favorites: Array.from(favorites) } }).catch(() => {});
+      const defaultServer = String(pluginValues["connect-tools._ui_defaultServer"] ?? "0");
+      invoke("save_plugin_config", {
+        config: {
+          enabled,
+          values: pluginValues,
+          favorites: Array.from(favorites),
+          uiPrefs: {
+            defaultServer,
+            mapAutoProfile,
+            serverPings,
+          },
+        },
+      }).catch(() => {});
     }, 300);
-  }, [plugins, pluginValues, favorites]);
+  }, [plugins, pluginValues, favorites, mapAutoProfile, serverPings]);
 
   const handleTogglePlugin = useCallback((id: string) => {
     setPlugins((prev) =>
       prev.map((p) => {
         if (p.id !== id) return p;
         const nextEnabled = !p.enabled;
+        if (id === "auto-scripts" && !nextEnabled && scriptRunning) {
+          handleStopSelectedScript();
+          setScriptLogs((logs) => [...logs.slice(-38), "[guard] Stopped script: auto-scripts disabled."]);
+        }
         const updated = { ...p, enabled: nextEnabled };
         // If auto-dodge is toggled ON while mode is 0 (Off), default to Unified (7)
         if (id === "auto-dodge" && nextEnabled && Number(pluginValues["auto-dodge.autoDodgeMode"] ?? 0) === 0) {
@@ -4294,7 +4440,7 @@ export default function App() {
         return updated;
       }),
     );
-  }, [pluginValues]);
+  }, [pluginValues, scriptRunning, handleStopSelectedScript]);
 
   const handleSetPluginValue = useCallback((pluginId: string, key: string, val: any) => {
     setPluginValues((prev) => {
@@ -4430,17 +4576,34 @@ export default function App() {
   const [launchPromptOpen, setLaunchPromptOpen] = useState(false);
   const [exitPromptOpen, setExitPromptOpen] = useState(false);
   const [pingStats, setPingStats] = useState<{ rttMs: number; p50Us: number; pps: number } | null>(null);
+  const defaultServerKey = String(pluginValues["connect-tools._ui_defaultServer"] ?? "0");
 
   useEffect(() => {
     const pollHealth = () => {
       invoke<{ rttMs: number; latencyP50Us: number; packetsPerSec: number }>("get_debug_health")
-        .then((h) => setPingStats({ rttMs: h.rttMs ?? 0, p50Us: h.latencyP50Us ?? 0, pps: h.packetsPerSec ?? 0 }))
+        .then((h) => {
+          const rttMs = h.rttMs ?? 0;
+          setPingStats({ rttMs, p50Us: h.latencyP50Us ?? 0, pps: h.packetsPerSec ?? 0 });
+          if (rttMs > 0) {
+            setServerPings((prev) => {
+              const cur = prev[defaultServerKey];
+              const samples = [...(cur?.samples ?? []).slice(-59), rttMs];
+              const sorted = [...samples].sort((a, b) => a - b);
+              const p50 = sorted[Math.floor(sorted.length * 0.5)] ?? rttMs;
+              const p95 = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95))] ?? rttMs;
+              let diffSum = 0;
+              for (let i = 1; i < samples.length; i++) diffSum += Math.abs(samples[i] - samples[i - 1]);
+              const jitter = samples.length > 1 ? Math.round(diffSum / (samples.length - 1)) : 0;
+              return { ...prev, [defaultServerKey]: { p50, p95, jitter, samples, updatedAt: Date.now() } };
+            });
+          }
+        })
         .catch(() => {});
     };
     pollHealth();
     const t = setInterval(pollHealth, 2500);
     return () => clearInterval(t);
-  }, []);
+  }, [defaultServerKey]);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [paletteQuery, setPaletteQuery] = useState("");
   const [paletteIdx, setPaletteIdx] = useState(0);
@@ -4479,6 +4642,14 @@ export default function App() {
         category: p.category,
         run: () => handleTogglePlugin(p.id),
       })),
+      ...plugins.flatMap((p) =>
+        p.settings.map((s) => ({
+          id: `setting-${p.id}-${s.key}`,
+          label: `${p.name} → ${s.label}`,
+          category: "Setting",
+          run: () => { setTab("plugins"); },
+        })),
+      ),
       ...realmDeck.map((r) => ({
         id: `realm-${r.key}`,
         label: `Connect to ${r.realmName || r.serverIp}`,
@@ -4552,6 +4723,12 @@ export default function App() {
                 onTogglePlugin={handleTogglePlugin}
                 defaultServer={String(pluginValues["connect-tools._ui_defaultServer"] ?? "0")}
                 onChangeDefaultServer={(idx) => handleSetPluginValue("connect-tools", "_ui_defaultServer", idx)}
+                serverPingRollup={serverPings[defaultServerKey] ? {
+                  p50: serverPings[defaultServerKey].p50,
+                  p95: serverPings[defaultServerKey].p95,
+                  jitter: serverPings[defaultServerKey].jitter,
+                  count: serverPings[defaultServerKey].samples.length,
+                } : null}
               />
             )}
             {tab === "plugins" && (

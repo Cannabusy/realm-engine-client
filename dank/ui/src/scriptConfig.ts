@@ -26,6 +26,20 @@ export interface ScriptConfigTabDef {
   groups: ScriptConfigGroup[];
 }
 
+export interface ScriptAddonDef {
+  id: string;
+  name: string;
+  description: string;
+  defaultEnabled: boolean;
+}
+
+export interface ScriptCapabilities {
+  tabs: ScriptConfigTabDef[];
+  supportsEquipment: boolean;
+  supportsRunOrder: boolean;
+  addons: ScriptAddonDef[];
+}
+
 export interface StopBreakConfig {
   stopOnNexus: boolean;
   stopOnLowHp: boolean;
@@ -48,6 +62,7 @@ export interface EquipmentPreset {
 
 export interface ScriptConfigState {
   values: Record<string, any>;
+  addons: Record<string, boolean>;
   runOrder: string[];
   equipment: [number, number, number, number];
   swapouts: [number, number, number, number];
@@ -56,6 +71,7 @@ export interface ScriptConfigState {
   stopBreak: StopBreakConfig;
   profiles: Record<string, {
     values: Record<string, any>;
+    addons?: Record<string, boolean>;
     runOrder: string[];
     stopBreak: StopBreakConfig;
   }>;
@@ -97,7 +113,7 @@ export const DEFAULT_STOP_BREAK: StopBreakConfig = {
   lowHpPct: 35,
   stopAfterEnabled: false,
   stopAfterAmount: 50,
-  stopAfterUnit: "Runs",
+  stopAfterUnit: "Minutes",
   onStopAction: "Stay in Nexus",
   breakEnabled: false,
   breakAfterRuns: 5,
@@ -105,171 +121,185 @@ export const DEFAULT_STOP_BREAK: StopBreakConfig = {
   breakMaxMinutes: 6,
 };
 
-const SUPPLIES_LOOT_TAB: ScriptConfigTabDef = {
-  id: "supplies",
-  label: "Supplies & Loot",
+const REALM_LOOT_TAB: ScriptConfigTabDef = {
+  id: "looting",
+  label: "Looting",
   groups: [
     {
-      title: "Health & Potions",
+      title: "Bag & Item Priority",
       fields: [
-        { key: "autoNexusHpPct", label: "Auto-Nexus HP %", type: "number", defaultValue: 30, min: 5, max: 90, unit: "%" },
-        { key: "eatHpPct", label: "Use HP potion below", type: "number", defaultValue: 55, min: 10, max: 95, unit: "%" },
-        { key: "hpPotsWithdraw", label: "HP potions target", type: "number", defaultValue: 6, min: 0, max: 6 },
-        { key: "mpPotsWithdraw", label: "MP potions target", type: "number", defaultValue: 4, min: 0, max: 6 },
-        { key: "useAbilityMpPct", label: "Use ability above MP %", type: "number", defaultValue: 40, min: 0, max: 100, unit: "%" },
-      ],
-    },
-    {
-      title: "Loot & Stash",
-      fields: [
-        { key: "minBagTier", label: "Minimum bag tier", type: "select", defaultValue: "Cyan+", options: ["All", "Purple+", "Blue+", "Cyan+", "White / Orange Only"] },
+        { key: "lootRadius", label: "Loot scan radius", type: "number", defaultValue: 24, min: 4, max: 32, unit: "tiles" },
+        { key: "bagSettleMs", label: "Bag settle delay", type: "number", defaultValue: 750, min: 250, max: 2500, step: 50, unit: "ms" },
         { key: "lootStatPots", label: "Auto-pickup Stat Pots", type: "checkbox", defaultValue: true },
         { key: "lootUtSt", label: "Auto-pickup UTs & STs", type: "checkbox", defaultValue: true },
-        { key: "autoVaultEnabled", label: "Vault loot when free slots below", type: "checkbox", defaultValue: true },
-        { key: "autoVaultFreeSlots", label: "Min free slots", type: "number", defaultValue: 2, min: 0, max: 16, inlineWithPrev: true },
-        { key: "autoEquipBis", label: "Auto-equip strict tier upgrades", type: "checkbox", defaultValue: false },
+        { key: "autoEquipUpgrades", label: "Auto-equip strict tier upgrades", type: "checkbox", defaultValue: false },
       ],
     },
   ],
 };
 
-function buildFarmerTabs(kind: "realm" | "lost-halls" | "church" | "generic", customMain?: ScriptConfigTabDef): ScriptConfigTabDef[] {
-  if (customMain) {
-    return [customMain, SUPPLIES_LOOT_TAB];
+export function resolveScriptCapabilities(scriptId: string, scriptName: string, manifestSchema?: any): ScriptCapabilities {
+  if (manifestSchema && Array.isArray(manifestSchema.tabs) && manifestSchema.tabs.length > 0) {
+    return {
+      tabs: manifestSchema.tabs as ScriptConfigTabDef[],
+      supportsEquipment: Boolean(manifestSchema.supportsEquipment),
+      supportsRunOrder: Boolean(manifestSchema.supportsRunOrder),
+      addons: Array.isArray(manifestSchema.addons) ? manifestSchema.addons : [],
+    };
   }
 
-  if (kind === "realm") {
-    return [
-      {
-        id: "main",
-        label: "Main",
-        groups: [
-          {
-            title: "Realm & Travel",
-            fields: [
-              { key: "worldTarget", label: "Realm selection", type: "select", defaultValue: "Best populated Realm", options: ["Current Realm", "Best populated Realm", "Lowest population Realm", "Any open portal"] },
-              { key: "useBeacons", label: "Teleport via Realm beacons", type: "checkbox", defaultValue: true },
-              { key: "enterOryx", label: "Enter Oryx's Castle on close", type: "checkbox", defaultValue: true },
-              { key: "enterO3", label: "Continue to O3 Sanctuary (if open)", type: "checkbox", defaultValue: false },
-            ],
-          },
-          {
-            title: "Combat & Questing",
-            fields: [
-              { key: "questPriority", label: "Target priority", type: "select", defaultValue: "Quest Bosses First", options: ["Quest Bosses First", "Event Gods Only", "Godlands Clear", "Nearest Threat"] },
-              { key: "keepDistance", label: "Orbit distance (tiles)", type: "number", defaultValue: 5.5, min: 1, max: 12, step: 0.5 },
-              { key: "enforceSafeWalk", label: "Enforce A* SafeWalk", type: "checkbox", defaultValue: true },
-              { key: "clearBossAdds", label: "Clear boss adds (Lich / Ghost King)", type: "checkbox", defaultValue: true },
-              { key: "calloutRare", label: "Alert on rare bags & events", type: "checkbox", defaultValue: true },
-            ],
-          },
-        ],
-      },
-      SUPPLIES_LOOT_TAB,
-    ];
-  }
+  const hay = `${scriptId} ${scriptName}`.toLowerCase();
 
-  if (kind === "lost-halls") {
-    return [
-      {
-        id: "main",
-        label: "Main",
-        groups: [
-          {
-            title: "Dungeon Wing",
-            note: "Controls route selection inside Lost Halls after Marble Defenders.",
-            fields: [
-              { key: "lhRoute", label: "Target wing", type: "radio", defaultValue: "Cultist Hideout", options: ["Cultist Hideout", "The Void (MBC)", "Clear & Leave"] },
-              { key: "waitForGroup", label: "Stay with main group / RL", type: "checkbox", defaultValue: true },
-              { key: "followTarget", label: "Follow IGN (optional)", type: "text", defaultValue: "" },
-            ],
-          },
-          {
-            title: "Survival & Positioning",
-            fields: [
-              { key: "mbcGroupPos", label: "Use MBC group positioning", type: "checkbox", defaultValue: true },
-              { key: "enforceSafeWalk", label: "Enforce SafeWalk hazard avoidance", type: "checkbox", defaultValue: true },
-              { key: "autoDodge", label: "Enable Unified Dodge override", type: "checkbox", defaultValue: true },
-              { key: "leachDistance", label: "Max group leash (tiles)", type: "number", defaultValue: 7, min: 2, max: 18 },
-            ],
-          },
-        ],
-      },
-      SUPPLIES_LOOT_TAB,
-    ];
-  }
-
-  if (kind === "church") {
-    return [
-      {
-        id: "main",
-        label: "Main",
-        groups: [
-          {
-            title: "Dead Church",
-            fields: [
-              { key: "enterPortal", label: "Auto-enter Dead Church portal", type: "checkbox", defaultValue: true },
-              { key: "rushToBoss", label: "Rush straight to boss room", type: "checkbox", defaultValue: false },
-              { key: "clearMinions", label: "Clear room minions before boss", type: "checkbox", defaultValue: true },
-              { key: "orbitRadius", label: "Boss orbit radius (tiles)", type: "number", defaultValue: 4.5, min: 1.5, max: 10, step: 0.5 },
-              { key: "enforceSafeWalk", label: "Enforce A* SafeWalk", type: "checkbox", defaultValue: true },
-            ],
-          },
-        ],
-      },
-      SUPPLIES_LOOT_TAB,
-    ];
-  }
-
-  return [
-    {
-      id: "main",
-      label: "Main",
-      groups: [
-        {
-          title: "General",
-          fields: [
-            { key: "mode", label: "Execution mode", type: "select", defaultValue: "Standard", options: ["Standard", "Aggressive", "Conservative"] },
-            { key: "enforceSafeWalk", label: "Enforce A* SafeWalk", type: "checkbox", defaultValue: true },
-            { key: "useAbility", label: "Auto-use class ability", type: "checkbox", defaultValue: true },
-            { key: "loopDelayMs", label: "Tick cadence (ms)", type: "number", defaultValue: 100, min: 50, max: 2000, step: 50 },
-          ],
-        },
-        {
-          title: "Navigation",
-          fields: [
-            { key: "autoEnterPortal", label: "Auto-enter target portal", type: "checkbox", defaultValue: true },
-            { key: "followIgn", label: "Follow player IGN (optional)", type: "text", defaultValue: "" },
-          ],
-        },
+  // 1. Dead Church Farmer (dead-church-farmer/index.mjs)
+  if (hay.includes("church")) {
+    return {
+      supportsEquipment: false,
+      supportsRunOrder: false,
+      addons: [
+        { id: "white-bag-priority", name: "White Bag Priority", description: "Interrupt patrol immediately for White/Orange bags.", defaultEnabled: true },
+        { id: "shady-sect-leader", name: "Shady Sect Leader Quests", description: "Interrupt biome patrol when a Shady Sect Leader quest spawns.", defaultEnabled: true },
       ],
-    },
-    SUPPLIES_LOOT_TAB,
-  ];
+      tabs: [
+        {
+          id: "main",
+          label: "Main",
+          groups: [
+            {
+              title: "Dead Church Biome Patrol",
+              note: "Patrols Dead Church biome cells; only Shady Sect Leader quests interrupt patrol.",
+              fields: [
+                { key: "useBeacons", label: "Use Realm teleport beacons", type: "checkbox", defaultValue: true },
+                { key: "targetRadius", label: "Combat acquire radius", type: "number", defaultValue: 8, min: 3, max: 16, unit: "tiles" },
+                { key: "enforceSafeWalk", label: "Enforce A* SafeWalk", type: "checkbox", defaultValue: true },
+              ],
+            },
+          ],
+        },
+        REALM_LOOT_TAB,
+      ],
+    };
+  }
+
+  // 2. Lost Halls Cultist Hideout Farmer (lost-halls-cult-farmer/index.mjs)
+  if (hay.includes("cult")) {
+    return {
+      supportsEquipment: false,
+      supportsRunOrder: false,
+      addons: [
+        { id: "auto-dodge", name: "Unified Dodge Override", description: "Keep Unified Dodge enabled during Lost Halls clear.", defaultEnabled: true },
+      ],
+      tabs: [
+        {
+          id: "main",
+          label: "Main",
+          groups: [
+            {
+              title: "Cultist Hideout",
+              note: "Routes Lost Halls -> Cultist Hideout with group positioning.",
+              fields: [
+                { key: "waitForGroup", label: "Stay with main group / RL", type: "checkbox", defaultValue: true },
+                { key: "followTarget", label: "Follow IGN (optional)", type: "text", defaultValue: "" },
+                { key: "leachDistance", label: "Max group leash", type: "number", defaultValue: 7, min: 2, max: 18, unit: "tiles" },
+                { key: "enforceSafeWalk", label: "Enforce A* SafeWalk", type: "checkbox", defaultValue: true },
+              ],
+            },
+          ],
+        },
+        REALM_LOOT_TAB,
+      ],
+    };
+  }
+
+  // 3. Lost Halls Void Farmer (lost-halls-void-farmer/index.mjs)
+  if (hay.includes("void") || hay.includes("lost-halls") || hay.includes("lost halls")) {
+    return {
+      supportsEquipment: false,
+      supportsRunOrder: false,
+      addons: [
+        { id: "mbc-group-pos", name: "MBC Group Positioning", description: "Use MBC group anchor positioning during Marble Colossus & Void.", defaultEnabled: true },
+        { id: "auto-dodge", name: "Unified Dodge Override", description: "Keep Unified Dodge enabled during Lost Halls & Void.", defaultEnabled: true },
+      ],
+      tabs: [
+        {
+          id: "main",
+          label: "Main",
+          groups: [
+            {
+              title: "The Void (MBC)",
+              note: "Routes Lost Halls -> Marble Colossus -> The Void.",
+              fields: [
+                { key: "waitForGroup", label: "Stay with main group / RL", type: "checkbox", defaultValue: true },
+                { key: "followTarget", label: "Follow IGN (optional)", type: "text", defaultValue: "" },
+                { key: "leachDistance", label: "Max group leash", type: "number", defaultValue: 7, min: 2, max: 18, unit: "tiles" },
+                { key: "enforceSafeWalk", label: "Enforce A* SafeWalk", type: "checkbox", defaultValue: true },
+              ],
+            },
+          ],
+        },
+        REALM_LOOT_TAB,
+      ],
+    };
+  }
+
+  // 4. Realm Farmer (farmer/index.mjs)
+  if (hay.includes("farmer") || hay.includes("realm")) {
+    return {
+      supportsEquipment: false,
+      supportsRunOrder: false,
+      addons: [
+        { id: "oryx-runner", name: "Oryx's Castle Runner", description: "Automatically continue into Oryx's Castle when Realm closes.", defaultEnabled: true },
+        { id: "clear-boss-adds", name: "Clear Boss Adds", description: "Kill Lich Phylactery Bearers & Ghost King adds before boss.", defaultEnabled: true },
+      ],
+      tabs: [
+        {
+          id: "main",
+          label: "Main",
+          groups: [
+            {
+              title: "Realm & Questing",
+              fields: [
+                { key: "enterRealmFromNexus", label: "Auto-enter open Realm from Nexus", type: "checkbox", defaultValue: true },
+                { key: "useBeacons", label: "Teleport via Realm beacons", type: "checkbox", defaultValue: true },
+                { key: "targetRadius", label: "Combat acquire radius", type: "number", defaultValue: 8, min: 3, max: 16, unit: "tiles" },
+                { key: "enforceSafeWalk", label: "Enforce A* SafeWalk", type: "checkbox", defaultValue: true },
+              ],
+            },
+          ],
+        },
+        REALM_LOOT_TAB,
+      ],
+    };
+  }
+
+  // 5. Generic / User Custom Script
+  return {
+    supportsEquipment: false,
+    supportsRunOrder: false,
+    addons: [],
+    tabs: [
+      {
+        id: "main",
+        label: "Main",
+        groups: [
+          {
+            title: "Script Runtime",
+            fields: [
+              { key: "enforceSafeWalk", label: "Enforce A* SafeWalk", type: "checkbox", defaultValue: true },
+              { key: "loopDelayMs", label: "Tick cadence", type: "number", defaultValue: 100, min: 50, max: 2000, step: 50, unit: "ms" },
+              { key: "followIgn", label: "Follow player IGN (optional)", type: "text", defaultValue: "" },
+            ],
+          },
+        ],
+      },
+    ],
+  };
 }
 
 export function resolveScriptTabs(scriptId: string, scriptName: string, manifestSchema?: any): ScriptConfigTabDef[] {
-  if (manifestSchema && Array.isArray(manifestSchema.tabs) && manifestSchema.tabs.length > 0) {
-    return manifestSchema.tabs as ScriptConfigTabDef[];
-  }
-  const hay = `${scriptId} ${scriptName}`.toLowerCase();
-  if (hay.includes("lost-halls") || hay.includes("lost halls") || hay.includes("cult") || hay.includes("void")) {
-    const tabs = buildFarmerTabs("lost-halls");
-    if (hay.includes("void")) {
-      tabs[0].groups[0].fields[0].defaultValue = "The Void (MBC)";
-    }
-    return tabs;
-  }
-  if (hay.includes("church")) {
-    return buildFarmerTabs("church");
-  }
-  if (hay.includes("farmer") || hay.includes("realm")) {
-    return buildFarmerTabs("realm");
-  }
-  return buildFarmerTabs("generic");
+  return resolveScriptCapabilities(scriptId, scriptName, manifestSchema).tabs;
 }
 
-export function buildDefaultScriptConfig(tabs: ScriptConfigTabDef[]): ScriptConfigState {
+export function buildDefaultScriptConfig(tabs: ScriptConfigTabDef[], addons: ScriptAddonDef[] = []): ScriptConfigState {
   const values: Record<string, any> = {};
   for (const tab of tabs) {
     for (const grp of tab.groups) {
@@ -278,8 +308,13 @@ export function buildDefaultScriptConfig(tabs: ScriptConfigTabDef[]): ScriptConf
       }
     }
   }
+  const addonMap: Record<string, boolean> = {};
+  for (const a of addons) {
+    addonMap[a.id] = a.defaultEnabled;
+  }
   return {
     values,
+    addons: addonMap,
     runOrder: ["realm-clear"],
     equipment: [-1, -1, -1, -1],
     swapouts: [-1, -1, -1, -1],
@@ -290,14 +325,15 @@ export function buildDefaultScriptConfig(tabs: ScriptConfigTabDef[]): ScriptConf
   };
 }
 
-export function loadScriptConfig(scriptId: string, tabs: ScriptConfigTabDef[]): ScriptConfigState {
-  const def = buildDefaultScriptConfig(tabs);
+export function loadScriptConfig(scriptId: string, tabs: ScriptConfigTabDef[], addons: ScriptAddonDef[] = []): ScriptConfigState {
+  const def = buildDefaultScriptConfig(tabs, addons);
   try {
     const raw = localStorage.getItem(`dank_script_cfg_v1_${scriptId}`);
     if (!raw) return def;
     const parsed = JSON.parse(raw);
     return {
       values: { ...def.values, ...(parsed.values ?? {}) },
+      addons: { ...def.addons, ...(parsed.addons ?? {}) },
       runOrder: Array.isArray(parsed.runOrder) ? parsed.runOrder : def.runOrder,
       equipment: Array.isArray(parsed.equipment) && parsed.equipment.length === 4 ? parsed.equipment : def.equipment,
       swapouts: Array.isArray(parsed.swapouts) && parsed.swapouts.length === 4 ? parsed.swapouts : def.swapouts,

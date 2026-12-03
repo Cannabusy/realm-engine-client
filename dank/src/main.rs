@@ -376,7 +376,33 @@ fn set_script_active(active: bool, state: State<'_, AppState>) {
     }
 }
 
-#[derive(Serialize, serde::Deserialize, Clone)]
+#[derive(Serialize, serde::Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct VaultChestSnapshot {
+    pub entity_id: i32,
+    pub slots: Vec<(i32, String)>,
+    pub last_seen_ms: u64,
+    #[serde(default)]
+    pub live_verified: bool,
+}
+
+#[derive(Serialize, serde::Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct StashCacheFile {
+    pub schema_version: u32,
+    pub accounts: std::collections::BTreeMap<String, StashAccountEntry>,
+}
+
+impl Default for StashCacheFile {
+    fn default() -> Self {
+        Self {
+            schema_version: 1,
+            accounts: std::collections::BTreeMap::new(),
+        }
+    }
+}
+
+#[derive(Serialize, serde::Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct StashAccountEntry {
     pub name: String,
@@ -403,6 +429,8 @@ pub struct StashAccountEntry {
     #[serde(default)]
     pub vault_chests: Vec<Vec<(i32, String)>>,
     #[serde(default)]
+    pub vault_chest_details: Vec<VaultChestSnapshot>,
+    #[serde(default)]
     pub free_inv_slots: usize,
     #[serde(default)]
     pub vault_free_slots: usize,
@@ -411,10 +439,46 @@ pub struct StashAccountEntry {
     pub updated_at_ms: u64,
 }
 
+static ACCOUNT_MANAGER_ENABLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 static STASH_CACHE_WRITE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 static LAST_STASH_HASH: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 static LAST_STASH_WRITE_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-static PENDING_STASH_MAP: std::sync::Mutex<Option<std::collections::BTreeMap<String, StashAccountEntry>>> = std::sync::Mutex::new(None);
+static PENDING_STASH_MAP: std::sync::Mutex<Option<StashCacheFile>> = std::sync::Mutex::new(None);
+
+pub fn migrate_stash_cache(raw: &str) -> StashCacheFile {
+    let mut file = if let Ok(v1) = serde_json::from_str::<StashCacheFile>(raw) {
+        v1
+    } else if let Ok(legacy) = serde_json::from_str::<std::collections::BTreeMap<String, StashAccountEntry>>(raw) {
+        StashCacheFile {
+            schema_version: 1,
+            accounts: legacy,
+        }
+    } else {
+        StashCacheFile::default()
+    };
+    file.schema_version = 1;
+    purge_and_merge_stash_map(&mut file.accounts);
+    file
+}
+
+/// Remove comma-suffixed duplicate IGNs (e.g. "Ign,a19d,9a0e") idempotently, keeping the latest snapshot per canonical IGN.
+pub fn purge_and_merge_stash_map(map: &mut std::collections::BTreeMap<String, StashAccountEntry>) {
+    let mut merged: std::collections::BTreeMap<String, StashAccountEntry> = std::collections::BTreeMap::new();
+    for (k, mut entry) in std::mem::take(map) {
+        let canonical = k.split(',').next().unwrap_or(&k).trim().to_string();
+        if canonical.is_empty() {
+            continue;
+        }
+        entry.name = canonical.clone();
+        match merged.get(&canonical) {
+            Some(existing) if existing.updated_at_ms > entry.updated_at_ms => {}
+            _ => {
+                merged.insert(canonical, entry);
+            }
+        }
+    }
+    *map = merged;
+}
 
 pub fn write_atomic(path: &std::path::Path, data: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
@@ -429,10 +493,10 @@ pub fn write_atomic(path: &std::path::Path, data: &[u8]) -> std::io::Result<()> 
 
 pub fn flush_stash_cache() {
     let pending = PENDING_STASH_MAP.lock().unwrap().take();
-    let Some(map) = pending else { return };
+    let Some(file) = pending else { return };
     let Some(path) = stash_cache_path() else { return };
     let _guard = STASH_CACHE_WRITE_LOCK.lock().unwrap();
-    if let Ok(json) = serde_json::to_string_pretty(&map) {
+    if let Ok(json) = serde_json::to_string_pretty(&file) {
         let _ = write_atomic(&path, json.as_bytes());
     }
 }
@@ -442,6 +506,9 @@ fn stash_cache_path() -> Option<PathBuf> {
 }
 
 pub fn record_stash_snapshot(player: &packet_parser::PlayerState) {
+    if !ACCOUNT_MANAGER_ENABLED.load(std::sync::atomic::Ordering::Relaxed) {
+        return;
+    }
     let clean_name = player.name.split(',').next().unwrap_or(&player.name).trim().to_string();
     if clean_name.is_empty() || player.object_id <= 0 {
         return;
@@ -465,12 +532,10 @@ pub fn record_stash_snapshot(player: &packet_parser::PlayerState) {
     }
     let Some(path) = stash_cache_path() else { return };
     let _guard = STASH_CACHE_WRITE_LOCK.lock().unwrap();
-    let mut map: std::collections::BTreeMap<String, StashAccountEntry> = std::fs::read_to_string(&path)
+    let mut cache_file = std::fs::read_to_string(&path)
         .ok()
-        .and_then(|raw| serde_json::from_str(&raw).ok())
+        .map(|raw| migrate_stash_cache(&raw))
         .unwrap_or_default();
-    // Migrate/remove any legacy comma-suffixed duplicate keys (e.g. "Ign,a19d,9a0e")
-    map.retain(|k, _| !k.contains(','));
 
     let to_named = |ids: &[i32]| -> Vec<(i32, String)> {
         ids.iter()
@@ -493,11 +558,32 @@ pub fn record_stash_snapshot(player: &packet_parser::PlayerState) {
     let should_flush_now = now_ms.saturating_sub(prev_write) >= 2_000
         || player.map_name.eq_ignore_ascii_case("Nexus");
 
-    let prev_vault = map.get(&clean_name).map(|e| e.vault_chests.clone()).unwrap_or_default();
-    let vault_chests: Vec<Vec<(i32, String)>> = if !player.vault_chests.is_empty() {
-        player.vault_chests.iter().map(|c| to_named(c)).collect()
+    let prev_entry = cache_file.accounts.get(&clean_name);
+    let prev_details = prev_entry.map(|e| e.vault_chest_details.clone()).unwrap_or_default();
+    let vault_chest_details: Vec<VaultChestSnapshot> = if !player.vault_chests.is_empty() {
+        let mut by_id: std::collections::BTreeMap<i32, VaultChestSnapshot> = prev_details
+            .into_iter()
+            .map(|c| (c.entity_id, c))
+            .collect();
+        for (eid, slots) in &player.vault_chests {
+            by_id.insert(
+                *eid,
+                VaultChestSnapshot {
+                    entity_id: *eid,
+                    slots: to_named(slots),
+                    last_seen_ms: now_ms,
+                    live_verified: false, // live-verify: chest contents source via inventory packet pending live capture
+                },
+            );
+        }
+        by_id.into_values().collect()
     } else {
-        prev_vault
+        prev_details
+    };
+    let vault_chests: Vec<Vec<(i32, String)>> = if !vault_chest_details.is_empty() {
+        vault_chest_details.iter().map(|c| c.slots.clone()).collect()
+    } else {
+        prev_entry.map(|e| e.vault_chests.clone()).unwrap_or_default()
     };
     let free_inv_slots = player.inventory.iter().filter(|&&id| id <= 0).count()
         + if player.has_backpack {
@@ -512,7 +598,7 @@ pub fn record_stash_snapshot(player: &packet_parser::PlayerState) {
         if id > 0 { (id, qty, packet_parser::item_name_by_id(id)) } else { (-1, 0, String::new()) }
     }).collect();
 
-    map.insert(
+    cache_file.accounts.insert(
         clean_name.clone(),
         StashAccountEntry {
             name: clean_name,
@@ -541,6 +627,7 @@ pub fn record_stash_snapshot(player: &packet_parser::PlayerState) {
             },
             quick_slots,
             vault_chests,
+            vault_chest_details,
             free_inv_slots,
             vault_free_slots,
             vault_total_slots,
@@ -550,22 +637,25 @@ pub fn record_stash_snapshot(player: &packet_parser::PlayerState) {
     if should_flush_now {
         LAST_STASH_WRITE_MS.store(now_ms, std::sync::atomic::Ordering::Relaxed);
         *PENDING_STASH_MAP.lock().unwrap() = None;
-        if let Ok(json) = serde_json::to_string_pretty(&map) {
+        if let Ok(json) = serde_json::to_string_pretty(&cache_file) {
             let _ = write_atomic(&path, json.as_bytes());
         }
     } else {
-        *PENDING_STASH_MAP.lock().unwrap() = Some(map);
+        *PENDING_STASH_MAP.lock().unwrap() = Some(cache_file);
     }
 }
 
 #[tauri::command]
 fn get_stash_cache() -> Vec<StashAccountEntry> {
+    if !ACCOUNT_MANAGER_ENABLED.load(std::sync::atomic::Ordering::Relaxed) {
+        return Vec::new();
+    }
     let Some(path) = stash_cache_path() else { return Vec::new() };
-    let map: std::collections::BTreeMap<String, StashAccountEntry> = std::fs::read_to_string(&path)
+    let file = std::fs::read_to_string(&path)
         .ok()
-        .and_then(|raw| serde_json::from_str(&raw).ok())
+        .map(|raw| migrate_stash_cache(&raw))
         .unwrap_or_default();
-    map.into_values().collect()
+    file.accounts.into_values().collect()
 }
 
 #[derive(Serialize, Clone)]
@@ -651,15 +741,20 @@ fn export_diagnostic_bundle(state: State<'_, AppState>) -> Result<String, String
     health.reconnect_cmd = health.reconnect_cmd.map(|c| scrub_diag_text(&c));
     let unknown_pkts = scrub_diag_text(&std::fs::read_to_string(dir.join("unknown_packets.log")).unwrap_or_default());
     let recent_log = scrub_diag_text(&logger::read_recent_logs());
-    let plugin_cfg = std::fs::read_to_string(dir.join("plugin_config.json"))
+    let plugin_cfg = config_dir()
         .ok()
+        .and_then(|c| std::fs::read_to_string(c.join("plugin-config.json")).ok())
         .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
         .unwrap_or(serde_json::Value::Null);
+    let mut flight = overseer::snapshot_flight_slice();
+    for entry in &mut flight {
+        entry.message = scrub_diag_text(&entry.message).trim_end().to_string();
+    }
     let bundle = serde_json::json!({
         "schemaVersion": feature_registry::SCHEMA_VERSION,
         "health": health,
         "overseerCheckpoint": overseer::snapshot_checkpoint(),
-        "flightRecorder": overseer::snapshot_flight_slice(),
+        "flightRecorder": flight,
         "pluginConfig": plugin_cfg,
         "unknownPacketsLog": unknown_pkts,
         "recentLogs": recent_log,
@@ -800,11 +895,14 @@ pub fn mirror_dll_feature_to_proxy(s: &mut Inner, key: &str, value: &serde_json:
 
 #[tauri::command]
 async fn set_plugin_setting(
-    _plugin: String,
+    plugin: String,
     key: String,
     value: serde_json::Value,
     state: State<'_, AppState>,
 ) -> Result<(), String> {
+    if plugin == "account-manager" && key == "enabled" {
+        ACCOUNT_MANAGER_ENABLED.store(value.as_bool().unwrap_or(true), std::sync::atomic::Ordering::Relaxed);
+    }
     let mut s = state.inner.lock().unwrap();
     if should_cache_feature(&key) {
         mirror_dll_feature_to_proxy(&mut s, &key, &value);
@@ -1306,6 +1404,63 @@ fn delete_script_package(name: String, dir: Option<String>) -> Result<(), String
     }
 }
 
+fn copy_dir_recursive_result(src: &std::path::Path, dst: &std::path::Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(dst)?;
+    for entry in std::fs::read_dir(src)? {
+        let entry = entry?;
+        let p = entry.path();
+        let target = dst.join(entry.file_name());
+        if p.is_dir() {
+            copy_dir_recursive_result(&p, &target)?;
+        } else {
+            std::fs::copy(&p, &target)?;
+        }
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn duplicate_script_package(name: String, new_name: String, dir: Option<String>) -> Result<(), String> {
+    let root = resolve_scripts_dir(dir)?;
+    let rel_src = std::path::Path::new(&name);
+    let rel_dst = std::path::Path::new(&new_name);
+    if rel_src.components().any(|c| matches!(c, std::path::Component::ParentDir | std::path::Component::RootDir | std::path::Component::Prefix(_)))
+        || rel_dst.components().any(|c| matches!(c, std::path::Component::ParentDir | std::path::Component::RootDir | std::path::Component::Prefix(_)))
+    {
+        return Err("Invalid script path".into());
+    }
+    let src = root.join(rel_src);
+    let dst = root.join(rel_dst);
+    if dst.exists() {
+        return Err("Target script already exists".into());
+    }
+    if src.is_dir() {
+        copy_dir_recursive_result(&src, &dst).map_err(|e| e.to_string())
+    } else if src.is_file() {
+        std::fs::copy(&src, &dst).map(|_| ()).map_err(|e| e.to_string())
+    } else {
+        Err("Source script not found".into())
+    }
+}
+
+#[tauri::command]
+fn rename_script_package(name: String, new_name: String, dir: Option<String>) -> Result<(), String> {
+    let root = resolve_scripts_dir(dir)?;
+    let rel_src = std::path::Path::new(&name);
+    let rel_dst = std::path::Path::new(&new_name);
+    if rel_src.components().any(|c| matches!(c, std::path::Component::ParentDir | std::path::Component::RootDir | std::path::Component::Prefix(_)))
+        || rel_dst.components().any(|c| matches!(c, std::path::Component::ParentDir | std::path::Component::RootDir | std::path::Component::Prefix(_)))
+    {
+        return Err("Invalid script path".into());
+    }
+    let src = root.join(rel_src);
+    let dst = root.join(rel_dst);
+    if dst.exists() {
+        return Err("Target script already exists".into());
+    }
+    std::fs::rename(&src, &dst).map_err(|e| e.to_string())
+}
+
 static WINDOW_TOGGLE_VK: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
 
 fn parse_window_hotkey_vk(key: &str) -> i32 {
@@ -1369,6 +1524,11 @@ fn load_plugin_config(state: State<'_, AppState>) -> Result<serde_json::Value, S
     }
     let json = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
     let val: serde_json::Value = serde_json::from_str(&json).map_err(|e| e.to_string())?;
+    if let Some(enabled) = val.get("enabled").and_then(|v| v.as_object()) {
+        if let Some(am) = enabled.get("account-manager").and_then(|v| v.as_bool()) {
+            ACCOUNT_MANAGER_ENABLED.store(am, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
     if let Some(values) = val.get("values").and_then(|v| v.as_object()) {
         let mut s = state.inner.lock().unwrap();
         for (full_key, v) in values {
@@ -1745,6 +1905,8 @@ fn main() {
             read_local_script,
             save_local_script,
             delete_script_package,
+            duplicate_script_package,
+            rename_script_package,
             set_window_toggle_hotkey,
             get_logs,
         ])
@@ -1791,5 +1953,63 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&target).unwrap(), r#"{"ok":true}"#);
         assert!(!target.with_extension("tmp").exists());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn make_test_stash_entry(name: &str, level: i32, updated_at_ms: u64) -> StashAccountEntry {
+        StashAccountEntry {
+            name: name.to_string(),
+            class_name: "Ninja".to_string(),
+            level,
+            fame: 1760,
+            stars: 40,
+            map_name: "Vault".to_string(),
+            hp: 700,
+            max_hp: 700,
+            mp: 250,
+            max_mp: 250,
+            atk: 50,
+            def: 25,
+            spd: 60,
+            dex: 60,
+            vit: 40,
+            wis: 40,
+            equipment: vec![],
+            inventory: vec![],
+            backpack: vec![],
+            quick_slots: vec![],
+            vault_chests: vec![],
+            vault_chest_details: vec![],
+            free_inv_slots: 8,
+            vault_free_slots: 0,
+            vault_total_slots: 0,
+            updated_at_ms,
+        }
+    }
+
+    #[test]
+    fn stash_cache_purge_is_idempotent_and_latest_wins() {
+        let mut map = std::collections::BTreeMap::new();
+        map.insert("UndeadKilo".to_string(), make_test_stash_entry("UndeadKilo", 1, 1000));
+        map.insert("UndeadKilo,a19d,9a0e".to_string(), make_test_stash_entry("UndeadKilo,a19d,9a0e", 17, 2000));
+        purge_and_merge_stash_map(&mut map);
+        assert_eq!(map.len(), 1);
+        let kept = map.get("UndeadKilo").expect("canonical entry");
+        assert_eq!(kept.level, 17);
+        assert_eq!(kept.updated_at_ms, 2000);
+        // Second pass is strictly idempotent
+        purge_and_merge_stash_map(&mut map);
+        assert_eq!(map.len(), 1);
+        assert_eq!(map.get("UndeadKilo").unwrap().level, 17);
+    }
+
+    #[test]
+    fn stash_cache_migrates_legacy_map_to_schema_v1() {
+        let mut legacy = std::collections::BTreeMap::new();
+        legacy.insert("MuleOne,abcd".to_string(), make_test_stash_entry("MuleOne,abcd", 20, 5000));
+        let raw = serde_json::to_string(&legacy).unwrap();
+        let migrated = migrate_stash_cache(&raw);
+        assert_eq!(migrated.schema_version, 1);
+        assert_eq!(migrated.accounts.len(), 1);
+        assert!(migrated.accounts.contains_key("MuleOne"));
     }
 }

@@ -741,7 +741,7 @@ pub struct PlayerState {
     pub has_backpack: bool,
     pub backpack_tier: i32,
     pub backpack: [i32; 16],
-    pub vault_chests: Vec<[i32; 8]>,
+    pub vault_chests: Vec<(i32, [i32; 8])>,
     pub pet_instance_id: i32,
     pub quick_slots: [(i32, i32); 3],
     pub skin: i32,
@@ -2104,7 +2104,7 @@ impl ProxySession {
                 .collect();
             if !chests.is_empty() {
                 chests.sort_by_key(|(id, _)| *id);
-                self.player.vault_chests = chests.into_iter().map(|(_, s)| s).collect();
+                self.player.vault_chests = chests;
             }
         }
         if found_self {
@@ -2201,7 +2201,7 @@ impl ProxySession {
                 .collect();
             if !chests.is_empty() {
                 chests.sort_by_key(|(id, _)| *id);
-                self.player.vault_chests = chests.into_iter().map(|(_, s)| s).collect();
+                self.player.vault_chests = chests;
             }
         }
         if found_self {

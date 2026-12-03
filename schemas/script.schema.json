@@ -1,0 +1,72 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://dankrealm.local/schemas/script.schema.json",
+  "title": "DankRealm Script Package Manifest",
+  "description": "Structured manifest (dankscript.json / realmengine.script.json) for DankRealm automation scripts.",
+  "type": "object",
+  "required": ["name", "version", "entry"],
+  "properties": {
+    "id": { "type": "string" },
+    "name": { "type": "string" },
+    "version": { "type": "string" },
+    "author": { "type": "string" },
+    "developer": { "type": "string" },
+    "description": { "type": "string" },
+    "entry": { "type": "string" },
+    "sdkSemver": { "type": "string", "default": "^1.0.0" },
+    "icon": { "type": "string" },
+    "group": { "type": "string" },
+    "phaseHints": {
+      "type": "object",
+      "properties": {
+        "dungeons": { "type": "array", "items": { "type": "string" } },
+        "classes": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "safety": {
+      "type": "object",
+      "properties": {
+        "guardHpPct": { "type": "number", "minimum": 0, "maximum": 95 },
+        "stopOnNexus": { "type": "boolean" },
+        "enforceSafeWalk": { "type": "boolean" }
+      }
+    },
+    "addons": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "name"],
+        "properties": {
+          "id": { "type": "string" },
+          "name": { "type": "string" },
+          "description": { "type": "string" },
+          "defaultEnabled": { "type": "boolean", "default": false }
+        }
+      }
+    },
+    "triggers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["event"],
+        "properties": {
+          "event": { "type": "string", "enum": ["OnNexusEnter", "OnDungeonComplete", "OnBagDropped", "Schedule"] },
+          "cron": { "type": "string" },
+          "enabled": { "type": "boolean", "default": false }
+        }
+      }
+    },
+    "presets": {
+      "type": "object",
+      "additionalProperties": { "type": "object" }
+    },
+    "config": {
+      "type": "object",
+      "properties": {
+        "supportsEquipment": { "type": "boolean", "default": false },
+        "supportsRunOrder": { "type": "boolean", "default": false },
+        "tabs": { "type": "array" }
+      }
+    }
+  }
+}
