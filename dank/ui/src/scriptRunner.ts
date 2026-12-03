@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import type { ScriptConfigState } from "./scriptConfig";
 
 export interface ScriptEntityInfo {
   objectId: number;
@@ -101,6 +102,7 @@ export function createDankRuntime(
   getSnap: () => ScriptWorldSnapshot,
   cb: ScriptRunCallbacks,
   signal: AbortSignal,
+  scriptConfig?: ScriptConfigState,
 ) {
   let lastMap = "";
   let lastWalkAt = 0;
@@ -343,6 +345,13 @@ export function createDankRuntime(
         invoke("set_plugin_setting", { plugin: "safe-walk", key: "enabled", value: !!enabled }).catch(() => {}),
       setAutoFire: (enabled: boolean) =>
         invoke("set_plugin_setting", { plugin: "auto-aim", key: "autoFireEnabled", value: !!enabled }).catch(() => {}),
+      values: scriptConfig?.values ?? {},
+      get: <T = any>(key: string, fallback?: T): T =>
+        scriptConfig && key in scriptConfig.values ? (scriptConfig.values[key] as T) : (fallback as T),
+      runOrder: scriptConfig?.runOrder ?? [],
+      equipment: scriptConfig?.equipment ?? [-1, -1, -1, -1],
+      swapouts: scriptConfig?.swapouts ?? [-1, -1, -1, -1],
+      stopBreak: scriptConfig?.stopBreak ?? null,
     },
     tactical: {
       autoScaleDodge: () => {
@@ -481,6 +490,7 @@ export function createDankRuntime(
     events: { onMapChanged: Dank.onMapChanged },
     ui: { status: Dank.ui.status },
     log: { info: Dank.ui.log, warn: Dank.ui.warn, error: Dank.ui.error },
+    config: Dank.config,
     dank: Dank,
   };
 
@@ -550,12 +560,22 @@ export async function runDankScript(
   cb: ScriptRunCallbacks,
   safety: ScriptSafetyConfig = DEFAULT_SCRIPT_SAFETY,
   inlineContent?: string,
+  scriptConfig?: ScriptConfigState,
 ): Promise<void> {
+  const sb = scriptConfig?.stopBreak;
+  const effSafety: ScriptSafetyConfig = sb
+    ? {
+        guardHpPct: sb.stopOnLowHp ? sb.lowHpPct : 0,
+        stopOnNexus: sb.stopOnNexus,
+        enforceSafeWalk: Boolean(scriptConfig?.values?.enforceSafeWalk ?? safety.enforceSafeWalk),
+      }
+    : safety;
+  const startedAtMs = Date.now();
   await invoke("set_script_active", { active: true }).catch(() => {});
   cb.onLog(
-    `[guards] lowHpStop=${safety.guardHpPct}% stopOnNexus=${safety.stopOnNexus} enforceSafeWalk=${safety.enforceSafeWalk}`
+    `[guards] lowHpStop=${effSafety.guardHpPct}% stopOnNexus=${effSafety.stopOnNexus} enforceSafeWalk=${effSafety.enforceSafeWalk}`
   );
-  if (safety.enforceSafeWalk) {
+  if (effSafety.enforceSafeWalk) {
     invoke("set_plugin_setting", { plugin: "safe-walk", key: "enabled", value: true }).catch(() => {});
   }
 
@@ -563,17 +583,23 @@ export async function runDankScript(
   let wasOutsideNexus = false;
 
   const checkSafetyGuards = (): string | null => {
+    if (sb?.stopAfterEnabled && sb.stopAfterUnit === "Minutes" && sb.stopAfterAmount > 0) {
+      const elapsedMin = (Date.now() - startedAtMs) / 60000;
+      if (elapsedMin >= sb.stopAfterAmount) {
+        return `Stop Condition: Reached ${sb.stopAfterAmount} minute(s) — halting script.`;
+      }
+    }
     const p = snap.player;
     if (!p) return null;
     const isNexus = p.mapName.toLowerCase() === "nexus";
     if (!isNexus && p.mapName) wasOutsideNexus = true;
-    if (safety.stopOnNexus && wasOutsideNexus && isNexus) {
+    if (effSafety.stopOnNexus && wasOutsideNexus && isNexus) {
       return `Safety Guard: Returned to Nexus — halting script.`;
     }
-    if (safety.guardHpPct > 0 && p.maxHp > 0 && !isNexus) {
+    if (effSafety.guardHpPct > 0 && p.maxHp > 0 && !isNexus) {
       const pct = (p.hp / p.maxHp) * 100;
-      if (pct < safety.guardHpPct) {
-        return `Safety Guard: HP ${pct.toFixed(0)}% < ${safety.guardHpPct}% — halting script.`;
+      if (pct < effSafety.guardHpPct) {
+        return `Safety Guard: HP ${pct.toFixed(0)}% < ${effSafety.guardHpPct}% — halting script.`;
       }
     }
     return null;
@@ -586,7 +612,7 @@ export async function runDankScript(
     return snap;
   };
 
-  const { Dank, RealmEngine, _emitTickHooks } = createDankRuntime(() => snap, cb, signal);
+  const { Dank, RealmEngine, _emitTickHooks } = createDankRuntime(() => snap, cb, signal, scriptConfig);
 
   try {
     await refreshSnap();

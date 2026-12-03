@@ -226,6 +226,17 @@ async function fetchGameBuild(): Promise<{ buildId: string; lastUpdated: string 
 
 import { PLUGIN_DEFINITIONS, CATEGORIES, GUIDED_PLUGIN_IDS, EXPERT_PLUGIN_IDS, type PluginDef, type PluginSetting } from "./plugins";
 import { runDankScript, DEFAULT_SCRIPT_SAFETY, type ScriptSafetyConfig } from "./scriptRunner";
+import {
+  resolveScriptTabs,
+  buildDefaultScriptConfig,
+  loadScriptConfig,
+  saveScriptConfig,
+  ROTMG_RUN_TASKS,
+  DEFAULT_STOP_BREAK,
+  type ScriptConfigState,
+  type ScriptConfigTabDef,
+  type ScriptConfigField,
+} from "./scriptConfig";
 
 const CLASS_MAX_CAPS: Record<number, [number, number, number, number, number, number, number, number]> = {
   768: [720, 252, 55, 25, 65, 75, 40, 50], // Rogue
@@ -694,6 +705,7 @@ interface ScriptPackageInfo {
   entry: string;
   isPackage: boolean;
   files: string[];
+  configSchema?: any;
 }
 
 function PortalCountdown({ seenAt, name, nowMs }: { seenAt: number; name: string; nowMs: number }) {
@@ -2395,9 +2407,83 @@ function AccountsTab({ gameData }: { gameData: GameData | null }) {
    SCRIPTS TAB
    ═══════════════════════════════════════════════════════════════════════════ */
 
+function ScriptFieldControl({
+  field, value, onChange,
+}: {
+  field: ScriptConfigField;
+  value: any;
+  onChange: (val: any) => void;
+}) {
+  if (field.type === "checkbox") {
+    return (
+      <label style={{ display: "inline-flex", alignItems: "center", gap: 7, fontSize: 12, color: "var(--frost)", cursor: "pointer" }}>
+        <input type="checkbox" checked={Boolean(value)} onChange={(e) => onChange(e.target.checked)} />
+        <span>{field.label}</span>
+      </label>
+    );
+  }
+  if (field.type === "radio" && field.options) {
+    return (
+      <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
+        <span style={{ fontSize: 11.5, color: "#9aa5b5", fontWeight: 600 }}>{field.label}</span>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
+          {field.options.map((opt) => (
+            <label key={opt} style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 12, color: "var(--frost)", cursor: "pointer" }}>
+              <input type="radio" name={`radio-${field.key}`} checked={value === opt} onChange={() => onChange(opt)} />
+              <span>{opt}</span>
+            </label>
+          ))}
+        </div>
+      </div>
+    );
+  }
+  if (field.type === "select" && field.options) {
+    return (
+      <div style={{ display: "grid", gridTemplateColumns: "185px 1fr", alignItems: "center", gap: 10 }}>
+        <span style={{ fontSize: 12, color: "#cbd5e1" }}>{field.label}:</span>
+        <select className="sort-select" style={{ width: "100%", maxWidth: 260 }} value={String(value ?? "")} onChange={(e) => onChange(e.target.value)}>
+          {field.options.map((opt) => <option key={opt} value={opt}>{opt}</option>)}
+        </select>
+      </div>
+    );
+  }
+  if (field.type === "number") {
+    return (
+      <div style={{ display: "grid", gridTemplateColumns: "185px auto", alignItems: "center", gap: 10 }}>
+        <span style={{ fontSize: 12, color: "#cbd5e1" }}>{field.label}:</span>
+        <div style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+          <input
+            type="number"
+            className="setting-text"
+            style={{ width: 78, fontSize: 12, padding: "4px 8px", textAlign: "right" }}
+            min={field.min}
+            max={field.max}
+            step={field.step ?? 1}
+            value={value ?? 0}
+            onChange={(e) => onChange(Number(e.target.value))}
+          />
+          {field.unit && <span style={{ fontSize: 11.5, color: "var(--mute)" }}>{field.unit}</span>}
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div style={{ display: "grid", gridTemplateColumns: "185px 1fr", alignItems: "center", gap: 10 }}>
+      <span style={{ fontSize: 12, color: "#cbd5e1" }}>{field.label}:</span>
+      <input
+        type="text"
+        className="setting-text"
+        style={{ width: "100%", maxWidth: 260, fontSize: 12 }}
+        value={String(value ?? "")}
+        onChange={(e) => onChange(e.target.value)}
+      />
+    </div>
+  );
+}
+
 function ScriptsTab({
   scriptsDir, setScriptsDir, selectedScript, setSelectedScript, scriptRunning, scriptStatus, scriptLogs,
-  scriptSafety, setScriptSafety, onRunScript, onStopScript,
+  scriptSafety, setScriptSafety, onRunScript, onStopScript, player, gameData,
 }: {
   scriptsDir: string;
   setScriptsDir: (d: string) => void;
@@ -2408,19 +2494,54 @@ function ScriptsTab({
   scriptLogs: string[];
   scriptSafety: ScriptSafetyConfig;
   setScriptSafety: (s: ScriptSafetyConfig) => void;
-  onRunScript: (pkg?: ScriptPackageInfo, inlineEntry?: string, inlineCode?: string) => void;
+  onRunScript: (pkg?: ScriptPackageInfo, inlineEntry?: string, inlineCode?: string, scriptConfig?: ScriptConfigState) => void;
   onStopScript: () => void;
+  player?: PlayerData;
+  gameData: GameData | null;
 }) {
   const [packages, setPackages] = useState<ScriptPackageInfo[]>([]);
   const [activeFile, setActiveFile] = useState("starter.txt");
   const [content, setContent] = useState("// DankRealm Local Automation Script\n// One command per line: /loc, /recon, /con USEast, /tp <name>, walk <x> <y>\n/loc\n");
   const [statusMsg, setStatusMsg] = useState("");
-  const [flowMode, setFlowMode] = useState(true);
+  const [flowMode, setFlowMode] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<ScriptPackageInfo | null>(null);
+  const [cfgTab, setCfgTab] = useState<string>("main");
+  const [profileInput, setProfileInput] = useState("");
+  const [selectedProfile, setSelectedProfile] = useState("");
+  const [eqPresetInput, setEqPresetInput] = useState("");
+  const [taskSearch, setTaskSearch] = useState("");
+  const [taskCat, setTaskCat] = useState<string>("All");
+  const [selectedAvailTask, setSelectedAvailTask] = useState<string | null>(null);
+  const [selectedRunIdx, setSelectedRunIdx] = useState<number | null>(null);
   const [flowSteps, setFlowSteps] = useState<Array<{ type: "walk" | "portal" | "follow" | "tpquest" | "wait" | "connect" | "onMapChanged" | "onHpBelow" | "onBagDropped"; arg1: string; arg2: string }>>([
     { type: "tpquest", arg1: "", arg2: "" },
     { type: "wait", arg1: "1200", arg2: "" },
   ]);
+
+  const activeScriptId = selectedScript?.id ?? "__scratch__";
+  const activeScriptName = selectedScript?.name ?? "Custom Script";
+  const configTabs: ScriptConfigTabDef[] = useMemo(
+    () => resolveScriptTabs(activeScriptId, activeScriptName, selectedScript?.configSchema),
+    [activeScriptId, activeScriptName, selectedScript?.configSchema],
+  );
+  const [cfgState, setCfgState] = useState<ScriptConfigState>(() => loadScriptConfig(activeScriptId, configTabs));
+
+  useEffect(() => {
+    const loaded = loadScriptConfig(activeScriptId, configTabs);
+    setCfgState(loaded);
+    setSelectedProfile("");
+    if (cfgTab !== "equipment" && cfgTab !== "runorder" && cfgTab !== "stop" && cfgTab !== "code" && !configTabs.some((t) => t.id === cfgTab)) {
+      setCfgTab(configTabs[0]?.id ?? "main");
+    }
+  }, [activeScriptId, configTabs]);
+
+  const updateCfg = useCallback((updater: (prev: ScriptConfigState) => ScriptConfigState) => {
+    setCfgState((prev) => {
+      const next = updater(prev);
+      saveScriptConfig(activeScriptId, next);
+      return next;
+    });
+  }, [activeScriptId]);
 
   const compileFlowToSdk = (steps: typeof flowSteps) => {
     const lines = steps.map((s) => {
@@ -2440,9 +2561,19 @@ function ScriptsTab({
   const refresh = useCallback((overrideDir?: string) => {
     const dir = (overrideDir !== undefined ? overrideDir : scriptsDir).trim() || null;
     invoke<ScriptPackageInfo[]>("list_script_packages", { dir })
-      .then((list) => setPackages(list ?? []))
+      .then((list) => {
+        const rows = list ?? [];
+        setPackages(rows);
+        if (!selectedScript && rows.length > 0) {
+          setSelectedScript(rows[0]);
+          setActiveFile(rows[0].entry);
+          invoke<string>("read_local_script", { name: rows[0].entry, dir })
+            .then((txt) => setContent(txt))
+            .catch(() => {});
+        }
+      })
       .catch(() => setStatusMsg("Failed to list scripts directory"));
-  }, [scriptsDir]);
+  }, [scriptsDir, selectedScript, setSelectedScript]);
 
   useEffect(() => { refresh(); }, [refresh]);
 
@@ -2493,12 +2624,28 @@ function ScriptsTab({
       .catch(() => setStatusMsg("Failed to create script package"));
   };
 
+  const filteredTasks = useMemo(() => {
+    const q = taskSearch.trim().toLowerCase();
+    return ROTMG_RUN_TASKS.filter((t) => {
+      if (taskCat !== "All" && t.category !== taskCat) return false;
+      if (q && !t.name.toLowerCase().includes(q) && !t.tag.toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }, [taskSearch, taskCat]);
+
+  const activeCustomTab = configTabs.find((t) => t.id === cfgTab);
+  const profileNames = Object.keys(cfgState.profiles);
+
   return (
-    <div className="scripts-tab animate-fade-in" style={{ display: "grid", gridTemplateColumns: "280px 1fr", gap: 14, height: "100%", minHeight: 0 }}>
+    <div className="scripts-tab animate-fade-in" style={{ display: "grid", gridTemplateColumns: "270px 1fr", gap: 14, height: "100%", minHeight: 0 }}>
+      {/* LEFT ROSTER */}
       <div className="card" style={{ display: "flex", flexDirection: "column", gap: 8, minHeight: 0 }}>
         <div className="card-hdr">
           <span className="card-label">SCRIPTS ({packages.length})</span>
-          <button className="btn-ghost-dank btn-xs" onClick={() => refresh()}>Refresh</button>
+          <div style={{ display: "flex", gap: 4 }}>
+            <button className="btn-ghost-dank btn-xs" onClick={createNewScript} title="Create new script package">+ New</button>
+            <button className="btn-ghost-dank btn-xs" onClick={() => refresh()}>Refresh</button>
+          </div>
         </div>
         <div style={{ display: "flex", gap: 4 }}>
           <input
@@ -2531,11 +2678,13 @@ function ScriptsTab({
                   }}
                 >
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
-                    <span style={{ fontWeight: 700, fontSize: 12.5, color: "var(--frost)" }}>{pkg.name}</span>
-                    <span style={{ fontSize: 10.5, color: "var(--mute)" }}>v{pkg.version}</span>
+                    <span style={{ fontWeight: 700, fontSize: 12.5, color: "var(--frost)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }} title={pkg.name}>
+                      {pkg.name}
+                    </span>
+                    <span style={{ fontSize: 10.5, color: "var(--mute)", flexShrink: 0 }}>v{pkg.version}</span>
                   </div>
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 4, gap: 4 }}>
-                    <span style={{ fontSize: 11, color: "#9aa5b5" }}>{pkg.developer} · {pkg.files.length} file{pkg.files.length === 1 ? "" : "s"}</span>
+                    <span style={{ fontSize: 11, color: "#9aa5b5" }}>{pkg.developer}</span>
                     <div style={{ display: "flex", gap: 4, flexShrink: 0 }}>
                       <button
                         className="btn-ghost-dank btn-xs"
@@ -2553,7 +2702,8 @@ function ScriptsTab({
                             onStopScript();
                           } else {
                             selectPackage(pkg);
-                            onRunScript(pkg);
+                            const loaded = loadScriptConfig(pkg.id, resolveScriptTabs(pkg.id, pkg.name, pkg.configSchema));
+                            onRunScript(pkg, undefined, undefined, loaded);
                           }
                         }}
                       >
@@ -2568,149 +2718,714 @@ function ScriptsTab({
         </div>
       </div>
 
-      <div className="card" style={{ display: "flex", flexDirection: "column", gap: 8, minWidth: 0 }}>
-        <div className="card-hdr" style={{ gap: 8 }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0, flex: 1 }}>
-            <span className="card-label" style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }} title={selectedScript?.name}>
-              {selectedScript ? selectedScript.name.toUpperCase() : "NEW SCRIPT"}
+      {/* RIGHT OSRS-STYLE SCRIPT CONFIG PANEL */}
+      <div className="card" style={{ display: "flex", flexDirection: "column", gap: 0, minWidth: 0, minHeight: 0, padding: 0, overflow: "hidden" }}>
+        {/* Header + Profiles bar */}
+        <div style={{ padding: "12px 16px 8px", borderBottom: "1px solid var(--line)", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
+          <div style={{ display: "flex", alignItems: "baseline", gap: 8, minWidth: 0 }}>
+            <span style={{ fontWeight: 800, fontSize: 15, color: "var(--frost)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }} title={activeScriptName}>
+              {activeScriptName}
             </span>
-            {selectedScript && selectedScript.files.length > 1 ? (
-              <select className="sort-select" style={{ maxWidth: 180 }} value={activeFile} onChange={(e) => loadFile(e.target.value)}>
-                {selectedScript.files.map((f) => <option key={f} value={f}>{f}</option>)}
-              </select>
-            ) : (
-              <input type="text" className="setting-text" style={{ width: 170 }} value={activeFile} onChange={(e) => setActiveFile(e.target.value)} placeholder="script_name.txt" />
-            )}
-          </div>
-          <div style={{ display: "flex", gap: 6, flexShrink: 0 }}>
-            <button className={flowMode ? "btn-kush btn-sm" : "btn-ghost-dank btn-sm"} onClick={() => setFlowMode((v) => !v)}>
-              {flowMode ? "Code View" : "Flow Builder"}
-            </button>
-            <button className="btn-ghost-dank btn-sm" onClick={createNewScript}>+ New</button>
-            <button className="btn-ghost-dank btn-sm" onClick={saveScript}>Save</button>
-            {scriptRunning ? (
-              <button className="btn-ghost-dank btn-sm btn-stop" onClick={onStopScript}>Stop</button>
-            ) : (
-              <button className="btn-kush btn-sm" onClick={() => onRunScript(selectedScript ?? undefined, activeFile, content)}>Run</button>
-            )}
-          </div>
-        </div>
-        {flowMode && (
-          <div style={{ display: "flex", flexDirection: "column", gap: 6, padding: 8, borderRadius: 6, background: "rgba(0,0,0,0.28)", border: "1px solid var(--line)" }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 11.5 }}>
-              <strong style={{ color: "var(--kush)" }}>NO-CODE FLOW STEPS</strong>
-              <div style={{ display: "flex", gap: 6 }}>
-                <button className="btn-ghost-dank btn-xs" onClick={() => setFlowSteps((s) => [...s, { type: "wait", arg1: "500", arg2: "" }])}>+ Step</button>
-                <button
-                  className="btn-kush btn-xs"
-                  onClick={() => {
-                    setContent(compileFlowToSdk(flowSteps));
-                    if (!activeFile.endsWith(".mjs") && !activeFile.endsWith(".js")) setActiveFile("flow-script.mjs");
-                    setFlowMode(false);
-                    setStatusMsg("Compiled flow steps into @dankrealm/sdk script");
-                  }}
-                >
-                  Compile to SDK
-                </button>
-              </div>
-            </div>
-            {flowSteps.map((step, idx) => (
-              <div key={idx} style={{ display: "flex", gap: 6, alignItems: "center" }}>
-                <select
-                  className="sort-select"
-                  value={step.type}
-                  onChange={(e) => setFlowSteps((prev) => prev.map((it, i) => i === idx ? { ...it, type: e.target.value as any } : it))}
-                >
-                  <option value="walk">Walk To (X, Y)</option>
-                  <option value="portal">Enter Portal</option>
-                  <option value="follow">Follow Player</option>
-                  <option value="tpquest">TP Quest (/pq)</option>
-                  <option value="wait">Wait (ms)</option>
-                  <option value="connect">Connect Server</option>
-                  <option value="onMapChanged">Trigger: On Map Changed</option>
-                  <option value="onHpBelow">Trigger: If HP% Below</option>
-                  <option value="onBagDropped">Trigger: On Bag Dropped</option>
-                </select>
-                {step.type !== "tpquest" && (
-                  <input
-                    type="text"
-                    className="setting-text"
-                    style={{ width: 110, fontSize: 11 }}
-                    placeholder={step.type === "walk" ? "X" : step.type === "wait" ? "ms" : "Name / Server"}
-                    value={step.arg1}
-                    onChange={(e) => setFlowSteps((prev) => prev.map((it, i) => i === idx ? { ...it, arg1: e.target.value } : it))}
-                  />
-                )}
-                {step.type === "walk" && (
-                  <input
-                    type="text"
-                    className="setting-text"
-                    style={{ width: 80, fontSize: 11 }}
-                    placeholder="Y"
-                    value={step.arg2}
-                    onChange={(e) => setFlowSteps((prev) => prev.map((it, i) => i === idx ? { ...it, arg2: e.target.value } : it))}
-                  />
-                )}
-                <button className="btn-ghost-dank btn-xs" style={{ color: "#f87171", marginLeft: "auto" }} onClick={() => setFlowSteps((prev) => prev.filter((_, i) => i !== idx))}>×</button>
-              </div>
-            ))}
-          </div>
-        )}
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 12, alignItems: "center", fontSize: 11.5, color: "#9aa5b5", padding: "5px 8px", borderRadius: 6, background: "rgba(0,0,0,0.22)", border: "1px solid var(--line)" }}>
-          <strong style={{ color: "var(--kush)" }}>SAFETY GUARDS:</strong>
-          <label style={{ display: "flex", alignItems: "center", gap: 5 }}>
-            Low-HP Stop %
-            <input
-              type="number"
-              min={0}
-              max={95}
-              value={scriptSafety.guardHpPct}
-              onChange={(e) => setScriptSafety({ ...scriptSafety, guardHpPct: Number(e.target.value) || 0 })}
-              className="setting-text"
-              style={{ width: 48, fontSize: 11, padding: "2px 5px" }}
-            />
-          </label>
-          <label style={{ display: "flex", alignItems: "center", gap: 4, cursor: "pointer" }}>
-            <input type="checkbox" checked={scriptSafety.stopOnNexus} onChange={(e) => setScriptSafety({ ...scriptSafety, stopOnNexus: e.target.checked })} />
-            Stop on Nexus Escape
-          </label>
-          <label style={{ display: "flex", alignItems: "center", gap: 4, cursor: "pointer" }}>
-            <input type="checkbox" checked={scriptSafety.enforceSafeWalk} onChange={(e) => setScriptSafety({ ...scriptSafety, enforceSafeWalk: e.target.checked })} />
-            Enforce SafeWalk
-          </label>
-        </div>
-        <textarea
-          className="dank-scroll"
-          value={content}
-          onChange={(e) => setContent(e.target.value)}
-          style={{ flex: 1, minHeight: 220, background: "rgba(0,0,0,0.28)", color: "var(--frost)", border: "1px solid var(--line)", borderRadius: 8, padding: 10, fontFamily: "monospace", fontSize: 12.5, resize: "none" }}
-        />
-        {(scriptStatus || statusMsg) && (
-          <div style={{ fontSize: 11.5, color: "#4ade80", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
-            <span>{scriptStatus || statusMsg}</span>
-            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              <span style={{ fontSize: 10.5, color: "var(--mute)", padding: "1px 6px", borderRadius: 4, border: "1px solid var(--line)" }}>
-                Guards: HP&lt;{scriptSafety.guardHpPct}% · {scriptSafety.stopOnNexus ? "NexusStop" : "Free"} · {scriptSafety.enforceSafeWalk ? "SafeWalk" : "NoSafe"}
+            {selectedScript && (
+              <span style={{ fontSize: 11, color: "var(--mute)", flexShrink: 0 }}>
+                v{selectedScript.version} · {selectedScript.developer}
               </span>
-              {scriptRunning && <span style={{ color: "var(--kush)", fontWeight: 700 }}>RUNNING</span>}
-            </div>
+            )}
           </div>
-        )}
-        {scriptLogs.length > 0 && (
-          <div style={{ position: "relative" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
+            <span style={{ fontSize: 11, color: "var(--mute)" }}>Profile:</span>
+            <select
+              className="sort-select"
+              style={{ width: 120, fontSize: 11 }}
+              value={selectedProfile}
+              onChange={(e) => {
+                const name = e.target.value;
+                setSelectedProfile(name);
+                if (name && cfgState.profiles[name]) {
+                  const p = cfgState.profiles[name];
+                  updateCfg((prev) => ({
+                    ...prev,
+                    values: { ...prev.values, ...p.values },
+                    runOrder: [...(p.runOrder ?? prev.runOrder)],
+                    stopBreak: { ...DEFAULT_STOP_BREAK, ...(p.stopBreak ?? {}) },
+                  }));
+                  setStatusMsg(`Loaded profile "${name}"`);
+                }
+              }}
+            >
+              <option value="">Default</option>
+              {profileNames.map((n) => <option key={n} value={n}>{n}</option>)}
+            </select>
+            <input
+              type="text"
+              className="setting-text"
+              style={{ width: 100, fontSize: 11, padding: "3px 7px" }}
+              placeholder="Profile name…"
+              value={profileInput}
+              onChange={(e) => setProfileInput(e.target.value)}
+            />
             <button
               className="btn-ghost-dank btn-xs"
-              style={{ position: "absolute", top: 4, right: 6, zIndex: 2 }}
-              onClick={() => navigator.clipboard.writeText(scriptLogs.join("\n")).catch(() => {})}
-              title="Copy script console output"
+              onClick={() => {
+                const pname = (profileInput.trim() || selectedProfile || "Preset 1");
+                updateCfg((prev) => ({
+                  ...prev,
+                  profiles: {
+                    ...prev.profiles,
+                    [pname]: { values: prev.values, runOrder: prev.runOrder, stopBreak: prev.stopBreak },
+                  },
+                }));
+                setSelectedProfile(pname);
+                setProfileInput("");
+                setStatusMsg(`Saved profile "${pname}"`);
+              }}
             >
-              Copy
+              Save
             </button>
-            <div className="dank-scroll" style={{ maxHeight: 90, overflowY: "auto", background: "rgba(0,0,0,0.34)", border: "1px solid var(--line)", borderRadius: 6, padding: "6px 8px", fontFamily: "monospace", fontSize: 11, color: "#cbd5e1", lineHeight: 1.4 }}>
-              {scriptLogs.map((l, i) => <div key={i}>{l}</div>)}
-            </div>
+            {selectedProfile && cfgState.profiles[selectedProfile] && (
+              <button
+                className="btn-ghost-dank btn-xs"
+                style={{ color: "#f87171" }}
+                onClick={() => {
+                  const target = selectedProfile;
+                  updateCfg((prev) => {
+                    const nextP = { ...prev.profiles };
+                    delete nextP[target];
+                    return { ...prev, profiles: nextP };
+                  });
+                  setSelectedProfile("");
+                  setStatusMsg(`Deleted profile "${target}"`);
+                }}
+              >
+                Del
+              </button>
+            )}
           </div>
-        )}
+        </div>
+
+        {/* Sub-Tabs Bar */}
+        <div style={{ display: "flex", gap: 2, padding: "0 14px", borderBottom: "1px solid var(--line)", background: "rgba(0,0,0,0.18)" }}>
+          {[
+            ...configTabs.map((t) => ({ id: t.id, label: t.label })),
+            { id: "equipment", label: "Equipment" },
+            { id: "runorder", label: "Run Order" },
+            { id: "stop", label: "Stop & Break" },
+            { id: "code", label: "Code" },
+          ].map((t) => {
+            const active = cfgTab === t.id;
+            return (
+              <button
+                key={t.id}
+                onClick={() => setCfgTab(t.id)}
+                style={{
+                  background: "transparent",
+                  border: "none",
+                  borderBottom: active ? "2px solid var(--kush)" : "2px solid transparent",
+                  color: active ? "var(--frost)" : "#9aa5b5",
+                  fontWeight: active ? 700 : 500,
+                  fontSize: 12.5,
+                  padding: "9px 12px",
+                  cursor: "pointer",
+                  transition: "color 120ms",
+                }}
+              >
+                {t.label}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Sub-Tab Body */}
+        <div className="dank-scroll" style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: "14px 16px", display: "flex", flexDirection: "column", gap: 12 }}>
+          {activeCustomTab && activeCustomTab.groups.map((grp) => (
+            <fieldset
+              key={grp.title}
+              style={{ border: "1px solid rgba(255,255,255,0.12)", borderRadius: 8, padding: "10px 14px 12px", margin: 0, background: "rgba(0,0,0,0.18)" }}
+            >
+              <legend style={{ padding: "0 6px", fontSize: 11.5, fontWeight: 700, color: "var(--kush)", letterSpacing: "0.03em" }}>
+                {grp.title}
+              </legend>
+              {grp.note && <div style={{ fontSize: 11.5, color: "#9aa5b5", marginBottom: 8 }}>{grp.note}</div>}
+              <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                {grp.fields.map((field, idx) => {
+                  if (field.inlineWithPrev) return null;
+                  const nextField = grp.fields[idx + 1]?.inlineWithPrev ? grp.fields[idx + 1] : null;
+                  return (
+                    <div key={field.key} style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 14 }}>
+                      <ScriptFieldControl
+                        field={field}
+                        value={cfgState.values[field.key]}
+                        onChange={(v) => updateCfg((prev) => ({ ...prev, values: { ...prev.values, [field.key]: v } }))}
+                      />
+                      {nextField && (
+                        <div style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                          <span style={{ fontSize: 11.5, color: "#9aa5b5" }}>{nextField.label}:</span>
+                          <input
+                            type="number"
+                            className="setting-text"
+                            style={{ width: 64, fontSize: 12, padding: "3px 6px", textAlign: "right" }}
+                            min={nextField.min}
+                            max={nextField.max}
+                            value={cfgState.values[nextField.key] ?? 0}
+                            onChange={(e) => updateCfg((prev) => ({ ...prev, values: { ...prev.values, [nextField.key]: Number(e.target.value) } }))}
+                          />
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </fieldset>
+          ))}
+
+          {cfgTab === "equipment" && (
+            <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+              <fieldset style={{ border: "1px solid rgba(255,255,255,0.12)", borderRadius: 8, padding: "12px 14px", margin: 0, background: "rgba(0,0,0,0.18)" }}>
+                <legend style={{ padding: "0 6px", fontSize: 11.5, fontWeight: 700, color: "var(--kush)" }}>Equipped Loadout &amp; Swapouts</legend>
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 12 }}>
+                  <div>
+                    <div style={{ fontSize: 11, color: "#9aa5b5", marginBottom: 6 }}>PRIMARY GEAR (WEAPON / ABILITY / ARMOR / RING)</div>
+                    <div style={{ display: "flex", gap: 6 }}>
+                      {cfgState.equipment.map((itemId, i) => (
+                        <ItemSlot key={`eq-${i}`} id={itemId} gameData={gameData} label={["WPN", "ABL", "ARM", "RNG"][i]} />
+                      ))}
+                    </div>
+                  </div>
+                  <div>
+                    <div style={{ fontSize: 11, color: "#9aa5b5", marginBottom: 6 }}>SWAPOUT SLOTS (1–4)</div>
+                    <div style={{ display: "flex", gap: 6 }}>
+                      {cfgState.swapouts.map((itemId, i) => (
+                        <ItemSlot key={`sw-${i}`} id={itemId} gameData={gameData} label={`SW${i + 1}`} />
+                      ))}
+                    </div>
+                  </div>
+                </div>
+                <div style={{ marginTop: 12, display: "flex", gap: 8, alignItems: "center" }}>
+                  <button
+                    className="btn-kush btn-sm"
+                    onClick={() => {
+                      const inv = player?.inventory ?? [];
+                      if (inv.length < 4) {
+                        setStatusMsg("No live character equipment detected — connect in-game first.");
+                        return;
+                      }
+                      const eq: [number, number, number, number] = [inv[0] ?? -1, inv[1] ?? -1, inv[2] ?? -1, inv[3] ?? -1];
+                      const sw: [number, number, number, number] = [inv[4] ?? -1, inv[5] ?? -1, inv[6] ?? -1, inv[7] ?? -1];
+                      updateCfg((prev) => ({ ...prev, equipment: eq, swapouts: sw }));
+                      setStatusMsg(`Loaded equipped gear from ${player?.name || "live character"}`);
+                    }}
+                  >
+                    Load Equipped
+                  </button>
+                  <button
+                    className="btn-ghost-dank btn-sm"
+                    onClick={() => updateCfg((prev) => ({ ...prev, equipment: [-1, -1, -1, -1], swapouts: [-1, -1, -1, -1] }))}
+                  >
+                    Clear Slots
+                  </button>
+                </div>
+              </fieldset>
+
+              <fieldset style={{ border: "1px solid rgba(255,255,255,0.12)", borderRadius: 8, padding: "10px 14px", margin: 0, background: "rgba(0,0,0,0.18)" }}>
+                <legend style={{ padding: "0 6px", fontSize: 11.5, fontWeight: 700, color: "var(--kush)" }}>Gear Preset</legend>
+                <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                  <select
+                    className="sort-select"
+                    style={{ minWidth: 180 }}
+                    value={cfgState.activeEquipmentPreset}
+                    onChange={(e) => {
+                      const name = e.target.value;
+                      const found = cfgState.equipmentPresets.find((p) => p.name === name);
+                      updateCfg((prev) => ({
+                        ...prev,
+                        activeEquipmentPreset: name,
+                        equipment: found ? [...found.slots] as [number, number, number, number] : prev.equipment,
+                        swapouts: found ? [...found.swapouts] as [number, number, number, number] : prev.swapouts,
+                      }));
+                    }}
+                  >
+                    <option value="">-- Select Preset --</option>
+                    {cfgState.equipmentPresets.map((p) => <option key={p.name} value={p.name}>{p.name}</option>)}
+                  </select>
+                  <input
+                    type="text"
+                    className="setting-text"
+                    style={{ width: 140, fontSize: 11.5 }}
+                    placeholder="New preset name…"
+                    value={eqPresetInput}
+                    onChange={(e) => setEqPresetInput(e.target.value)}
+                  />
+                  <button
+                    className="btn-ghost-dank btn-sm"
+                    onClick={() => {
+                      const pname = eqPresetInput.trim() || cfgState.activeEquipmentPreset || `Gear ${cfgState.equipmentPresets.length + 1}`;
+                      updateCfg((prev) => {
+                        const filtered = prev.equipmentPresets.filter((p) => p.name !== pname);
+                        return {
+                          ...prev,
+                          activeEquipmentPreset: pname,
+                          equipmentPresets: [...filtered, { name: pname, slots: prev.equipment, swapouts: prev.swapouts }],
+                        };
+                      });
+                      setEqPresetInput("");
+                      setStatusMsg(`Saved equipment preset "${pname}"`);
+                    }}
+                  >
+                    Save as new
+                  </button>
+                  {cfgState.activeEquipmentPreset && (
+                    <button
+                      className="btn-ghost-dank btn-sm"
+                      style={{ color: "#f87171" }}
+                      onClick={() => {
+                        const target = cfgState.activeEquipmentPreset;
+                        updateCfg((prev) => ({
+                          ...prev,
+                          activeEquipmentPreset: "",
+                          equipmentPresets: prev.equipmentPresets.filter((p) => p.name !== target),
+                        }));
+                      }}
+                    >
+                      Delete
+                    </button>
+                  )}
+                </div>
+              </fieldset>
+            </div>
+          )}
+
+          {cfgTab === "runorder" && (
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, minHeight: 280 }}>
+              {/* Left: Available Dungeons / Tasks */}
+              <fieldset style={{ border: "1px solid rgba(255,255,255,0.12)", borderRadius: 8, padding: "10px 12px", margin: 0, display: "flex", flexDirection: "column", gap: 8, minHeight: 0, background: "rgba(0,0,0,0.18)" }}>
+                <legend style={{ padding: "0 6px", fontSize: 11.5, fontWeight: 700, color: "var(--kush)" }}>Dungeons &amp; Tasks</legend>
+                <div style={{ display: "flex", gap: 6 }}>
+                  <input
+                    type="text"
+                    className="setting-text"
+                    style={{ flex: 1, fontSize: 11.5 }}
+                    placeholder="Search dungeon / task…"
+                    value={taskSearch}
+                    onChange={(e) => setTaskSearch(e.target.value)}
+                  />
+                  <select className="sort-select" style={{ width: 105, fontSize: 11.5 }} value={taskCat} onChange={(e) => setTaskCat(e.target.value)}>
+                    <option value="All">All</option>
+                    <option value="Realm">Realm</option>
+                    <option value="Godlands">Godlands</option>
+                    <option value="Endgame">Endgame</option>
+                  </select>
+                </div>
+                <div className="dank-scroll" style={{ flex: 1, minHeight: 170, maxHeight: 230, overflowY: "auto", border: "1px solid var(--line)", borderRadius: 6, background: "rgba(0,0,0,0.25)" }}>
+                  {filteredTasks.map((t) => {
+                    const sel = selectedAvailTask === t.id;
+                    const queued = cfgState.runOrder.includes(t.id);
+                    return (
+                      <div
+                        key={t.id}
+                        onClick={() => setSelectedAvailTask(t.id)}
+                        onDoubleClick={() => updateCfg((prev) => ({ ...prev, runOrder: [...prev.runOrder, t.id] }))}
+                        style={{
+                          padding: "5px 8px",
+                          fontSize: 12,
+                          display: "flex",
+                          justifyContent: "space-between",
+                          alignItems: "center",
+                          cursor: "pointer",
+                          background: sel ? "rgba(116,255,33,0.14)" : "transparent",
+                          color: "var(--frost)",
+                        }}
+                      >
+                        <span>{t.name}</span>
+                        <span style={{ fontSize: 10.5, color: queued ? "#4ade80" : "var(--mute)" }}>
+                          {queued ? "✓ queued" : t.tag}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+                <div style={{ display: "flex", gap: 6 }}>
+                  <button
+                    className="btn-kush btn-xs"
+                    disabled={!selectedAvailTask}
+                    onClick={() => {
+                      if (!selectedAvailTask) return;
+                      updateCfg((prev) => ({ ...prev, runOrder: [...prev.runOrder, selectedAvailTask] }));
+                    }}
+                  >
+                    Add &gt;
+                  </button>
+                  <button
+                    className="btn-ghost-dank btn-xs"
+                    onClick={() => updateCfg((prev) => ({ ...prev, runOrder: [...prev.runOrder, ...filteredTasks.map((t) => t.id)] }))}
+                  >
+                    Add all shown &gt;&gt;
+                  </button>
+                </div>
+              </fieldset>
+
+              {/* Right: Run Order */}
+              <fieldset style={{ border: "1px solid rgba(255,255,255,0.12)", borderRadius: 8, padding: "10px 12px", margin: 0, display: "flex", flexDirection: "column", gap: 8, minHeight: 0, background: "rgba(0,0,0,0.18)" }}>
+                <legend style={{ padding: "0 6px", fontSize: 11.5, fontWeight: 700, color: "var(--kush)" }}>Run order (top to bottom)</legend>
+                <div className="dank-scroll" style={{ flex: 1, minHeight: 202, maxHeight: 262, overflowY: "auto", border: "1px solid var(--line)", borderRadius: 6, background: "rgba(0,0,0,0.25)" }}>
+                  {cfgState.runOrder.length === 0 ? (
+                    <div className="empty-text" style={{ padding: 12 }}>Queue empty — add tasks from the left.</div>
+                  ) : (
+                    cfgState.runOrder.map((tid, idx) => {
+                      const meta = ROTMG_RUN_TASKS.find((x) => x.id === tid);
+                      const sel = selectedRunIdx === idx;
+                      return (
+                        <div
+                          key={`${tid}-${idx}`}
+                          onClick={() => setSelectedRunIdx(idx)}
+                          style={{
+                            padding: "5px 8px",
+                            fontSize: 12,
+                            display: "flex",
+                            justifyContent: "space-between",
+                            alignItems: "center",
+                            cursor: "pointer",
+                            background: sel ? "rgba(116,255,33,0.14)" : "transparent",
+                            color: "var(--frost)",
+                          }}
+                        >
+                          <span>{idx + 1}. {meta?.name ?? tid}</span>
+                          <span style={{ fontSize: 10.5, color: "var(--mute)" }}>{meta?.tag ?? "Task"}</span>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+                <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                  <button
+                    className="btn-ghost-dank btn-xs"
+                    disabled={selectedRunIdx === null || selectedRunIdx <= 0}
+                    onClick={() => {
+                      if (selectedRunIdx === null || selectedRunIdx <= 0) return;
+                      const i = selectedRunIdx;
+                      updateCfg((prev) => {
+                        const arr = [...prev.runOrder];
+                        [arr[i - 1], arr[i]] = [arr[i], arr[i - 1]];
+                        return { ...prev, runOrder: arr };
+                      });
+                      setSelectedRunIdx(i - 1);
+                    }}
+                  >
+                    Up
+                  </button>
+                  <button
+                    className="btn-ghost-dank btn-xs"
+                    disabled={selectedRunIdx === null || selectedRunIdx >= cfgState.runOrder.length - 1}
+                    onClick={() => {
+                      if (selectedRunIdx === null || selectedRunIdx >= cfgState.runOrder.length - 1) return;
+                      const i = selectedRunIdx;
+                      updateCfg((prev) => {
+                        const arr = [...prev.runOrder];
+                        [arr[i + 1], arr[i]] = [arr[i], arr[i + 1]];
+                        return { ...prev, runOrder: arr };
+                      });
+                      setSelectedRunIdx(i + 1);
+                    }}
+                  >
+                    Down
+                  </button>
+                  <button
+                    className="btn-ghost-dank btn-xs"
+                    disabled={selectedRunIdx === null}
+                    onClick={() => {
+                      if (selectedRunIdx === null) return;
+                      const i = selectedRunIdx;
+                      updateCfg((prev) => ({ ...prev, runOrder: prev.runOrder.filter((_, idx) => idx !== i) }));
+                      setSelectedRunIdx(null);
+                    }}
+                  >
+                    Remove
+                  </button>
+                  <button
+                    className="btn-ghost-dank btn-xs"
+                    style={{ color: "#f87171" }}
+                    onClick={() => { updateCfg((prev) => ({ ...prev, runOrder: [] })); setSelectedRunIdx(null); }}
+                  >
+                    Clear
+                  </button>
+                  <span style={{ marginLeft: "auto", fontSize: 11, color: "var(--mute)" }}>{cfgState.runOrder.length} tasks</span>
+                </div>
+              </fieldset>
+            </div>
+          )}
+
+          {cfgTab === "stop" && (
+            <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+              <fieldset style={{ border: "1px solid rgba(255,255,255,0.12)", borderRadius: 8, padding: "10px 14px 12px", margin: 0, background: "rgba(0,0,0,0.18)" }}>
+                <legend style={{ padding: "0 6px", fontSize: 11.5, fontWeight: 700, color: "var(--kush)" }}>Stop settings</legend>
+                <div style={{ display: "flex", flexDirection: "column", gap: 9, fontSize: 12, color: "var(--frost)" }}>
+                  <label style={{ display: "inline-flex", alignItems: "center", gap: 7, cursor: "pointer" }}>
+                    <input
+                      type="checkbox"
+                      checked={cfgState.stopBreak.stopOnNexus}
+                      onChange={(e) => {
+                        const v = e.target.checked;
+                        updateCfg((prev) => ({ ...prev, stopBreak: { ...prev.stopBreak, stopOnNexus: v } }));
+                        setScriptSafety({ ...scriptSafety, stopOnNexus: v });
+                      }}
+                    />
+                    Stop on Nexus escape
+                  </label>
+                  <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
+                    <label style={{ display: "inline-flex", alignItems: "center", gap: 7, cursor: "pointer" }}>
+                      <input
+                        type="checkbox"
+                        checked={cfgState.stopBreak.stopOnLowHp}
+                        onChange={(e) => {
+                          const v = e.target.checked;
+                          updateCfg((prev) => ({ ...prev, stopBreak: { ...prev.stopBreak, stopOnLowHp: v } }));
+                          setScriptSafety({ ...scriptSafety, guardHpPct: v ? cfgState.stopBreak.lowHpPct : 0 });
+                        }}
+                      />
+                      Stop if HP drops below
+                    </label>
+                    <input
+                      type="number"
+                      className="setting-text"
+                      style={{ width: 64, fontSize: 12, padding: "3px 6px", textAlign: "right" }}
+                      min={5}
+                      max={95}
+                      value={cfgState.stopBreak.lowHpPct}
+                      onChange={(e) => {
+                        const v = Number(e.target.value) || 35;
+                        updateCfg((prev) => ({ ...prev, stopBreak: { ...prev.stopBreak, lowHpPct: v } }));
+                        if (cfgState.stopBreak.stopOnLowHp) setScriptSafety({ ...scriptSafety, guardHpPct: v });
+                      }}
+                    />
+                    <span style={{ color: "var(--mute)" }}>%</span>
+                  </div>
+                  <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
+                    <label style={{ display: "inline-flex", alignItems: "center", gap: 7, cursor: "pointer" }}>
+                      <input
+                        type="checkbox"
+                        checked={cfgState.stopBreak.stopAfterEnabled}
+                        onChange={(e) => updateCfg((prev) => ({ ...prev, stopBreak: { ...prev.stopBreak, stopAfterEnabled: e.target.checked } }))}
+                      />
+                      Stop after
+                    </label>
+                    <input
+                      type="number"
+                      className="setting-text"
+                      style={{ width: 68, fontSize: 12, padding: "3px 6px", textAlign: "right" }}
+                      min={1}
+                      value={cfgState.stopBreak.stopAfterAmount}
+                      onChange={(e) => updateCfg((prev) => ({ ...prev, stopBreak: { ...prev.stopBreak, stopAfterAmount: Math.max(1, Number(e.target.value) || 1) } }))}
+                    />
+                    <select
+                      className="sort-select"
+                      value={cfgState.stopBreak.stopAfterUnit}
+                      onChange={(e) => updateCfg((prev) => ({ ...prev, stopBreak: { ...prev.stopBreak, stopAfterUnit: e.target.value as any } }))}
+                    >
+                      <option value="Runs">Runs</option>
+                      <option value="Minutes">Minutes</option>
+                      <option value="Fame">Fame</option>
+                    </select>
+                  </div>
+                  <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                    <span style={{ color: "#cbd5e1" }}>On stop:</span>
+                    <select
+                      className="sort-select"
+                      value={cfgState.stopBreak.onStopAction}
+                      onChange={(e) => updateCfg((prev) => ({ ...prev, stopBreak: { ...prev.stopBreak, onStopAction: e.target.value as any } }))}
+                    >
+                      <option value="Do Nothing">Do Nothing</option>
+                      <option value="Stay in Nexus">Stay in Nexus</option>
+                      <option value="Go to Vault">Go to Vault</option>
+                      <option value="Close Client">Close Client</option>
+                    </select>
+                  </div>
+                </div>
+              </fieldset>
+
+              <fieldset style={{ border: "1px solid rgba(255,255,255,0.12)", borderRadius: 8, padding: "10px 14px 12px", margin: 0, background: "rgba(0,0,0,0.18)" }}>
+                <legend style={{ padding: "0 6px", fontSize: 11.5, fontWeight: 700, color: "var(--kush)" }}>Break settings</legend>
+                <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 7, fontSize: 12, color: "var(--frost)" }}>
+                  <label style={{ display: "inline-flex", alignItems: "center", gap: 7, cursor: "pointer" }}>
+                    <input
+                      type="checkbox"
+                      checked={cfgState.stopBreak.breakEnabled}
+                      onChange={(e) => updateCfg((prev) => ({ ...prev, stopBreak: { ...prev.stopBreak, breakEnabled: e.target.checked } }))}
+                    />
+                    Break after
+                  </label>
+                  <input
+                    type="number"
+                    className="setting-text"
+                    style={{ width: 60, fontSize: 12, padding: "3px 6px", textAlign: "right" }}
+                    min={1}
+                    value={cfgState.stopBreak.breakAfterRuns}
+                    onChange={(e) => updateCfg((prev) => ({ ...prev, stopBreak: { ...prev.stopBreak, breakAfterRuns: Math.max(1, Number(e.target.value) || 1) } }))}
+                  />
+                  <span>run(s) for</span>
+                  <input
+                    type="number"
+                    className="setting-text"
+                    style={{ width: 58, fontSize: 12, padding: "3px 6px", textAlign: "right" }}
+                    min={1}
+                    value={cfgState.stopBreak.breakMinMinutes}
+                    onChange={(e) => updateCfg((prev) => ({ ...prev, stopBreak: { ...prev.stopBreak, breakMinMinutes: Math.max(1, Number(e.target.value) || 1) } }))}
+                  />
+                  <span>to</span>
+                  <input
+                    type="number"
+                    className="setting-text"
+                    style={{ width: 58, fontSize: 12, padding: "3px 6px", textAlign: "right" }}
+                    min={1}
+                    value={cfgState.stopBreak.breakMaxMinutes}
+                    onChange={(e) => updateCfg((prev) => ({ ...prev, stopBreak: { ...prev.stopBreak, breakMaxMinutes: Math.max(1, Number(e.target.value) || 1) } }))}
+                  />
+                  <span>minutes</span>
+                </div>
+              </fieldset>
+            </div>
+          )}
+
+          {cfgTab === "code" && (
+            <div style={{ display: "flex", flexDirection: "column", gap: 8, flex: 1, minHeight: 240 }}>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                {selectedScript && selectedScript.files.length > 1 ? (
+                  <select className="sort-select" style={{ maxWidth: 260 }} value={activeFile} onChange={(e) => loadFile(e.target.value)}>
+                    {selectedScript.files.map((f) => <option key={f} value={f}>{f}</option>)}
+                  </select>
+                ) : (
+                  <input type="text" className="setting-text" style={{ width: 220 }} value={activeFile} onChange={(e) => setActiveFile(e.target.value)} placeholder="script_name.mjs" />
+                )}
+                <div style={{ display: "flex", gap: 6 }}>
+                  <button className={flowMode ? "btn-kush btn-xs" : "btn-ghost-dank btn-xs"} onClick={() => setFlowMode((v) => !v)}>
+                    {flowMode ? "Hide Flow Builder" : "Flow Builder"}
+                  </button>
+                  <button className="btn-ghost-dank btn-xs" onClick={saveScript}>Save File</button>
+                </div>
+              </div>
+              {flowMode && (
+                <div style={{ display: "flex", flexDirection: "column", gap: 6, padding: 8, borderRadius: 6, background: "rgba(0,0,0,0.28)", border: "1px solid var(--line)" }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 11.5 }}>
+                    <strong style={{ color: "var(--kush)" }}>FLOW STEPS</strong>
+                    <div style={{ display: "flex", gap: 6 }}>
+                      <button className="btn-ghost-dank btn-xs" onClick={() => setFlowSteps((s) => [...s, { type: "wait", arg1: "500", arg2: "" }])}>+ Step</button>
+                      <button
+                        className="btn-kush btn-xs"
+                        onClick={() => {
+                          setContent(compileFlowToSdk(flowSteps));
+                          if (!activeFile.endsWith(".mjs") && !activeFile.endsWith(".js")) setActiveFile("flow-script.mjs");
+                          setFlowMode(false);
+                          setStatusMsg("Compiled flow steps into @dankrealm/sdk script");
+                        }}
+                      >
+                        Compile to SDK
+                      </button>
+                    </div>
+                  </div>
+                  {flowSteps.map((step, idx) => (
+                    <div key={idx} style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                      <select
+                        className="sort-select"
+                        value={step.type}
+                        onChange={(e) => setFlowSteps((prev) => prev.map((it, i) => i === idx ? { ...it, type: e.target.value as any } : it))}
+                      >
+                        <option value="walk">Walk To (X, Y)</option>
+                        <option value="portal">Enter Portal</option>
+                        <option value="follow">Follow Player</option>
+                        <option value="tpquest">TP Quest (/pq)</option>
+                        <option value="wait">Wait (ms)</option>
+                        <option value="connect">Connect Server</option>
+                        <option value="onMapChanged">Trigger: On Map Changed</option>
+                        <option value="onHpBelow">Trigger: If HP% Below</option>
+                        <option value="onBagDropped">Trigger: On Bag Dropped</option>
+                      </select>
+                      {step.type !== "tpquest" && (
+                        <input
+                          type="text"
+                          className="setting-text"
+                          style={{ width: 110, fontSize: 11 }}
+                          placeholder={step.type === "walk" ? "X" : step.type === "wait" ? "ms" : "Name / Server"}
+                          value={step.arg1}
+                          onChange={(e) => setFlowSteps((prev) => prev.map((it, i) => i === idx ? { ...it, arg1: e.target.value } : it))}
+                        />
+                      )}
+                      {step.type === "walk" && (
+                        <input
+                          type="text"
+                          className="setting-text"
+                          style={{ width: 80, fontSize: 11 }}
+                          placeholder="Y"
+                          value={step.arg2}
+                          onChange={(e) => setFlowSteps((prev) => prev.map((it, i) => i === idx ? { ...it, arg2: e.target.value } : it))}
+                        />
+                      )}
+                      <button className="btn-ghost-dank btn-xs" style={{ color: "#f87171", marginLeft: "auto" }} onClick={() => setFlowSteps((prev) => prev.filter((_, i) => i !== idx))}>×</button>
+                    </div>
+                  ))}
+                </div>
+              )}
+              <textarea
+                className="dank-scroll"
+                value={content}
+                onChange={(e) => setContent(e.target.value)}
+                style={{ flex: 1, minHeight: 200, background: "rgba(0,0,0,0.28)", color: "var(--frost)", border: "1px solid var(--line)", borderRadius: 8, padding: 10, fontFamily: "monospace", fontSize: 12, resize: "none" }}
+              />
+            </div>
+          )}
+
+          {scriptLogs.length > 0 && (
+            <div style={{ position: "relative", marginTop: 4 }}>
+              <button
+                className="btn-ghost-dank btn-xs"
+                style={{ position: "absolute", top: 4, right: 6, zIndex: 2 }}
+                onClick={() => navigator.clipboard.writeText(scriptLogs.join("\n")).catch(() => {})}
+                title="Copy script console output"
+              >
+                Copy
+              </button>
+              <div className="dank-scroll" style={{ maxHeight: 88, overflowY: "auto", background: "rgba(0,0,0,0.34)", border: "1px solid var(--line)", borderRadius: 6, padding: "6px 8px", fontFamily: "monospace", fontSize: 11, color: "#cbd5e1", lineHeight: 1.4 }}>
+                {scriptLogs.map((l, i) => <div key={i}>{l}</div>)}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Sticky Bottom Action Bar */}
+        <div style={{ padding: "10px 16px", borderTop: "1px solid var(--line)", background: "rgba(0,0,0,0.22)", display: "flex", alignItems: "center", gap: 10 }}>
+          <button
+            className="btn-ghost-dank btn-sm"
+            style={{ color: "#f87171" }}
+            onClick={() => {
+              const reset = buildDefaultScriptConfig(configTabs);
+              setCfgState((prev) => {
+                const next = { ...reset, profiles: prev.profiles, equipmentPresets: prev.equipmentPresets };
+                saveScriptConfig(activeScriptId, next);
+                return next;
+              });
+              setStatusMsg("Reset script config to defaults");
+            }}
+          >
+            Reset to defaults
+          </button>
+          {(scriptStatus || statusMsg) && (
+            <span style={{ fontSize: 11.5, color: "#4ade80", flex: 1, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+              {scriptStatus || statusMsg}
+            </span>
+          )}
+          {!(scriptStatus || statusMsg) && <span style={{ flex: 1 }} />}
+          {scriptRunning ? (
+            <button className="btn-ghost-dank btn-sm btn-stop" style={{ minWidth: 140, fontWeight: 700 }} onClick={onStopScript}>
+              Stop Script
+            </button>
+          ) : (
+            <button
+              className="btn-kush btn-sm"
+              style={{ minWidth: 140, fontWeight: 700 }}
+              onClick={() => onRunScript(selectedScript ?? undefined, activeFile, content, cfgState)}
+            >
+              Start
+            </button>
+          )}
+        </div>
+
         {deleteTarget && (
           <div
             style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.65)", zIndex: 9999, display: "flex", alignItems: "center", justifyContent: "center" }}
@@ -3256,10 +3971,11 @@ export default function App() {
     invoke("set_script_active", { active: false }).catch(() => {});
   }, []);
 
-  const handleRunSelectedScript = useCallback(async (pkg?: ScriptPackageInfo, inlineEntry?: string, inlineCode?: string) => {
+  const handleRunSelectedScript = useCallback(async (pkg?: ScriptPackageInfo, inlineEntry?: string, inlineCode?: string, scriptConfig?: ScriptConfigState) => {
     const target = pkg ?? selectedScript;
     const entry = target?.entry ?? inlineEntry ?? "starter.txt";
     const label = target?.name ?? entry;
+    const resolvedCfg = scriptConfig ?? (target ? loadScriptConfig(target.id, resolveScriptTabs(target.id, target.name, target.configSchema)) : undefined);
     scriptAbortRef.current?.abort();
     const ctrl = new AbortController();
     scriptAbortRef.current = ctrl;
@@ -3276,7 +3992,7 @@ export default function App() {
           setScriptRunning(false);
         }
       },
-    }, scriptSafety, target ? undefined : inlineCode);
+    }, scriptSafety, target ? undefined : inlineCode, resolvedCfg);
   }, [selectedScript, scriptsDir, scriptSafety]);
   const [callouts, setCallouts] = useState<{ caller: string; text: string; ts: number }[]>([]);
 
@@ -3863,6 +4579,8 @@ export default function App() {
                 setScriptSafety={setScriptSafety}
                 onRunScript={handleRunSelectedScript}
                 onStopScript={handleStopSelectedScript}
+                player={player}
+                gameData={gameData}
               />
             )}
             {tab === "settings" && (

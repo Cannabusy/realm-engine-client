@@ -1163,6 +1163,7 @@ struct ScriptPackageInfo {
     entry: String,
     is_package: bool,
     files: Vec<String>,
+    config_schema: Option<serde_json::Value>,
 }
 
 #[tauri::command]
@@ -1180,6 +1181,7 @@ fn list_script_packages(dir: Option<String>) -> Result<Vec<ScriptPackageInfo>, S
                 let mut version = "1.0.0".to_string();
                 let mut entry_file = "index.mjs".to_string();
                 let mut is_pkg = false;
+                let mut config_schema: Option<serde_json::Value> = None;
                 if let Ok(raw) = std::fs::read_to_string(&manifest_path) {
                     if let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw) {
                         is_pkg = true;
@@ -1187,6 +1189,7 @@ fn list_script_packages(dir: Option<String>) -> Result<Vec<ScriptPackageInfo>, S
                         if let Some(s) = val.get("developer").and_then(|v| v.as_str()) { developer = s.to_string(); }
                         if let Some(s) = val.get("version").and_then(|v| v.as_str()) { version = s.to_string(); }
                         if let Some(s) = val.get("entry").and_then(|v| v.as_str()) { entry_file = s.to_string(); }
+                        config_schema = val.get("config").cloned();
                     }
                 }
                 let mut files = Vec::new();
@@ -1209,6 +1212,7 @@ fn list_script_packages(dir: Option<String>) -> Result<Vec<ScriptPackageInfo>, S
                         entry: resolved_entry,
                         is_package: is_pkg,
                         files,
+                        config_schema,
                     });
                 }
             } else if p.is_file() {
@@ -1221,6 +1225,7 @@ fn list_script_packages(dir: Option<String>) -> Result<Vec<ScriptPackageInfo>, S
                     entry: fname.clone(),
                     is_package: false,
                     files: vec![fname],
+                    config_schema: None,
                 });
             }
         }
