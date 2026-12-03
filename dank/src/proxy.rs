@@ -43,6 +43,73 @@ static PACKETS_THIS_SEC: std::sync::atomic::AtomicU32 = std::sync::atomic::Atomi
 static PACKETS_PER_SEC: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 static LAST_PPS_ROLL: Mutex<Option<std::time::Instant>> = Mutex::new(None);
 
+// Lock-free proxy latency histogram (<10, <25, <50, <100, <200, <500, <1000, >=1000 us)
+static LATENCY_BUCKETS: [std::sync::atomic::AtomicU64; 8] = [
+    std::sync::atomic::AtomicU64::new(0),
+    std::sync::atomic::AtomicU64::new(0),
+    std::sync::atomic::AtomicU64::new(0),
+    std::sync::atomic::AtomicU64::new(0),
+    std::sync::atomic::AtomicU64::new(0),
+    std::sync::atomic::AtomicU64::new(0),
+    std::sync::atomic::AtomicU64::new(0),
+    std::sync::atomic::AtomicU64::new(0),
+];
+static S2C_CHUNKS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static C2S_CHUNKS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static S2C_BYTES_IN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static S2C_BYTES_OUT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static LAST_HELLO_AT: Mutex<Option<std::time::Instant>> = Mutex::new(None);
+static LAST_RTT_MS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(60);
+
+pub fn record_packet_latency_us(us: u64) {
+    let idx = if us < 10 {
+        0
+    } else if us < 25 {
+        1
+    } else if us < 50 {
+        2
+    } else if us < 100 {
+        3
+    } else if us < 200 {
+        4
+    } else if us < 500 {
+        5
+    } else if us < 1000 {
+        6
+    } else {
+        7
+    };
+    LATENCY_BUCKETS[idx].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn latency_p50_p99_us() -> (u32, u32) {
+    const BOUNDS: [u32; 8] = [10, 25, 50, 100, 200, 500, 1000, 2000];
+    let counts: [u64; 8] = std::array::from_fn(|i| LATENCY_BUCKETS[i].load(std::sync::atomic::Ordering::Relaxed));
+    let total: u64 = counts.iter().sum();
+    if total == 0 {
+        return (0, 0);
+    }
+    let p50_target = (total + 1) / 2;
+    let p99_target = ((total * 99) + 99) / 100;
+    let mut acc = 0u64;
+    let mut p50 = 0u32;
+    let mut p99 = 0u32;
+    for (i, &c) in counts.iter().enumerate() {
+        acc += c;
+        if p50 == 0 && acc >= p50_target {
+            p50 = BOUNDS[i];
+        }
+        if p99 == 0 && acc >= p99_target {
+            p99 = BOUNDS[i];
+        }
+    }
+    (p50, p99)
+}
+
+pub fn last_rtt_ms() -> u32 {
+    LAST_RTT_MS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 static LAST_STASH_OR_THREAT: Mutex<std::collections::VecDeque<String>> = Mutex::new(std::collections::VecDeque::new());
 
 fn push_recent_threat(entry: String) {
@@ -460,7 +527,12 @@ async fn handle_connection(client: TcpStream, app: AppHandle) -> io::Result<()> 
                 session.plugin_config = s.proxy_plugin_config.clone();
             }
 
+            let t0 = std::time::Instant::now();
             let (out_bytes, events) = session.process_server_chunk(&buf[..n]);
+            record_packet_latency_us(t0.elapsed().as_micros() as u64);
+            S2C_CHUNKS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            S2C_BYTES_IN.fetch_add(n as u64, std::sync::atomic::Ordering::Relaxed);
+            S2C_BYTES_OUT.fetch_add(out_bytes.len() as u64, std::sync::atomic::Ordering::Relaxed);
 
             if !out_bytes.is_empty() {
                 if client_write.write_all(&out_bytes).await.is_err() {
@@ -563,7 +635,10 @@ async fn handle_connection(client: TcpStream, app: AppHandle) -> io::Result<()> 
 
             let (out_bytes, events) = {
                 let mut guard = c2s_writer.lock().await;
+                let t0 = std::time::Instant::now();
                 let (out, ev) = guard.1.process_client_chunk(&buf[..n], killaura_origin, log_client, dump_hex, suppress_player_hit);
+                record_packet_latency_us(t0.elapsed().as_micros() as u64);
+                C2S_CHUNKS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 if !out.is_empty() {
                     if guard.0.write_all(&out).await.is_err() {
                         break;
@@ -977,6 +1052,7 @@ fn process_client_events(
     for event in events {
         match event {
             ParsedEvent::ClientHello => {
+                *LAST_HELLO_AT.lock().unwrap() = Some(std::time::Instant::now());
                 set_connection_phase(ConnectionPhase::Handshake);
                 let s = state.inner.lock().unwrap();
                 if s.dll_connected {
@@ -1204,7 +1280,7 @@ fn process_server_events(
                                     let dodge_active = s.last_sent_features.get("autoDodgeMode").and_then(|v| v.as_i64()).unwrap_or(0) > 0;
                                     let immobilized = (player.effects & 0x0000_2000) != 0 || (player.effects2 & 0x0000_0008) != 0;
                                     let floor_ms: f32 = if !dodge_active || immobilized { 160.0 } else { 95.0 };
-                                    let rtt_ms = s.proxy_plugin_config.auto_nexus_pred_time_ms.min(250) as f32 * 0.25;
+                                    let rtt_ms = last_rtt_ms() as f32;
                                     let jit_horizon = crate::packet_parser::jit_effective_window_ms(floor_ms, rtt_ms, 25.0);
                                     let committed_dmg = compute_predicted_damage(&player, threats, jit_horizon.min(horizon));
                                     crate::packet_parser::PREDICTED_INCOMING_DMG.store(committed_dmg, std::sync::atomic::Ordering::Relaxed);
@@ -1281,6 +1357,10 @@ fn process_server_events(
                     }
                 }
                 *escaped_this_map = false;
+                if let Some(sent_at) = LAST_HELLO_AT.lock().unwrap().take() {
+                    let rtt = sent_at.elapsed().as_millis().clamp(1, 2000) as u32;
+                    LAST_RTT_MS.store(rtt, std::sync::atomic::Ordering::Relaxed);
+                }
                 ACTIVE_AOES.lock().unwrap().clear();
                 let safe_zone = matches!(
                     name.as_str(),

@@ -3772,4 +3772,22 @@ mod tests {
         // Normal JIT deficit (missing 200 >= 60, post-impact 200 <= 320) -> eat!
         assert!(should_jit_eat_hp(600, 800, 40, 400, 100, false));
     }
+
+    #[test]
+    fn perf_smoke_newtick_storm() {
+        let mut session = ProxySession::new();
+        let mut enc = RC4Cipher::new(SERVER_KEY);
+        let t0 = std::time::Instant::now();
+        for i in 0..5_000i32 {
+            // Minimal valid NEWTICK frame: 4-byte length (9) + pkt_id (10) + tick_id (i)
+            let mut frame = Vec::with_capacity(9);
+            frame.extend_from_slice(&9i32.to_be_bytes());
+            frame.push(PKT_NEWTICK);
+            frame.extend_from_slice(&i.to_be_bytes());
+            enc.cipher(&mut frame, 5);
+            let (out, _ev) = session.process_server_chunk(&frame);
+            assert_eq!(out.len(), frame.len());
+        }
+        assert!(t0.elapsed().as_millis() < 500, "5k NEWTICK storm exceeded 500ms budget");
+    }
 }

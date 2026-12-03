@@ -530,17 +530,24 @@ pub struct DebugHealthInfo {
     pub connection_phase: &'static str,
     pub unresolved_classes: Vec<String>,
     pub reconnect_cmd: Option<String>,
+    pub latency_p50_us: u32,
+    pub latency_p99_us: u32,
+    pub rtt_ms: u32,
 }
 
 #[tauri::command]
 fn get_debug_health(state: State<'_, AppState>) -> DebugHealthInfo {
     let s = state.inner.lock().unwrap();
+    let (latency_p50_us, latency_p99_us) = proxy::latency_p50_p99_us();
     DebugHealthInfo {
         packets_per_sec: proxy::packets_per_sec(),
         dll_connected: s.dll_connected,
         connection_phase: proxy::connection_phase(),
         unresolved_classes: s.unresolved_classes.clone(),
         reconnect_cmd: proxy::last_server_cmd(),
+        latency_p50_us,
+        latency_p99_us,
+        rtt_ms: proxy::last_rtt_ms(),
     }
 }
 
