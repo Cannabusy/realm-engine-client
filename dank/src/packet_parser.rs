@@ -626,6 +626,15 @@ const PKT_PLAYERHIT: u8 = 90;
 const PKT_MAPINFO: u8 = 92;
 const PKT_CREATESUCCESS: u8 = 101;
 pub const PKT_ESCAPE: u8 = 105;
+const PKT_TRADEACCEPTED_S2C: u8 = 14;
+const PKT_TRADECHANGED: u8 = 28;
+const PKT_TRADEDONE: u8 = 34;
+const PKT_ACCEPTTRADE: u8 = 36;
+const PKT_TRADESTART: u8 = 86;
+
+pub static LAST_TRADE_CHANGE_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+pub static TRADE_GUARD_ENABLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+pub static TRADE_GUARD_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1500);
 
 // ═══════════════════════════════════════════════════════════════════════════
 // OBJECT TYPE → CLASS NAME
@@ -978,6 +987,8 @@ pub enum ParsedEvent {
     },
     /// Remaining Realm heroes / quests count from S→C REALM_HERO_LEFT_MSG (84).
     RealmHeroesLeft(i32),
+    /// Outbound ACCEPTTRADE blocked during Trade Guard cooldown.
+    TradeGuardBlocked,
 }
 
 /// Upsert an integer stat in a stats list. Returns true if modified.
@@ -1204,7 +1215,7 @@ impl ProxySession {
             let pkt_id = pkt[4];
             let body = &pkt[5..];
 
-            if self.plugin_config.packet_logger_enabled && self.plugin_config.log_server {
+            if self.plugin_config.packet_logger_enabled && self.plugin_config.log_server && (pkt_id != 49 || self.plugin_config.packet_dump_hex) {
                 if self.plugin_config.packet_dump_hex {
                     let (hex, ascii) = format_packet_preview(body);
                     crate::dlog!("[pkt-log S→C] id={} len={} hex=[{}] ascii=\"{}\"", pkt_id, pkt_len, hex, ascii);
@@ -1799,6 +1810,16 @@ impl ProxySession {
             PKT_REALM_HERO_LEFT_MSG if body.len() >= 4 => {
                 let mut r = PacketReader::new(body);
                 events.push(ParsedEvent::RealmHeroesLeft(r.read_i32()));
+            }
+            PKT_TRADECHANGED | PKT_TRADEACCEPTED_S2C | PKT_TRADESTART => {
+                let now_ms = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_millis() as u64)
+                    .unwrap_or(0);
+                LAST_TRADE_CHANGE_MS.store(now_ms, std::sync::atomic::Ordering::Relaxed);
+            }
+            PKT_TRADEDONE => {
+                LAST_TRADE_CHANGE_MS.store(0, std::sync::atomic::Ordering::Relaxed);
             }
             PKT_FAILURE => { /* TODO: handle failure messages */ }
             PKT_ALLYSHOOT | PKT_SHOWEFFECT | PKT_PONG | PKT_USEITEM | PKT_INVENTORYSWAP | PKT_NOTIFICATION | 69 | 114 | 120 | 165 | 169 => {}
@@ -3095,6 +3116,19 @@ impl ClientPacketSession {
                 events.push(ParsedEvent::PlayerHit { bullet_id, owner_id });
                 if suppress_player_hit {
                     continue;
+                }
+            } else if pkt_id == PKT_ACCEPTTRADE {
+                if TRADE_GUARD_ENABLED.load(std::sync::atomic::Ordering::Relaxed) {
+                    let last = LAST_TRADE_CHANGE_MS.load(std::sync::atomic::Ordering::Relaxed);
+                    let cd = TRADE_GUARD_MS.load(std::sync::atomic::Ordering::Relaxed);
+                    let now_ms = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map(|d| d.as_millis() as u64)
+                        .unwrap_or(0);
+                    if last > 0 && now_ms.saturating_sub(last) < cd {
+                        events.push(ParsedEvent::TradeGuardBlocked);
+                        continue;
+                    }
                 }
             } else if pkt_id == PKT_PLAYERSHOOT {
                 if let Some((ox, oy, spoof_player_pos)) = killaura_origin {

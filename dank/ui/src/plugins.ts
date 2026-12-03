@@ -42,9 +42,8 @@ export const PLUGIN_DEFINITIONS: PluginDef[] = [
   // ═══════════════ COMBAT ═══════════════
   {
     id: "auto-aim", name: "Auto Aim", category: "Combat", enabled: true, implType: "dll",
-    description: "Automatically aims at enemies and fires your weapon.",
+    description: "Automatically aims at enemies using your weapon.",
     settings: [
-      { key: "autoFireEnabled", label: "Auto fire weapon", hint: "Automatically fires your weapon while a valid target is acquired.", type: "boolean", default: true },
       { key: "autoAimMode", label: "Aim mode", hint: "Target selection rule: closest to you, highest HP, or closest to your cursor.", type: "select", default: "2", options: ["Closest to player", "Highest HP", "Closest to mouse"] },
       { key: "autoAimPrioritizeBosses", label: "Prioritize bosses", hint: "Locks onto quest/boss targets before regular enemies.", type: "boolean", default: true },
       { key: "autoAimIgnoreWalls", label: "Ignore walls / no-HP-bar", hint: "Skips entities without health bars such as walls and pillars.", type: "boolean", default: true },
@@ -60,11 +59,16 @@ export const PLUGIN_DEFINITIONS: PluginDef[] = [
     ],
   },
   {
+    id: "auto-shoot", name: "Auto Shoot", category: "Combat", enabled: true, implType: "dll",
+    description: "Automatically fires your weapon while a valid target is acquired.",
+    settings: [],
+  },
+  {
     id: "auto-dodge", name: "Auto Dodge", category: "Combat", enabled: false, implType: "dll",
     description: "Automatically dodges incoming projectiles using multiple algorithms.",
     settings: [
-      { key: "autoDodgeMode", label: "Dodge mode", hint: "Selects the active dodge solver. Unified (RE++ x PJDodge) is recommended.", type: "select", default: "7", options: ["Off", "RE-Plus", "RE-Sim (Grid)", "RE-Sim (Quadtree)", "zDodge", "RE++", "PJDodge", "Unified (RE++ x PJDodge)"] },
-      { key: "_ui_capFps60", label: "Cap FPS to 60 while dodging", type: "boolean", default: true },
+      { key: "autoDodgeMode", label: "Dodge mode", hint: "Selects the active dodge solver. Unified (RE++ x PJDodge) runs async and is recommended.", type: "select", default: "7", options: ["Off", "RE-Plus", "RE-Sim (Grid)", "RE-Sim (Quadtree)", "zDodge", "RE++", "PJDodge", "Unified (RE++ x PJDodge)"] },
+      { key: "_ui_capFps60", label: "Cap FPS to 60 while dodging", hint: "Optional 60 FPS cap (leave off for smooth high-refresh monitors).", type: "boolean", default: false },
       { key: "dodgeHitScale", label: "Dodge hitbox scale", type: "range", default: 1, min: 0.5, max: 2, step: 0.05, advanced: true },
       // RE-Plus
       { key: "xdodgeHitScale", label: "Hit scale", type: "range", default: 1, min: 0.5, max: 2, step: 0.05, advanced: true, mode: "RE-Plus" },
@@ -151,7 +155,7 @@ export const PLUGIN_DEFINITIONS: PluginDef[] = [
       { key: "udodgePacketShot", label: "Packet shot dodge", hint: "Includes enemy projectiles parsed from server packets in dodge planning.", type: "boolean", default: true, advanced: true, mode: "Unified (RE++ x PJDodge)" },
       { key: "udodgeEnemyStandoff", label: "Enemy standoff", type: "range", default: 1, min: 0, max: 5, step: 0.25, advanced: true, mode: "Unified (RE++ x PJDodge)" },
       { key: "udodgeDrawPath", label: "Draw path", type: "boolean", default: true, advanced: true, mode: "Unified (RE++ x PJDodge)" },
-      { key: "udodgeDebugOverlay", label: "Debug overlay", type: "boolean", default: true, mode: "Unified (RE++ x PJDodge)" },
+      { key: "udodgeDebugOverlay", label: "Debug overlay", type: "boolean", default: false, mode: "Unified (RE++ x PJDodge)" },
     ],
   },
   {
@@ -430,6 +434,13 @@ export const PLUGIN_DEFINITIONS: PluginDef[] = [
     id: "auto-recon", name: "Auto Recon", category: "Utility", enabled: false, implType: "proxy",
     description: "Automatically rejoin your last dungeon after Auto-Nexus (or use /recon).",
     settings: [],
+  },
+  {
+    id: "trade-guard", name: "Trade Guard", category: "Utility", enabled: true, implType: "proxy",
+    description: "Protects against rapid trade-offer swaps with a 1.5s accept cooldown (never auto-cancels).",
+    settings: [
+      { key: "_ui_tradeGuardMs", label: "Confirm cooldown (ms)", hint: "Blocks accidental trade accept for this duration after partner changes offer.", type: "range", default: 1500, min: 500, max: 4000, step: 250 },
+    ],
   },
   {
     id: "chat-filter", name: "Chat Filter", category: "Utility", enabled: true, implType: "proxy",

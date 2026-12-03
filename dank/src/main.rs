@@ -282,6 +282,60 @@ fn reconnect_last_dungeon(state: State<'_, AppState>) -> Result<String, String> 
 }
 
 #[tauri::command]
+fn walk_and_enter_portal(object_id: i32, x: f32, y: f32, app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
+    let cur_pos = {
+        let mut s = state.inner.lock().unwrap();
+        s.walking_to_bag = false;
+        let pos = s.proxy_player.as_ref().map(|p| (p.x, p.y, p.map_name.clone()));
+        let dist = pos.as_ref().map(|(px, py, _)| (px - x).hypot(py - y)).unwrap_or(999.0);
+        if dist <= 1.35 {
+            drop(s);
+            proxy::queue_chat_command(format!("/enterid {object_id}"));
+            return Ok(());
+        }
+        if let Some(bridge) = &s.bridge {
+            let _ = bridge.send_feature_value("walkTargetX", &serde_json::json!(x));
+            let _ = bridge.send_feature_value("walkTargetY", &serde_json::json!(y));
+            let _ = bridge.send_feature_value("walkTargetActive", &serde_json::json!(true));
+        } else {
+            return Err("DLL bridge not connected".into());
+        }
+        pos.map(|(_, _, m)| m).unwrap_or_default()
+    };
+
+    AUTO_ENTER_PORTAL_ID.store(-1, std::sync::atomic::Ordering::Relaxed);
+    std::thread::spawn(move || {
+        let start = std::time::Instant::now();
+        while start.elapsed().as_secs() < 18 {
+            std::thread::sleep(std::time::Duration::from_millis(120));
+            let Some(st) = app.try_state::<AppState>() else { break };
+            let s = st.inner.lock().unwrap();
+            let Some(ref p) = s.proxy_player else { break };
+            if !cur_pos.is_empty() && p.map_name != cur_pos {
+                break;
+            }
+            if (p.x - x).hypot(p.y - y) <= 1.35 {
+                if let Some(bridge) = &s.bridge {
+                    let _ = bridge.send_feature_value("walkTargetActive", &serde_json::json!(false));
+                }
+                drop(s);
+                for _ in 0..8 {
+                    proxy::queue_chat_command(format!("/enterid {object_id}"));
+                    std::thread::sleep(std::time::Duration::from_millis(320));
+                    if let Some(st2) = app.try_state::<AppState>() {
+                        if st2.inner.lock().unwrap().proxy_player.as_ref().is_some_and(|p2| !cur_pos.is_empty() && p2.map_name != cur_pos) {
+                            break;
+                        }
+                    }
+                }
+                break;
+            }
+        }
+    });
+    Ok(())
+}
+
+#[tauri::command]
 fn walk_to_portal(x: f32, y: f32, state: State<'_, AppState>) -> Result<(), String> {
     let mut s = state.inner.lock().unwrap();
     s.walking_to_bag = false;
@@ -718,6 +772,13 @@ pub fn apply_proxy_plugin_kv(s: &mut Inner, key: &str, value: &serde_json::Value
         "_ui_bootsOnGroundGuard" => config.boots_on_ground_guard = value.as_bool().unwrap_or(false),
         "_ui_bossPhaseAlerts"   => config.boss_phase_alerts = value.as_bool().unwrap_or(true),
         "_ui_holdSlowWalkEnabled" | "_ui_holdSlowWalkMult" | "_ui_defaultServer" | "_ui_blockIpLeak" | "_ui_autoCallPortals" | "_ui_autoTpFilter" => {}
+        "_ui_tradeGuardEnabled" => {
+            packet_parser::TRADE_GUARD_ENABLED.store(value.as_bool().unwrap_or(true), std::sync::atomic::Ordering::Relaxed);
+        }
+        "_ui_tradeGuardMs" => {
+            let ms = value.as_i64().unwrap_or(1500).clamp(250, 5000) as u64;
+            packet_parser::TRADE_GUARD_MS.store(ms, std::sync::atomic::Ordering::Relaxed);
+        }
         "_ui_lootUts"           => config.loot_uts = value.as_bool().unwrap_or(true),
         "_ui_lootSts"           => config.loot_sts = value.as_bool().unwrap_or(true),
         "_ui_bigPortals"        => config.big_portals = value.as_bool().unwrap_or(false),
@@ -1413,6 +1474,7 @@ fn main() {
             sync_ui_keybind,
             reconnect_last_dungeon,
             walk_to_portal,
+            walk_and_enter_portal,
             clear_walk_target,
             set_script_active,
             get_script_snapshot,

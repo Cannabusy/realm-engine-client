@@ -1015,8 +1015,8 @@ function HomeTab({
                         </button>
                         <button
                           className="btn-kush btn-xs"
-                          onClick={() => invoke("send_chat_command", { command: `/enterid ${p.objectId}` }).catch(() => {})}
-                          title="Send USEPORTAL (47) to enter portal"
+                          onClick={() => invoke("walk_and_enter_portal", { objectId: p.objectId, x: p.x, y: p.y }).catch(() => {})}
+                          title="Walk to portal via A* and enter automatically"
                         >
                           Enter
                         </button>
@@ -2557,10 +2557,12 @@ function syncPluginToBackend(plugin: PluginDef, vals: Record<string, any>) {
 
   // Send all non-_ui_ settings first when enabled, or force off when disabled
   if (plugin.id === "auto-dodge") {
-    const mode = Number(v("autoDodgeMode", 0));
+    const mode = Number(v("autoDodgeMode", 7));
     sendDllSetting(plugin.id, "autoDodgeMode", on ? mode : 0);
-    if (v("_ui_capFps60", true)) {
+    if (v("_ui_capFps60", false)) {
       sendDllSetting(plugin.id, "targetFrameRate", on && mode > 0 ? 60 : -1);
+    } else {
+      sendDllSetting(plugin.id, "targetFrameRate", -1);
     }
     if (on) {
       for (const s of plugin.settings) {
@@ -2596,6 +2598,15 @@ function syncPluginToBackend(plugin: PluginDef, vals: Record<string, any>) {
     return;
   }
 
+  if (plugin.id === "auto-shoot") {
+    sendDllSetting("auto-aim", "autoFireEnabled", on);
+    return;
+  }
+  if (plugin.id === "trade-guard") {
+    sendProxySetting("_ui_tradeGuardEnabled", on);
+    if (on) sendProxySetting("_ui_tradeGuardMs", Number(v("_ui_tradeGuardMs", 1500)));
+    return;
+  }
   if (plugin.id === "hitless") {
     sendProxySetting("_ui_suppressPlayerHit", on);
     return;
@@ -2849,7 +2860,7 @@ export default function App() {
 
   const [plugins, setPlugins] = useState<PluginDef[]>(() => PLUGIN_DEFINITIONS.map((p) => ({ ...p })));
   const [pluginValues, setPluginValues] = useState<Record<string, any>>(buildDefaultPluginValues);
-  const [favorites, setFavorites] = useState<Set<string>>(() => new Set(["auto-nexus", "auto-eat", "auto-aim", "anti-debuffs", "chat-filter", "auto-dodge"]));
+  const [favorites, setFavorites] = useState<Set<string>>(() => new Set(["auto-nexus", "auto-eat", "auto-aim", "auto-shoot", "anti-debuffs", "chat-filter", "auto-dodge"]));
   const configLoadedRef = useRef(false);
   const saveTimerRef = useRef<number | null>(null);
 
@@ -3073,9 +3084,9 @@ export default function App() {
         if (p.id !== id) return p;
         const nextEnabled = !p.enabled;
         const updated = { ...p, enabled: nextEnabled };
-        // If auto-dodge is toggled ON while mode is 0 (Off), default to RE-Plus (1)
+        // If auto-dodge is toggled ON while mode is 0 (Off), default to Unified (7)
         if (id === "auto-dodge" && nextEnabled && Number(pluginValues["auto-dodge.autoDodgeMode"] ?? 0) === 0) {
-          const nextVals = { ...pluginValues, "auto-dodge.autoDodgeMode": 1 };
+          const nextVals = { ...pluginValues, "auto-dodge.autoDodgeMode": 7 };
           setPluginValues(nextVals);
           syncPluginToBackend(updated, nextVals);
         } else {

@@ -464,6 +464,7 @@ fn is_safe_zone_map(map_name: &str) -> bool {
 enum ClientChatCmd {
     Command(String),
     BlockedIpLeak,
+    TradeGuardBlocked,
 }
 
 fn resolve_server_ip(input: &str) -> Option<(&'static str, &'static str)> {
@@ -501,6 +502,10 @@ async fn handle_client_chat_cmd(
     match cmd {
         ClientChatCmd::BlockedIpLeak => {
             let pkt = send_local(session, "Blocked sending IPv4 address in public chat.");
+            return client_write.write_all(&pkt).await.is_ok();
+        }
+        ClientChatCmd::TradeGuardBlocked => {
+            let pkt = send_local(session, "Trade Guard: offer just changed — wait 1.5s to confirm.");
             return client_write.write_all(&pkt).await.is_ok();
         }
         ClientChatCmd::Command(raw) => {
@@ -772,6 +777,9 @@ fn process_client_events(
             }
             ParsedEvent::BlockedIpLeak => {
                 let _ = chat_tx.send(ClientChatCmd::BlockedIpLeak);
+            }
+            ParsedEvent::TradeGuardBlocked => {
+                let _ = chat_tx.send(ClientChatCmd::TradeGuardBlocked);
             }
             ParsedEvent::PlayerHit { .. } => {}
             _ => {}
@@ -1241,7 +1249,8 @@ fn process_server_events(
             ParsedEvent::ClientHello
             | ParsedEvent::PlayerHit { .. }
             | ParsedEvent::ChatCommand(_)
-            | ParsedEvent::BlockedIpLeak => {}
+            | ParsedEvent::BlockedIpLeak
+            | ParsedEvent::TradeGuardBlocked => {}
             ParsedEvent::RealmHeroesLeft(count) => {
                 let _ = app.emit("realm-heroes-left", *count);
             }
