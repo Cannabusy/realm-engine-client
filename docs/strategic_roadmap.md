@@ -5,7 +5,7 @@
 - **UI & Schema:** `FeatureRegistry` (`feature_registry.rs`), `Guided` / `Standard` / `Expert` progressive disclosure tiers in `PluginsTab`.
 - **Combat & Dodge:** Auto Aim, Auto Shoot (`auto-shoot`), Auto-Ability with danger-tier MP reserve & dynamic MP/CD learner, 7 Auto-Dodge engines (`Unified` `mode=7` default + `24`-tile broad-phase tracking), Universal `Draw proj predictions` + lethal magenta shot highlight (`TestTAB.cpp`), Endgame Callouts + `INVULN / COUNTER` HUD banner.
 - **Loot & Progression:** Priority-ranked Auto-Loot + White-Bag / Needed-Pot Rescue Swap, Smart Stat-Pot Looter (`onlyNeededStatPots`), live `6/8` & `8/8` Pots-to-Max on `HomeTab`, Tinkerer `3x1` counter, `/orgbp` backpack organizer, Boss-Split DPS + Soulbound indicator + Boss HP% phase alerts, Realm Closure / Oryx Shake alerts, and Zero-Credential Passive Account/Stash Cache (`stash_cache.json`).
-- **Portals, Navigation & `@dankrealm/sdk`:** `walk_and_enter_portal` A* auto-entry, Portal expiry countdowns, Auto-TP presets, **Triage-Ranked `/pq`** (`HP% / (1 + dist)`), Safe-TP & Boots-on-the-Ground guards (`teleport`), `portal-tools`, `dungeon-tp`, `connect-tools`, `ping-watcher`, Hold-to-Slow-Walk (`Shift`), Map-Based Profile Auto-Switcher, and `@dankrealm/sdk` (`Dank`) with `events` (`onBagDropped`, `onPortalSpawned`, `onQuestChanged`, `onMapChanged`), `questBossState`, `survivalBudget`, `tactical.autoScaleDodge`, and Safety Guards.
+- **Portals, Navigation & `@dankrealm/sdk`:** `walk_and_enter_portal` A* auto-entry, Portal expiry countdowns, Auto-TP presets, **Triage-Ranked `/pq`** (`HP% / (1 + dist)`), Safe-TP & Boots-on-the-Ground guards (`teleport`), `portal-tools`, `dungeon-tp`, `connect-tools`, `ping-watcher`, Hold-to-Slow-Walk (`Shift`), Map-Based Profile Auto-Switcher, **RealmDeck Tracker** (`REALM DECK` in `HomeTab` with 1-click `/goto <ip>`), **No-Code Flow-Step Builder** (`ScriptsTab` -> `@dankrealm/sdk` `.mjs`), **Launch Args Profiler** (`-nolog -screen-quality Fastest` in `SettingsTab`), and `@dankrealm/sdk` (`Dank`) with `events` (`onBagDropped`, `onPortalSpawned`, `onQuestChanged`, `onMapChanged`), `questBossState`, `survivalBudget`, `tactical.autoScaleDodge`, and Safety Guards.
 
 ---
 
@@ -17,6 +17,10 @@
    - **Corridor-Safe Multi-Beat Dodge (`B2.2`) + Dodge Telemetry HUD (`A14`):** Multi-phase lookahead preventing corner-traps + per-engine score telemetry in `Debug`.
    - **Target-Lock Hysteresis (`B1.1`) & Ability-Dodge Integration (`B2.4`):** Sticky target locking + defensive ability casting when movement lanes are boxed in.
    - **Latency-Aware Safety Degradation (`A11`) & Persistent `/recon` (`B6.1`):** Scale Auto-Nexus pad on RTT spikes and persist `last_dungeon_reconnect` across restarts.
-3. **Live-Capture / In-Game Verification Queue:**
+3. **Three-Way Feature Audit Delta & Security:**
+   - **RealmDeck External Observer & O3/Queue-Skip Signals:** Optional read-only realm-call / queue-skip indicator layered onto `RealmDeck` without compromising MITM isolation.
+   - **Community Script/Plugin URL Manifest:** Signed/curated local import of `@dankrealm/sdk` script packs from URL manifests with sandboxed permissions.
+   - **Local-Only Credential Guarantee & Steam Verification:** Device-token / multi-account switcher (`4.3`) stays strictly encrypted on-disk (`%LOCALAPPDATA%/DankRealm`, zero external auth relays), plus Steam launcher session token verification.
+4. **Live-Capture / In-Game Verification Queue:**
    - **Show Full Map (`NoFog`)** (`MiniMapManager::MarkDiscovered` / `DPEKMAGGJCD`).
    - **Lost Halls Real-Pot Tracker**, **Vault Chest Auto-Organizer**, **`INVDROP` Auto-Drop Junk**, and **Dungeon Modifier / Daily Mission / Exaltation / Enchantment** live hooks.

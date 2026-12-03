@@ -187,6 +187,7 @@ async fn launch_game(
     app: AppHandle,
     state: State<'_, AppState>,
     launcher_type: Option<String>,
+    optimized_args: Option<bool>,
 ) -> Result<StatusPayload, String> {
     // 0. Guard against re-launching or re-injecting while the game is already running
     {
@@ -240,9 +241,12 @@ async fn launch_game(
 
         let _ = app.emit("launch-progress", "Opening RotMG Exalt Launcher…");
         let launcher_dir = launcher.parent().unwrap_or(&game_dir);
-        std::process::Command::new(&launcher)
-            .current_dir(launcher_dir)
-            .spawn()
+        let mut cmd = std::process::Command::new(&launcher);
+        cmd.current_dir(launcher_dir);
+        if optimized_args.unwrap_or(false) {
+            cmd.args(["-nolog", "-screen-quality", "Fastest"]);
+        }
+        cmd.spawn()
             .map_err(|e| format!("Failed to start launcher: {e}"))?;
 
         let _ = app.emit("launch-progress", "Launcher opened — waiting for RotMG Exalt.exe…");
@@ -510,6 +514,11 @@ fn get_debug_health(state: State<'_, AppState>) -> DebugHealthInfo {
         unresolved_classes: s.unresolved_classes.clone(),
         reconnect_cmd: proxy::last_server_cmd(),
     }
+}
+
+#[tauri::command]
+fn get_realm_deck() -> Vec<proxy::RealmDeckEntry> {
+    proxy::get_realm_deck()
 }
 
 #[tauri::command]
@@ -1537,6 +1546,7 @@ fn main() {
             get_script_snapshot,
             get_stash_cache,
             get_debug_health,
+            get_realm_deck,
             get_feature_registry,
             export_diagnostic_bundle,
             trigger_escape_now,

@@ -51,6 +51,53 @@ fn dump_recent_threats(tag: &str, hp: i32, max_hp: i32, x: f32, y: f32, map: &st
     }
 }
 
+#[derive(serde::Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct RealmDeckEntry {
+    pub key: String,
+    pub server_ip: String,
+    pub realm_name: String,
+    pub heroes_left: Option<i32>,
+    pub oryx_shaking: bool,
+    pub closed: bool,
+    pub last_event: String,
+    pub updated_at_ms: u64,
+}
+
+static REALM_DECK: Mutex<std::collections::BTreeMap<String, RealmDeckEntry>> = Mutex::new(std::collections::BTreeMap::new());
+static CURRENT_REALM_KEY: Mutex<Option<String>> = Mutex::new(None);
+
+pub fn get_realm_deck() -> Vec<RealmDeckEntry> {
+    let now_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0);
+    let mut deck = REALM_DECK.lock().unwrap();
+    deck.retain(|_, v| now_ms.saturating_sub(v.updated_at_ms) <= 900_000);
+    let mut list: Vec<RealmDeckEntry> = deck.values().cloned().collect();
+    list.sort_by(|a, b| b.updated_at_ms.cmp(&a.updated_at_ms));
+    list
+}
+
+fn update_realm_deck_current(app: &AppHandle, f: impl FnOnce(&mut RealmDeckEntry)) {
+    let key_opt = CURRENT_REALM_KEY.lock().unwrap().clone();
+    let Some(key) = key_opt else { return };
+    let snapshot = {
+        let mut deck = REALM_DECK.lock().unwrap();
+        if let Some(entry) = deck.get_mut(&key) {
+            f(entry);
+            entry.updated_at_ms = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_millis() as u64)
+                .unwrap_or(0);
+        }
+        let mut list: Vec<RealmDeckEntry> = deck.values().cloned().collect();
+        list.sort_by(|a, b| b.updated_at_ms.cmp(&a.updated_at_ms));
+        list
+    };
+    let _ = app.emit("realm-deck-update", &snapshot);
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub enum ConnectionPhase {
@@ -1156,10 +1203,37 @@ fn process_server_events(
                 );
                 if name == "Nexus" {
                     set_connection_phase(ConnectionPhase::Nexus);
+                    *CURRENT_REALM_KEY.lock().unwrap() = None;
                 } else if name.to_ascii_lowercase().contains("realm") {
                     set_connection_phase(ConnectionPhase::Realm);
+                    let ip = LAST_REAL_SERVER.lock().unwrap().as_ref().map(|(h, _)| h.clone()).unwrap_or_default();
+                    let key = format!("{ip}|{name}");
+                    *CURRENT_REALM_KEY.lock().unwrap() = Some(key.clone());
+                    let now_ms = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map(|d| d.as_millis() as u64)
+                        .unwrap_or(0);
+                    let snapshot = {
+                        let mut deck = REALM_DECK.lock().unwrap();
+                        let entry = deck.entry(key.clone()).or_insert_with(|| RealmDeckEntry {
+                            key,
+                            server_ip: ip.clone(),
+                            realm_name: name.clone(),
+                            heroes_left: None,
+                            oryx_shaking: false,
+                            closed: false,
+                            last_event: "Entered Realm".to_string(),
+                            updated_at_ms: now_ms,
+                        });
+                        entry.updated_at_ms = now_ms;
+                        let mut list: Vec<RealmDeckEntry> = deck.values().cloned().collect();
+                        list.sort_by(|a, b| b.updated_at_ms.cmp(&a.updated_at_ms));
+                        list
+                    };
+                    let _ = app.emit("realm-deck-update", &snapshot);
                 } else if !safe_zone {
                     set_connection_phase(ConnectionPhase::Dungeon);
+                    *CURRENT_REALM_KEY.lock().unwrap() = None;
                 }
                 if !safe_zone {
                     let mut recon_guard = LAST_DUNGEON_RECONNECT.lock().unwrap();
@@ -1274,6 +1348,11 @@ fn process_server_events(
                     || lower.contains("earthquake")
                 {
                     let kind = if lower.contains("closed this realm") { "realm_closed" } else { "oryx_shake" };
+                    update_realm_deck_current(app, |e| {
+                        if kind == "realm_closed" { e.closed = true; }
+                        e.oryx_shaking = true;
+                        e.last_event = text.clone();
+                    });
                     let _ = app.emit("realm-alert", serde_json::json!({
                         "kind": kind,
                         "speaker": name,
@@ -1364,6 +1443,9 @@ fn process_server_events(
             | ParsedEvent::BlockedIpLeak
             | ParsedEvent::TradeGuardBlocked => {}
             ParsedEvent::RealmHeroesLeft(count) => {
+                update_realm_deck_current(app, |e| {
+                    e.heroes_left = Some(*count);
+                });
                 let _ = app.emit("realm-heroes-left", *count);
             }
         }

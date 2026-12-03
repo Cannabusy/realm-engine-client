@@ -621,6 +621,17 @@ interface PortalInfo {
   distance: number;
 }
 
+interface RealmDeckEntry {
+  key: string;
+  serverIp: string;
+  realmName: string;
+  heroesLeft?: number;
+  oryxShaking: boolean;
+  closed: boolean;
+  lastEvent: string;
+  updatedAtMs: number;
+}
+
 interface ScriptPackageInfo {
   id: string;
   name: string;
@@ -643,7 +654,7 @@ function PortalCountdown({ seenAt, name }: { seenAt: number; name: string }) {
 }
 
 function HomeTab({
-  player, updater, accounts, gameData, portals,
+  player, updater, accounts, gameData, portals, realmDeck,
   callouts, autoTpEnabled, setAutoTpEnabled, autoTpFilter, setAutoTpFilter,
   selectedScript, scriptRunning, onRunScript, onStopScript, onOpenScripts,
   whiteBagCount, soulboundDmg, realmAlert, lootNotifs,
@@ -654,6 +665,7 @@ function HomeTab({
   accounts: AccountInfo[];
   gameData: GameData | null;
   portals: PortalInfo[];
+  realmDeck: RealmDeckEntry[];
   callouts: { caller: string; text: string; ts: number }[];
   autoTpEnabled: boolean;
   setAutoTpEnabled: (v: boolean) => void;
@@ -1024,6 +1036,34 @@ function HomeTab({
                       </div>
                     );
                   })}
+              </div>
+            </div>
+          )}
+
+          {realmDeck.length > 0 && (
+            <div className="card">
+              <div className="card-hdr">
+                <span className="card-label">REALM DECK ({realmDeck.length})</span>
+                <span style={{ fontSize: 10.5, color: "var(--mute)" }}>Observed realms</span>
+              </div>
+              <div className="accounts-roster dank-scroll" style={{ maxHeight: 150 }}>
+                {realmDeck.map((r) => (
+                  <div key={r.key} className="account-row" style={{ gap: 6, borderColor: r.oryxShaking || r.closed ? "rgba(250,204,21,0.35)" : undefined }}>
+                    <span className="account-label" style={{ color: r.closed ? "#fde047" : undefined }} title={r.lastEvent}>
+                      {r.realmName || r.serverIp}
+                    </span>
+                    <span className="account-method" style={{ marginLeft: "auto" }}>
+                      {r.closed ? "CLOSED" : r.oryxShaking ? "SHAKE" : r.heroesLeft !== undefined ? `${r.heroesLeft} left` : "LIVE"}
+                    </span>
+                    <button
+                      className="btn-kush btn-xs"
+                      onClick={() => invoke("send_proxy_command", { command: `/goto ${r.serverIp}` }).catch(() => {})}
+                      title={`Direct connect to ${r.serverIp}`}
+                    >
+                      Connect
+                    </button>
+                  </div>
+                ))}
               </div>
             </div>
           )}
@@ -2143,6 +2183,23 @@ function ScriptsTab({
   const [activeFile, setActiveFile] = useState("starter.txt");
   const [content, setContent] = useState("// DankRealm Local Automation Script\n// One command per line: /loc, /recon, /con USEast, /tp <name>, walk <x> <y>\n/loc\n");
   const [statusMsg, setStatusMsg] = useState("");
+  const [flowMode, setFlowMode] = useState(false);
+  const [flowSteps, setFlowSteps] = useState<Array<{ type: "walk" | "portal" | "follow" | "tpquest" | "wait" | "connect"; arg1: string; arg2: string }>>([
+    { type: "tpquest", arg1: "", arg2: "" },
+    { type: "wait", arg1: "1200", arg2: "" },
+  ]);
+
+  const compileFlowToSdk = (steps: typeof flowSteps) => {
+    const lines = steps.map((s) => {
+      if (s.type === "walk") return `  await dank.move.walkTo(${Number(s.arg1) || 100}, ${Number(s.arg2) || 100});`;
+      if (s.type === "portal") return `  await dank.world.enterPortal(${JSON.stringify(s.arg1 || "Realm")});`;
+      if (s.type === "follow") return `  await dank.world.follow(${JSON.stringify(s.arg1 || "")});`;
+      if (s.type === "tpquest") return `  await dank.command("/pq");`;
+      if (s.type === "wait") return `  await dank.sleep(${Math.max(50, Number(s.arg1) || 500)});`;
+      return `  await dank.command(${JSON.stringify(`/con ${s.arg1 || "USEast"}`)});`;
+    });
+    return `import { Dank } from '@dankrealm/sdk';\n\nexport default async function (dank) {\n${lines.join("\n")}\n}\n`;
+  };
 
   const refresh = useCallback((overrideDir?: string) => {
     const dir = (overrideDir !== undefined ? overrideDir : scriptsDir).trim() || null;
@@ -2278,6 +2335,9 @@ function ScriptsTab({
             )}
           </div>
           <div style={{ display: "flex", gap: 6 }}>
+            <button className={flowMode ? "btn-kush btn-sm" : "btn-ghost-dank btn-sm"} onClick={() => setFlowMode((v) => !v)}>
+              {flowMode ? "Code View" : "Flow Builder"}
+            </button>
             <button className="btn-ghost-dank btn-sm" onClick={createNewScript}>+ New</button>
             <button className="btn-ghost-dank btn-sm" onClick={saveScript}>Save</button>
             {scriptRunning ? (
@@ -2287,6 +2347,64 @@ function ScriptsTab({
             )}
           </div>
         </div>
+        {flowMode && (
+          <div style={{ display: "flex", flexDirection: "column", gap: 6, padding: 8, borderRadius: 6, background: "rgba(0,0,0,0.28)", border: "1px solid var(--line)" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 11.5 }}>
+              <strong style={{ color: "var(--kush)" }}>NO-CODE FLOW STEPS</strong>
+              <div style={{ display: "flex", gap: 6 }}>
+                <button className="btn-ghost-dank btn-xs" onClick={() => setFlowSteps((s) => [...s, { type: "wait", arg1: "500", arg2: "" }])}>+ Step</button>
+                <button
+                  className="btn-kush btn-xs"
+                  onClick={() => {
+                    setContent(compileFlowToSdk(flowSteps));
+                    if (!activeFile.endsWith(".mjs") && !activeFile.endsWith(".js")) setActiveFile("flow-script.mjs");
+                    setFlowMode(false);
+                    setStatusMsg("Compiled flow steps into @dankrealm/sdk script");
+                  }}
+                >
+                  Compile to SDK
+                </button>
+              </div>
+            </div>
+            {flowSteps.map((step, idx) => (
+              <div key={idx} style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                <select
+                  className="sort-select"
+                  value={step.type}
+                  onChange={(e) => setFlowSteps((prev) => prev.map((it, i) => i === idx ? { ...it, type: e.target.value as any } : it))}
+                >
+                  <option value="walk">Walk To (X, Y)</option>
+                  <option value="portal">Enter Portal</option>
+                  <option value="follow">Follow Player</option>
+                  <option value="tpquest">TP Quest (/pq)</option>
+                  <option value="wait">Wait (ms)</option>
+                  <option value="connect">Connect Server</option>
+                </select>
+                {step.type !== "tpquest" && (
+                  <input
+                    type="text"
+                    className="setting-text"
+                    style={{ width: 110, fontSize: 11 }}
+                    placeholder={step.type === "walk" ? "X" : step.type === "wait" ? "ms" : "Name / Server"}
+                    value={step.arg1}
+                    onChange={(e) => setFlowSteps((prev) => prev.map((it, i) => i === idx ? { ...it, arg1: e.target.value } : it))}
+                  />
+                )}
+                {step.type === "walk" && (
+                  <input
+                    type="text"
+                    className="setting-text"
+                    style={{ width: 80, fontSize: 11 }}
+                    placeholder="Y"
+                    value={step.arg2}
+                    onChange={(e) => setFlowSteps((prev) => prev.map((it, i) => i === idx ? { ...it, arg2: e.target.value } : it))}
+                  />
+                )}
+                <button className="btn-ghost-dank btn-xs" style={{ color: "#f87171", marginLeft: "auto" }} onClick={() => setFlowSteps((prev) => prev.filter((_, i) => i !== idx))}>×</button>
+              </div>
+            ))}
+          </div>
+        )}
         <div style={{ display: "flex", flexWrap: "wrap", gap: 12, alignItems: "center", fontSize: 11.5, color: "#9aa5b5", padding: "5px 8px", borderRadius: 6, background: "rgba(0,0,0,0.22)", border: "1px solid var(--line)" }}>
           <strong style={{ color: "var(--kush)" }}>SAFETY GUARDS:</strong>
           <label style={{ display: "flex", alignItems: "center", gap: 5 }}>
@@ -2352,6 +2470,7 @@ function SettingsTab({
   const [strain, setStrain] = useState(() => document.documentElement.getAttribute("data-strain") ?? "og");
   const [winHotkey, setWinHotkey] = useState(() => localStorage.getItem("dank_window_hotkey") || "");
   const [capturingWinKey, setCapturingWinKey] = useState(false);
+  const [optimizedLaunch, setOptimizedLaunch] = useState(() => localStorage.getItem("dank_optimized_launch") === "1");
   const [profileName, setProfileName] = useState("Default");
   const [profiles, setProfiles] = useState<Record<string, string>>(() => {
     try { return JSON.parse(localStorage.getItem("dank_profiles_v1") || "{}"); } catch { return {}; }
@@ -2460,6 +2579,20 @@ function SettingsTab({
           <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, color: "#cbd5e1", cursor: "pointer" }}>
             <input type="checkbox" checked={mapAutoProfile} onChange={(e) => setMapAutoProfile(e.target.checked)} />
             Auto-enable Anti-Lag &amp; Unified Dodge in endgame dungeons
+          </label>
+        </SettingRow>
+        <SettingRow label="Optimized launcher args" hint="Passes -nolog -screen-quality Fastest to RotMG Exalt when launching.">
+          <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, color: "#cbd5e1", cursor: "pointer" }}>
+            <input
+              type="checkbox"
+              checked={optimizedLaunch}
+              onChange={(e) => {
+                const v = e.target.checked;
+                setOptimizedLaunch(v);
+                try { localStorage.setItem("dank_optimized_launch", v ? "1" : "0"); } catch {}
+              }}
+            />
+            Low-overhead launch flags (-nolog -screen-quality Fastest)
           </label>
         </SettingRow>
       </div>
@@ -2800,6 +2933,7 @@ export default function App() {
   const [bossPhaseAlert, setBossPhaseAlert] = useState<{ bossName: string; pct: number; threshold: number; ts: number } | null>(null);
   const [realmTimeline, setRealmTimeline] = useState<{ text: string; ts: number }[]>([]);
   const [tinkererPots, setTinkererPots] = useState<Record<string, number>>({});
+  const [realmDeck, setRealmDeck] = useState<RealmDeckEntry[]>([]);
   const lastAutoTpRef = useRef<Record<string, number>>({});
   const [mapAutoProfile, setMapAutoProfile] = useState(() => localStorage.getItem("dank_map_auto_profile") === "1");
   const calledPortalsRef = useRef<Set<number>>(new Set());
@@ -2878,12 +3012,17 @@ export default function App() {
         setTinkererPots((prev) => ({ ...prev, [stat]: (prev[stat] ?? 0) + 1 }));
       }
     });
+    invoke<RealmDeckEntry[]>("get_realm_deck").then((list) => setRealmDeck(list ?? [])).catch(() => {});
+    const u6 = listen<RealmDeckEntry[]>("realm-deck-update", (ev) => {
+      setRealmDeck(ev.payload ?? []);
+    });
     return () => {
       u1.then((fn) => fn());
       u2.then((fn) => fn());
       u3.then((fn) => fn());
       u4.then((fn) => fn());
       u5.then((fn) => fn());
+      u6.then((fn) => fn());
     };
   }, []);
   const [updater, setUpdater] = useState<GameUpdaterState>(DEFAULT_UPDATER);
@@ -3268,7 +3407,8 @@ export default function App() {
     if (status.gameRunning) return;
     try {
       await invoke("find_game");
-      await invoke("launch_game", { launcherType });
+      const optimizedArgs = localStorage.getItem("dank_optimized_launch") === "1";
+      await invoke("launch_game", { launcherType, optimizedArgs });
     } catch (e) {
       console.error("Launch failed:", e);
     }
@@ -3294,6 +3434,7 @@ export default function App() {
                 accounts={accounts}
                 gameData={gameData}
                 portals={portals}
+                realmDeck={realmDeck}
                 callouts={callouts}
                 autoTpEnabled={autoTpEnabled}
                 setAutoTpEnabled={setAutoTpEnabled}
