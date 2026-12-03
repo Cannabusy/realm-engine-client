@@ -1142,6 +1142,8 @@ pub struct ProxySession {
     ext_backpack_rejected: bool,
     pending_ext_backpack_swap_at: Option<Instant>,
     seen_unknown_s2c: HashSet<u8>,
+    pub loot_gate: crate::intelligence::LootTransactionGate,
+    loot_sampler: crate::behavior_profile::SeededSampler,
 }
 
 /// Target server for a pending RECONNECT.
@@ -1197,6 +1199,28 @@ impl ProxySession {
             ext_backpack_rejected: false,
             pending_ext_backpack_swap_at: None,
             seen_unknown_s2c: HashSet::new(),
+            loot_gate: crate::intelligence::LootTransactionGate::default(),
+            loot_sampler: crate::behavior_profile::SeededSampler::new(0x4C4F_4F54),
+        }
+    }
+
+    fn try_emit_gated_loot_swap(&mut self, events: &mut Vec<ParsedEvent>, req: LootSwapRequest) -> bool {
+        let rtt_ms = crate::proxy::last_rtt_ms_opt().unwrap_or(crate::intelligence::LOOT_RTT_FALLBACK_MS as u32) as u64;
+        let jitter = self.loot_sampler.next_f32();
+        let escaping = crate::proxy::is_escaping();
+        if let Some(_ticket) = self.loot_gate.admit_slot_op(
+            req.bag_id,
+            req.bag_slot,
+            req.dest_slot,
+            now_epoch_ms(),
+            rtt_ms,
+            escaping,
+            jitter,
+        ) {
+            events.push(ParsedEvent::LootSwap(req));
+            true
+        } else {
+            false
         }
     }
 
@@ -1964,6 +1988,13 @@ impl ProxySession {
                 }
                 for (sid, ival, sval, sc) in &stats {
                     self.player.apply_stat(*sid, *ival, sval, *sc);
+                    if self.loot_gate.in_flight.is_some()
+                        && ((*sid >= STAT_INV0 && *sid <= STAT_INV0 + 11)
+                            || (*sid >= STAT_BACKPACK0 && *sid <= STAT_BACKPACK0 + 15)
+                            || (*sid >= STAT_QUICKSLOT0 && *sid <= STAT_QUICKSLOT0 + 2))
+                    {
+                        self.loot_gate.confirm(now_epoch_ms());
+                    }
                 }
                 found_self = true;
             } else {
@@ -2113,6 +2144,13 @@ impl ProxySession {
                 self.player.y = y;
                 for (sid, ival, sval, sc) in &stats {
                     self.player.apply_stat(*sid, *ival, sval, *sc);
+                    if self.loot_gate.in_flight.is_some()
+                        && ((*sid >= STAT_INV0 && *sid <= STAT_INV0 + 11)
+                            || (*sid >= STAT_BACKPACK0 && *sid <= STAT_BACKPACK0 + 15)
+                            || (*sid >= STAT_QUICKSLOT0 && *sid <= STAT_QUICKSLOT0 + 2))
+                    {
+                        self.loot_gate.confirm(now_epoch_ms());
+                    }
                 }
                 found_self = true;
             } else if let Some(ent) = self.entities.get_mut(&obj_id) {
@@ -2235,23 +2273,26 @@ impl ProxySession {
             let matches = |id: i32| if want_hp { is_hp_consumable(id) } else { is_mp_consumable(id) };
             if self.plugin_config.auto_eat_from_quickslots {
                 for (idx, &(item_id, qty)) in self.player.quick_slots.iter().enumerate() {
-                    if item_id > 0 && qty > 0 && matches(item_id) {
-                        return Some((1_000_000 + idx as i32, item_id));
+                    let s = 1_000_000 + idx as i32;
+                    if item_id > 0 && qty > 0 && matches(item_id) && !self.loot_gate.locked_slots.contains(&s) {
+                        return Some((s, item_id));
                     }
                 }
             }
             if self.plugin_config.auto_eat_from_inventory {
                 for (idx, &item_id) in self.player.inventory.iter().enumerate() {
-                    if item_id > 0 && matches(item_id) {
-                        return Some((4 + idx as i32, item_id));
+                    let s = 4 + idx as i32;
+                    if item_id > 0 && matches(item_id) && !self.loot_gate.locked_slots.contains(&s) {
+                        return Some((s, item_id));
                     }
                 }
                 if self.player.has_backpack {
                     let bp_len = (self.player.backpack_tier.clamp(0, 16) as usize).max(8);
                     for idx in 0..bp_len {
+                        let s = 12 + idx as i32;
                         let item_id = self.player.backpack[idx];
-                        if item_id > 0 && matches(item_id) {
-                            return Some((12 + idx as i32, item_id));
+                        if item_id > 0 && matches(item_id) && !self.loot_gate.locked_slots.contains(&s) {
+                            return Some((s, item_id));
                         }
                     }
                 }
@@ -2565,7 +2606,8 @@ impl ProxySession {
             return;
         }
         let now = Instant::now();
-        let min_loot_ms = (crate::proxy::last_rtt_ms_opt().unwrap_or(100) as u128).clamp(80, 450);
+        let rtt_ms = crate::proxy::last_rtt_ms_opt().unwrap_or(crate::intelligence::LOOT_RTT_FALLBACK_MS as u32) as u64;
+        let min_loot_ms = crate::intelligence::LootTransactionGate::effective_spacing_ms(rtt_ms, self.loot_sampler.next_f32()) as u128;
         if let Some(last) = self.last_loot_swap_at {
             if now.duration_since(last).as_millis() < min_loot_ms {
                 return;
@@ -2692,13 +2734,7 @@ impl ProxySession {
                     }
                     if is_hp_consumable(id) || is_mp_consumable(id) {
                         if let Some((qslot, qitem)) = self.find_quickslot_dest(id) {
-                            if qslot == 1_000_002 && qitem <= 0 {
-                                self.pending_quickslot2_swap_at = Some(now);
-                            }
-                            self.swapped_bag_slots.insert((self.player.object_id, slot), id);
-                            self.last_loot_swap_at = Some(now);
-                            crate::dlog!("[auto-loot] quickslot stack inv slot={} item={} -> slot={}", slot, id, qslot);
-                            events.push(ParsedEvent::LootSwap(LootSwapRequest {
+                            if self.try_emit_gated_loot_swap(events, LootSwapRequest {
                                 x: px,
                                 y: py,
                                 bag_id: self.player.object_id,
@@ -2707,8 +2743,15 @@ impl ProxySession {
                                 dest_slot: qslot,
                                 dest_item: qitem,
                                 tick_id: self.last_tick_id,
-                            }));
-                            return;
+                            }) {
+                                if qslot == 1_000_002 && qitem <= 0 {
+                                    self.pending_quickslot2_swap_at = Some(now);
+                                }
+                                self.swapped_bag_slots.insert((self.player.object_id, slot), id);
+                                self.last_loot_swap_at = Some(now);
+                                crate::dlog!("[auto-loot] quickslot stack inv slot={} item={} -> slot={}", slot, id, qslot);
+                                return;
+                            }
                         }
                     }
                 }
@@ -2722,10 +2765,7 @@ impl ProxySession {
                         }
                         if is_hp_consumable(id) || is_mp_consumable(id) {
                             if let Some((qslot, qitem)) = self.find_quickslot_dest(id) {
-                                self.swapped_bag_slots.insert((self.player.object_id, slot), id);
-                                self.last_loot_swap_at = Some(now);
-                                crate::dlog!("[auto-loot] quickslot stack bp slot={} item={} -> slot={}", slot, id, qslot);
-                                events.push(ParsedEvent::LootSwap(LootSwapRequest {
+                                if self.try_emit_gated_loot_swap(events, LootSwapRequest {
                                     x: px,
                                     y: py,
                                     bag_id: self.player.object_id,
@@ -2734,8 +2774,12 @@ impl ProxySession {
                                     dest_slot: qslot,
                                     dest_item: qitem,
                                     tick_id: self.last_tick_id,
-                                }));
-                                return;
+                                }) {
+                                    self.swapped_bag_slots.insert((self.player.object_id, slot), id);
+                                    self.last_loot_swap_at = Some(now);
+                                    crate::dlog!("[auto-loot] quickslot stack bp slot={} item={} -> slot={}", slot, id, qslot);
+                                    return;
+                                }
                             }
                         }
                     }
@@ -2744,16 +2788,7 @@ impl ProxySession {
             return;
         };
 
-        self.swapped_bag_slots.insert((bag_id, bag_slot), bag_item);
-        self.pending_loot_dest.insert(dest_slot, now);
-        if dest_slot >= 12 && dest_slot < 20 {
-            self.pending_backpack_swap_at = Some(now);
-        } else if dest_slot >= 20 && dest_slot < 28 {
-            self.pending_ext_backpack_swap_at = Some(now);
-        }
-        self.last_loot_swap_at = Some(now);
-        crate::dlog!("[auto-loot] INVSWAP bag={} slot={} item={} -> player slot={}", bag_id, bag_slot, bag_item, dest_slot);
-        events.push(ParsedEvent::LootSwap(LootSwapRequest {
+        if self.try_emit_gated_loot_swap(events, LootSwapRequest {
             x: px,
             y: py,
             bag_id,
@@ -2762,7 +2797,17 @@ impl ProxySession {
             dest_slot,
             dest_item,
             tick_id: self.last_tick_id,
-        }));
+        }) {
+            self.swapped_bag_slots.insert((bag_id, bag_slot), bag_item);
+            self.pending_loot_dest.insert(dest_slot, now);
+            if dest_slot >= 12 && dest_slot < 20 {
+                self.pending_backpack_swap_at = Some(now);
+            } else if dest_slot >= 20 && dest_slot < 28 {
+                self.pending_ext_backpack_swap_at = Some(now);
+            }
+            self.last_loot_swap_at = Some(now);
+            crate::dlog!("[auto-loot] INVSWAP bag={} slot={} item={} -> player slot={}", bag_id, bag_slot, bag_item, dest_slot);
+        }
     }
 
     fn find_loot_dest(&self, bag_item: i32) -> Option<(i32, i32)> {

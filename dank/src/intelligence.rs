@@ -2,9 +2,22 @@
 //!
 //! Pure, deterministic decision math designed for 16ms / packet-cadence budgets.
 
-use std::collections::HashMap;
+use serde::{Deserialize, Serialize};
+use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicU64, Ordering};
 
-#[derive(Debug, Clone, Default)]
+pub const LOOT_SPACING_FLOOR_MS: u64 = 80;
+pub const LOOT_SPACING_CEIL_MS: u64 = 350;
+pub const LOOT_RTT_FALLBACK_MS: u64 = 100;
+
+static POLICY_GENERATION: AtomicU64 = AtomicU64::new(1);
+
+pub fn current_policy_generation() -> u64 {
+    POLICY_GENERATION.load(Ordering::Relaxed)
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PolicyDelta {
     pub label: String,
     pub w_danger: Option<f32>,
@@ -18,8 +31,17 @@ pub struct PolicyDelta {
     pub loot_threat_weight: Option<f32>,
 }
 
+pub fn parse_policy_delta(raw: &str) -> Result<PolicyDelta, String> {
+    let delta: PolicyDelta = serde_json::from_str(raw).map_err(|e| format!("Invalid PolicyDelta: {e}"))?;
+    if delta.label.trim().is_empty() {
+        return Err("PolicyDelta.label must not be empty".to_string());
+    }
+    Ok(delta)
+}
+
 #[derive(Debug, Clone)]
 pub struct EffectivePolicy {
+    pub generation: u64,
     pub layers: Vec<String>,
     pub w_danger: f32,
     pub w_value: f32,
@@ -35,6 +57,7 @@ pub struct EffectivePolicy {
 impl Default for EffectivePolicy {
     fn default() -> Self {
         Self {
+            generation: current_policy_generation(),
             layers: Vec::new(),
             w_danger: 1.0,
             w_value: 1.0,
@@ -50,9 +73,13 @@ impl Default for EffectivePolicy {
 }
 
 impl EffectivePolicy {
-    /// Resolve ordered cascade: Class -> WeaponArchetype -> Dungeon -> Map -> Manual -> Script.
+    /// Resolve ordered cascade: Class -> WeaponArchetype -> Dungeon -> BossPhase -> Map -> Manual -> Script.
     pub fn resolve(deltas: &[PolicyDelta]) -> Self {
-        let mut out = Self::default();
+        let gen = POLICY_GENERATION.fetch_add(1, Ordering::Relaxed) + 1;
+        let mut out = Self {
+            generation: gen,
+            ..Self::default()
+        };
         for d in deltas {
             if !d.label.is_empty() {
                 out.layers.push(d.label.clone());
@@ -72,9 +99,9 @@ impl EffectivePolicy {
 
     pub fn format_readout(&self) -> String {
         if self.layers.is_empty() {
-            format!("Default (standoff={:.1}, switch={:.2})", self.dodge_standoff, self.w_switch)
+            format!("Default (g{} | standoff={:.1}, switch={:.2})", self.generation, self.dodge_standoff, self.w_switch)
         } else {
-            format!("{} (standoff={:.1}, switch={:.2})", self.layers.join(" + "), self.dodge_standoff, self.w_switch)
+            format!("{} (g{} | standoff={:.1}, switch={:.2})", self.layers.join(" + "), self.generation, self.dodge_standoff, self.w_switch)
         }
     }
 }
@@ -88,16 +115,17 @@ pub struct TargetCandidate {
     pub clearance: f32,
     pub dist_norm: f32,
     pub is_recent_target: bool,
+    pub recent_target_alive: bool,
     pub is_invulnerable: bool,
     pub counter_active: bool,
 }
 
-/// Unified weighted enemy scorer with hysteresis and invulnerability/counter gating.
+/// Unified weighted enemy scorer with hysteresis (reset when recent target dies) and invuln/counter gating.
 pub fn score_target(t: &TargetCandidate, p: &EffectivePolicy) -> f32 {
     if t.is_invulnerable || t.counter_active {
         return f32::NEG_INFINITY;
     }
-    let switch_penalty = if t.is_recent_target { 0.0 } else { p.w_switch };
+    let switch_penalty = if t.is_recent_target || !t.recent_target_alive { 0.0 } else { p.w_switch };
     p.w_danger * t.threat
         + p.w_value * t.loot_value
         + p.w_tag * t.tag_priority
@@ -137,65 +165,95 @@ pub struct InFlightLootOp {
     pub bag_slot: i32,
     pub dest_slot: i32,
     pub sent_at_ms: u64,
-    pub retries: u8,
 }
 
-/// Ack-confirmed serial LootOp gate preventing invalid-operation spam and race conditions.
+/// Capability token returned by `LootTransactionGate::admit_slot_op` so inventory emitters
+/// cannot bypass admission control & slot locking.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GateTicket {
+    pub target_id: i32,
+    pub src_slot: i32,
+    pub dst_slot: i32,
+}
+
+/// Ack-confirmed serial inventory/loot gate preventing invalid-operation spam and cross-consumer races.
 #[derive(Debug, Default)]
 pub struct LootTransactionGate {
     pub in_flight: Option<InFlightLootOp>,
+    pub locked_slots: HashSet<i32>,
     pub last_confirmed_ms: u64,
-    demoted_bags_until_ms: HashMap<i32, u64>,
-    bag_failures: HashMap<i32, u8>,
+    demoted_targets_until_ms: HashMap<i32, u64>,
+    target_failures: HashMap<i32, u8>,
 }
 
 impl LootTransactionGate {
-    pub fn can_admit(&mut self, bag_id: i32, now_ms: u64, rtt_ms: u64, escaping: bool) -> bool {
+    /// Jittered spacing: `clamp(rtt_ms, 80, 350)` modulated by ±20% (`jitter_u01` in `[0, 1)`).
+    pub fn effective_spacing_ms(rtt_ms: u64, jitter_u01: f32) -> u64 {
+        let base = rtt_ms.clamp(LOOT_SPACING_FLOOR_MS, LOOT_SPACING_CEIL_MS) as f32;
+        let factor = 0.80 + 0.40 * jitter_u01.clamp(0.0, 1.0);
+        (base * factor).round().max(LOOT_SPACING_FLOOR_MS as f32) as u64
+    }
+
+    pub fn admit_slot_op(
+        &mut self,
+        target_id: i32,
+        src_slot: i32,
+        dst_slot: i32,
+        now_ms: u64,
+        rtt_ms: u64,
+        escaping: bool,
+        jitter_u01: f32,
+    ) -> Option<GateTicket> {
         if escaping {
-            return false;
+            return None;
         }
-        if let Some(&until) = self.demoted_bags_until_ms.get(&bag_id) {
+        if let Some(&until) = self.demoted_targets_until_ms.get(&target_id) {
             if now_ms < until {
-                return false;
+                return None;
             }
-            self.demoted_bags_until_ms.remove(&bag_id);
+            self.demoted_targets_until_ms.remove(&target_id);
         }
         let timeout_ms = (rtt_ms * 2).max(250);
         if let Some(op) = &self.in_flight {
             if now_ms.saturating_sub(op.sent_at_ms) < timeout_ms {
-                return false;
+                return None;
             }
-            // Timed out — release lock and record failure toward k=2 demotion
-            let timed_out_bag = op.bag_id;
+            let timed_out_id = op.bag_id;
             self.in_flight = None;
-            let fails = self.bag_failures.entry(timed_out_bag).or_insert(0);
+            self.locked_slots.clear();
+            let fails = self.target_failures.entry(timed_out_id).or_insert(0);
             *fails = fails.saturating_add(1);
             if *fails >= 2 {
-                self.demoted_bags_until_ms.insert(timed_out_bag, now_ms + 5_000);
-                self.bag_failures.remove(&timed_out_bag);
+                self.demoted_targets_until_ms.insert(timed_out_id, now_ms + 5_000);
+                self.target_failures.remove(&timed_out_id);
             }
-            if timed_out_bag == bag_id && self.demoted_bags_until_ms.contains_key(&bag_id) {
-                return false;
+            if timed_out_id == target_id && self.demoted_targets_until_ms.contains_key(&target_id) {
+                return None;
             }
         }
-        let min_spacing = rtt_ms.clamp(80, 350);
-        now_ms.saturating_sub(self.last_confirmed_ms) >= min_spacing
-    }
-
-    pub fn mark_sent(&mut self, bag_id: i32, bag_slot: i32, dest_slot: i32, now_ms: u64) {
+        if self.locked_slots.contains(&src_slot) || self.locked_slots.contains(&dst_slot) {
+            return None;
+        }
+        let spacing = Self::effective_spacing_ms(rtt_ms, jitter_u01);
+        if now_ms.saturating_sub(self.last_confirmed_ms) < spacing {
+            return None;
+        }
         self.in_flight = Some(InFlightLootOp {
-            bag_id,
-            bag_slot,
-            dest_slot,
+            bag_id: target_id,
+            bag_slot: src_slot,
+            dest_slot: dst_slot,
             sent_at_ms: now_ms,
-            retries: 0,
         });
+        self.locked_slots.insert(src_slot);
+        self.locked_slots.insert(dst_slot);
+        Some(GateTicket { target_id, src_slot, dst_slot })
     }
 
     pub fn confirm(&mut self, now_ms: u64) {
         if let Some(op) = self.in_flight.take() {
-            self.bag_failures.remove(&op.bag_id);
+            self.target_failures.remove(&op.bag_id);
         }
+        self.locked_slots.clear();
         self.last_confirmed_ms = now_ms;
     }
 }
@@ -205,51 +263,63 @@ mod tests {
     use super::*;
 
     #[test]
-    fn config_cascade_resolves_deltas_in_order() {
+    fn config_cascade_resolves_deltas_in_order_and_bumps_generation() {
+        let g0 = current_policy_generation();
         let policy = EffectivePolicy::resolve(&[
             PolicyDelta { label: "Wizard".into(), dodge_standoff: Some(4.5), ..Default::default() },
-            PolicyDelta { label: "O3".into(), w_tag: Some(2.5), ..Default::default() },
+            PolicyDelta { label: "BossPhase(O3)".into(), w_tag: Some(2.5), ..Default::default() },
             PolicyDelta { label: "Script".into(), dodge_standoff: Some(5.2), ..Default::default() },
         ]);
+        assert!(policy.generation > g0);
         assert_eq!(policy.dodge_standoff, 5.2);
         assert_eq!(policy.w_tag, 2.5);
-        assert!(policy.format_readout().contains("Wizard + O3 + Script"));
+        assert!(policy.format_readout().contains("Wizard + BossPhase(O3) + Script"));
     }
 
     #[test]
-    fn target_scorer_blocks_invuln_and_prefers_sticky_target() {
+    fn policy_delta_rejects_malformed_json() {
+        assert!(parse_policy_delta(r#"{"label":"","wDanger":1.0}"#).is_err());
+        assert!(parse_policy_delta(r#"{"label":"O3","unknownField":42}"#).is_err());
+        assert!(parse_policy_delta(r#"{"label":"O3","wTag":2.0}"#).is_ok());
+    }
+
+    #[test]
+    fn target_scorer_blocks_invuln_and_resets_hysteresis_on_death() {
         let p = EffectivePolicy::default();
         let invuln = TargetCandidate {
             object_id: 1, threat: 5.0, loot_value: 5.0, tag_priority: 5.0, clearance: 1.0,
-            dist_norm: 0.1, is_recent_target: true, is_invulnerable: true, counter_active: false,
+            dist_norm: 0.1, is_recent_target: true, recent_target_alive: true, is_invulnerable: true, counter_active: false,
         };
         assert_eq!(score_target(&invuln, &p), f32::NEG_INFINITY);
 
-        let a = TargetCandidate {
+        let sticky = TargetCandidate {
             object_id: 2, threat: 1.0, loot_value: 0.0, tag_priority: 1.0, clearance: 1.0,
-            dist_norm: 0.5, is_recent_target: true, is_invulnerable: false, counter_active: false,
+            dist_norm: 0.5, is_recent_target: true, recent_target_alive: true, is_invulnerable: false, counter_active: false,
         };
-        let b = TargetCandidate { object_id: 3, is_recent_target: false, ..a.clone() };
-        assert!(score_target(&a, &p) > score_target(&b, &p));
+        let other_while_alive = TargetCandidate { object_id: 3, is_recent_target: false, ..sticky.clone() };
+        assert!(score_target(&sticky, &p) > score_target(&other_while_alive, &p));
+
+        // Once recent target dies, switch penalty resets immediately
+        let other_after_death = TargetCandidate { recent_target_alive: false, ..other_while_alive };
+        assert_eq!(score_target(&sticky, &p), score_target(&other_after_death, &p));
     }
 
     #[test]
-    fn loot_gate_serializes_blocks_escape_and_demotes_after_two_timeouts() {
+    fn gate_blocks_cross_consumer_shared_slot_and_demotes_independently() {
         let mut gate = LootTransactionGate::default();
-        assert!(!gate.can_admit(10, 1000, 80, true)); // Escaping blocked
-        assert!(gate.can_admit(10, 1000, 80, false));
-        gate.mark_sent(10, 0, 4, 1000);
-        // Concurrent op blocked while in_flight within timeout
-        assert!(!gate.can_admit(10, 1050, 80, false));
-        // Timeout #1 (>= 250ms) releases lock and allows retry #2
-        assert!(gate.can_admit(10, 1300, 80, false));
-        gate.mark_sent(10, 0, 4, 1300);
-        // Timeout #2 demotes bag 10 for 5000ms
-        assert!(!gate.can_admit(10, 1600, 80, false));
-        // Other bag 11 is still allowed after spacing
-        assert!(gate.can_admit(11, 1600, 80, false));
-        gate.mark_sent(11, 0, 5, 1600);
+        assert!(gate.admit_slot_op(10, 0, 1_000_000, 1000, 80, true, 0.5).is_none()); // Escaping blocked
+        let t1 = gate.admit_slot_op(10, 0, 1_000_000, 1000, 80, false, 0.5);
+        assert!(t1.is_some());
+        // Cross-consumer (e.g. Auto-Eat on quickslot 1_000_000) blocked while locked
+        assert!(gate.admit_slot_op(99, 1_000_000, 1_000_000, 1020, 80, false, 0.5).is_none());
+        // Timeout #1 (>= 250ms) -> retry #2
+        assert!(gate.admit_slot_op(10, 0, 1_000_000, 1300, 80, false, 0.5).is_some());
+        // Timeout #2 -> bag 10 demoted for 5000ms, but unrelated bag 11 is NOT blocked
+        assert!(gate.admit_slot_op(10, 0, 1_000_000, 1600, 80, false, 0.5).is_none());
+        let t2 = gate.admit_slot_op(11, 0, 5, 1600, 80, false, 0.5);
+        assert!(t2.is_some());
         gate.confirm(1670);
         assert!(gate.in_flight.is_none());
+        assert!(gate.locked_slots.is_empty());
     }
 }

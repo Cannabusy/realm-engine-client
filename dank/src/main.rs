@@ -534,12 +534,23 @@ pub struct DebugHealthInfo {
     pub latency_p50_us: u32,
     pub latency_p99_us: u32,
     pub rtt_ms: u32,
+    pub effective_policy: String,
 }
 
 #[tauri::command]
 fn get_debug_health(state: State<'_, AppState>) -> DebugHealthInfo {
     let s = state.inner.lock().unwrap();
     let (latency_p50_us, latency_p99_us) = proxy::latency_p50_p99_us();
+    let mut deltas = Vec::new();
+    if let Some(p) = &s.proxy_player {
+        if !p.class_name.is_empty() && p.class_name != "Unknown" {
+            deltas.push(intelligence::PolicyDelta { label: p.class_name.clone(), ..Default::default() });
+        }
+        if !p.map_name.is_empty() {
+            deltas.push(intelligence::PolicyDelta { label: p.map_name.clone(), ..Default::default() });
+        }
+    }
+    let effective_policy = intelligence::EffectivePolicy::resolve(&deltas).format_readout();
     DebugHealthInfo {
         packets_per_sec: proxy::packets_per_sec(),
         dll_connected: s.dll_connected,
@@ -549,6 +560,7 @@ fn get_debug_health(state: State<'_, AppState>) -> DebugHealthInfo {
         latency_p50_us,
         latency_p99_us,
         rtt_ms: proxy::last_rtt_ms(),
+        effective_policy,
     }
 }
 
