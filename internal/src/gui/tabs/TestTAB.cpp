@@ -4,6 +4,7 @@
 #include "MovementRuntime.h"
 #include "MovementSpeed.h"
 #include "ProjectileCatalog.h"
+#include "features/projectiles/ProjectileStore.h"
 #include "XDodge.h"
 #include "RolloutDodge.h"
 #include "ZDodge.h"
@@ -962,6 +963,48 @@ void TestTAB::Tick(bool menuVisible)
                     char tLbl[24];
                     std::snprintf(tLbl, sizeof(tLbl), "%.1fs", (double)((landMs - elapsed) * 0.001f));
                     dl->AddText(ImVec2(aSX - 10.f, aSY - 7.f), IM_COL32(255, 245, 170, 255), tLbl);
+                }
+            }
+        }
+
+        if (XDodge::GetDrawProjPredEnabled() && !XDodge::IsEnabled()) {
+            static std::vector<WorldProjectile> s_predProjs;
+            ProjectileStore::SnapshotToWorld(s_predProjs);
+            const uint64_t nowMs = GetTickCount64();
+            const int lethalThresh = 250;
+            for (const WorldProjectile& p : s_predProjs) {
+                if (!p.valid || !p.canHitPlayer) continue;
+                const float dx = p.x - camX;
+                const float dy = p.y - camY;
+                if (dx * dx + dy * dy > 24.f * 24.f) continue;
+                const bool lethal = (p.damage >= lethalThresh);
+                const ImU32 lineCol = lethal ? IM_COL32(255, 45, 220, 220) : IM_COL32(255, 215, 70, 175);
+                const ImU32 endCol  = lethal ? IM_COL32(255, 60, 230, 250) : IM_COL32(255, 130, 60, 220);
+
+                float prevX = 0.f, prevY = 0.f;
+                if (!W2S(p.x, p.y, prevX, prevY, camX, camY, angleRad, zoom, cx, cy)) continue;
+                if (p.hasCachedPath && p.pathSampleCount >= 2) {
+                    const float curT = static_cast<float>(nowMs - p.spawnTick);
+                    for (int i = 0; i < p.pathSampleCount; ++i) {
+                        if (p.pathSampleTimesMs[i] < curT) continue;
+                        float sx = 0.f, sy = 0.f;
+                        if (W2S(p.pathX[i], p.pathY[i], sx, sy, camX, camY, angleRad, zoom, cx, cy)) {
+                            dl->AddLine(ImVec2(prevX, prevY), ImVec2(sx, sy), lineCol, lethal ? 2.2f : 1.4f);
+                            prevX = sx;
+                            prevY = sy;
+                        }
+                    }
+                    dl->AddCircle(ImVec2(prevX, prevY), lethal ? 5.5f : 3.5f, endCol, 12, 1.5f);
+                } else {
+                    const float spd = (p.speed > 0.f) ? (p.speed * 0.0001f) : 0.01f;
+                    const float lookMs = 450.f;
+                    const float ex = p.x + cosf(p.angle) * spd * lookMs;
+                    const float ey = p.y + sinf(p.angle) * spd * lookMs;
+                    float sx = 0.f, sy = 0.f;
+                    if (W2S(ex, ey, sx, sy, camX, camY, angleRad, zoom, cx, cy)) {
+                        dl->AddLine(ImVec2(prevX, prevY), ImVec2(sx, sy), lineCol, lethal ? 2.2f : 1.4f);
+                        dl->AddCircle(ImVec2(sx, sy), lethal ? 5.5f : 3.5f, endCol, 12, 1.5f);
+                    }
                 }
             }
         }

@@ -33,7 +33,7 @@
 namespace UDodge { namespace Sensors {
 namespace {
 
-constexpr float kThreatCullTiles = 16.f;
+constexpr float kThreatCullTiles = 24.f;
 // Enemy body exclusion radius (tiles). EnemyTracker::Entry carries NO per-enemy
 // size/radius/hitbox field (only id/objType/pos/hp/vel/flags/ptr), so there is no
 // real body size to read — this is a single baked default applied to every mob.

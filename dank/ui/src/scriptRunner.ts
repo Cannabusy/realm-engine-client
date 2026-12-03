@@ -26,6 +26,7 @@ export interface ScriptPlayerInfo {
   mapName: string;
   x: number;
   y: number;
+  effects?: number;
 }
 
 export interface ScriptWorldSnapshot {
@@ -154,6 +155,18 @@ export function createDankRuntime(
       get maxMp() { return getSnap().player?.maxMp ?? 0; },
       get level() { return getSnap().player?.level ?? 1; },
       get map() { return getSnap().player?.mapName ?? ""; },
+      get effects() { return getSnap().player?.effects ?? 0; },
+      isQuiet: () => ((getSnap().player?.effects ?? 0) & 0x0000_0002) !== 0,
+      isSlowed: () => ((getSnap().player?.effects ?? 0) & 0x0000_0008) !== 0,
+      isSick: () => ((getSnap().player?.effects ?? 0) & 0x0000_0010) !== 0,
+      isParalyzed: () => ((getSnap().player?.effects ?? 0) & 0x0000_2000) !== 0,
+      survivalBudget: () => {
+        const p = getSnap().player;
+        const hpPct = p && p.maxHp > 0 ? (p.hp / p.maxHp) * 100 : 100;
+        const sick = ((p?.effects ?? 0) & 0x0000_0010) !== 0;
+        const lowResources = hpPct < 55 || sick;
+        return { hpPct, sick, lowResources, recommendedStandoff: lowResources ? 2.2 : 1.0, recommendedHitScale: lowResources ? 1.15 : 1.0 };
+      },
       distanceTo: (xOrPos: number | { x: number; y: number }, y?: number) => {
         const p = getSnap().player;
         if (!p) return Infinity;
@@ -204,6 +217,18 @@ export function createDankRuntime(
         const e = s.entities.find((x) => x.objectId === s.questObjectId);
         return e ? wrapEntity(e, s.player?.x ?? 0, s.player?.y ?? 0) : null;
       },
+      questBossState: () => {
+        const s = getSnap();
+        const px = s.player?.x ?? 0, py = s.player?.y ?? 0;
+        const q = s.questObjectId != null ? s.entities.find((x) => x.objectId === s.questObjectId) : null;
+        if (!q) return null;
+        const hpPct = q.maxHp > 0 ? (q.hp / q.maxHp) * 100 : 100;
+        const counterPresent = s.entities.some(
+          (e) => (e.objectType === 0x660d || e.objectType === 0x660e) && dist2d(px, py, e.x, e.y) <= 20,
+        );
+        const phase = counterPresent ? "COUNTER_HOLD" : hpPct <= 30 ? "SURVIVE" : "DPS";
+        return { ...wrapEntity(q, px, py), hpPct, counterPresent, phase };
+      },
       isDead: (idOrObj: any) => {
         const id = typeof idOrObj === "object" && idOrObj !== null ? (idOrObj.objectId ?? idOrObj.id) : idOrObj;
         const e = getSnap().entities.find((x) => x.objectId === id);
@@ -231,6 +256,27 @@ export function createDankRuntime(
           command: typeof nameOrId === "number" ? `/enterid ${nameOrId}` : `/enter ${nameOrId}`,
         }).catch(() => {});
         return true;
+      },
+      walkAndEnter: (portal: { objectId: number; x: number; y: number }) => {
+        if (signal.aborted || !portal) return false;
+        const now = Date.now();
+        if (now - lastEnterAt < 1500) return false;
+        lastEnterAt = now;
+        invoke("walk_and_enter_portal", { objectId: portal.objectId, x: portal.x, y: portal.y }).catch(() => {});
+        return true;
+      },
+      hopBeacon: (targetX: number, targetY: number) => {
+        const s = getSnap();
+        const px = s.player?.x ?? 0, py = s.player?.y ?? 0;
+        const directDist = dist2d(px, py, targetX, targetY);
+        const beacons = s.entities
+          .filter((e) => !e.isPlayer && /beacon/i.test(e.name))
+          .map((e) => ({ e, toTarget: dist2d(e.x, e.y, targetX, targetY), fromSelf: dist2d(px, py, e.x, e.y) }))
+          .filter((b) => b.toTarget + 8 < directDist && b.fromSelf <= 24)
+          .sort((a, b) => a.toTarget - b.toTarget);
+        if (beacons.length === 0) return null;
+        safeWalkTo(beacons[0].e.x, beacons[0].e.y);
+        return wrapEntity(beacons[0].e, px, py);
       },
       tp: (name: string) => {
         if (!name || signal.aborted || Date.now() - lastTpAt < 10_000) return false;
@@ -263,6 +309,23 @@ export function createDankRuntime(
         invoke("set_plugin_setting", { plugin: "safe-walk", key: "enabled", value: !!enabled }).catch(() => {}),
       setAutoFire: (enabled: boolean) =>
         invoke("set_plugin_setting", { plugin: "auto-aim", key: "autoFireEnabled", value: !!enabled }).catch(() => {}),
+    },
+    tactical: {
+      autoScaleDodge: () => {
+        const b = Dank.self.survivalBudget();
+        invoke("set_plugin_setting", { plugin: "auto-dodge", key: "udodgeHitScale", value: b.recommendedHitScale }).catch(() => {});
+        invoke("set_plugin_setting", { plugin: "auto-dodge", key: "udodgeEnemyStandoff", value: b.recommendedStandoff }).catch(() => {});
+        return b;
+      },
+    },
+    loot: {
+      rareBags: () => {
+        const s = getSnap();
+        const px = s.player?.x ?? 0, py = s.player?.y ?? 0;
+        return s.entities
+          .filter((e) => !e.isPlayer && !e.isPortal && [0x50b, 0x6be, 0x50c, 0x510, 0x50e, 0x6bc, 0x50f, 0x6bf, 0x6ac, 0x6c0].includes(e.objectType))
+          .map((e) => wrapEntity(e, px, py));
+      },
     },
     ui: {
       status: (msg: string) => cb.onStatus(String(msg)),

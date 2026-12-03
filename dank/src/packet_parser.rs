@@ -2536,10 +2536,11 @@ impl ProxySession {
 
         // Collect candidate bag & slot that also has a valid destination.
         // Stay within 0.75 tiles (safely inside RotMG's 1.0-tile server pickup radius even with NEWTICK latency).
-        let mut chosen: Option<(i32, i32, i32, i32, i32)> = None;
-        let mut best_dist_sq = 0.75_f32 * 0.75_f32;
+        let mut chosen: Option<(u8, f32, i32, i32, i32, i32, i32)> = None;
+        let max_pickup_sq = 0.75_f32 * 0.75_f32;
         let walk_enabled = self.plugin_config.walk_to_bag_loot && !self.in_safe_zone;
-        let mut best_walk_dist_sq = self.plugin_config.walk_to_bag_max_dist.clamp(2.0, 40.0).powi(2);
+        let mut best_walk_score: Option<(u8, f32)> = None;
+        let max_walk_sq = self.plugin_config.walk_to_bag_max_dist.clamp(2.0, 40.0).powi(2);
         let mut walk_target: Option<(f32, f32)> = None;
         for ent in self.entities.values() {
             if !is_bag_type(ent.object_type) {
@@ -2555,7 +2556,7 @@ impl ProxySession {
             let dx = ent.x - px;
             let dy = ent.y - py;
             let dist_sq = dx * dx + dy * dy;
-            let mut has_wanted_loot = false;
+            let mut bag_best_prio: u8 = 0;
             for slot in 0..8 {
                 let item_id = ent.bag_slots[slot];
                 if item_id <= 0 {
@@ -2568,17 +2569,30 @@ impl ProxySession {
                     continue;
                 }
                 if let Some((dest_slot, dest_item)) = self.find_loot_dest(item_id) {
-                    has_wanted_loot = true;
-                    if dist_sq <= best_dist_sq {
-                        best_dist_sq = dist_sq;
-                        chosen = Some((ent.object_id, slot as i32, item_id, dest_slot, dest_item));
+                    let prio = loot_item_priority(item_id, &self.plugin_config);
+                    if prio > bag_best_prio {
+                        bag_best_prio = prio;
                     }
-                    break;
+                    if dist_sq <= max_pickup_sq {
+                        let better = match chosen {
+                            None => true,
+                            Some((cp, cd, ..)) => prio > cp || (prio == cp && dist_sq < cd),
+                        };
+                        if better {
+                            chosen = Some((prio, dist_sq, ent.object_id, slot as i32, item_id, dest_slot, dest_item));
+                        }
+                    }
                 }
             }
-            if walk_enabled && has_wanted_loot && dist_sq > 0.65_f32 * 0.65_f32 && dist_sq < best_walk_dist_sq {
-                best_walk_dist_sq = dist_sq;
-                walk_target = Some((ent.x, ent.y));
+            if walk_enabled && bag_best_prio > 0 && dist_sq > 0.65_f32 * 0.65_f32 && dist_sq < max_walk_sq {
+                let better_walk = match best_walk_score {
+                    None => true,
+                    Some((wp, wd)) => bag_best_prio > wp || (bag_best_prio == wp && dist_sq < wd),
+                };
+                if better_walk {
+                    best_walk_score = Some((bag_best_prio, dist_sq));
+                    walk_target = Some((ent.x, ent.y));
+                }
             }
         }
         if walk_enabled {
@@ -2587,7 +2601,7 @@ impl ProxySession {
             events.push(ParsedEvent::WalkToBag(None));
         }
 
-        let Some((bag_id, bag_slot, bag_item, dest_slot, dest_item)) = chosen else {
+        let Some((_, _, bag_id, bag_slot, bag_item, dest_slot, dest_item)) = chosen else {
             // If no nearby bag item, check if inventory/backpack consumables can stack into quickslots
             if self.plugin_config.stack_consumables {
                 for i in 0..8 {
@@ -2700,6 +2714,25 @@ impl ProxySession {
                 if self.player.backpack[i] <= 0 && !self.pending_loot_dest.contains_key(&slot) {
                     return Some((slot, -1));
                 }
+            }
+        }
+        // White-Bag / Needed Stat-Pot Rescue Swap: if all slots are full and the drop is
+        // high-priority (>= 80), swap out the lowest-priority consumable/mark in inventory.
+        if loot_item_priority(bag_item, &self.plugin_config) >= 80 {
+            let mut rescue: Option<(u8, i32, i32)> = None;
+            for i in 0..8 {
+                let slot = 4 + i as i32;
+                let existing = self.player.inventory[i];
+                if existing <= 0 || self.pending_loot_dest.contains_key(&slot) {
+                    continue;
+                }
+                let ep = loot_item_priority(existing, &self.plugin_config);
+                if ep <= 40 && rescue.is_none_or(|(rp, ..)| ep < rp) {
+                    rescue = Some((ep, slot, existing));
+                }
+            }
+            if let Some((_, rslot, rexisting)) = rescue {
+                return Some((rslot, rexisting));
             }
         }
         None
@@ -3443,6 +3476,36 @@ fn stat_pot_is_needed(item_name: &str, player: &PlayerState) -> bool {
     if lower.contains("vitality") { return player.vit < caps[6]; }
     if lower.contains("wisdom") { return player.wis < caps[7]; }
     true
+}
+
+fn loot_item_priority(item_id: i32, cfg: &ProxyPluginConfig) -> u8 {
+    if is_hp_consumable(item_id) || is_mp_consumable(item_id) || matches!(item_id, 2595 | 2781 | 2796) {
+        return 10;
+    }
+    if matches!(
+        item_id,
+        2591 | 2592 | 2593 | 2612 | 2613 | 2636
+        | 5465 | 5466 | 5467 | 5468 | 5469 | 5470
+        | 9064 | 9065 | 9066 | 9067 | 9068 | 9069
+        | 5094 | 2793 | 2794 | 5471 | 5472 | 9070 | 9071
+    ) {
+        return 80;
+    }
+    if let Some((name, bag_type)) = item_catalog().get(&item_id) {
+        if item_matches_list(item_id, Some(name.as_str()), &cfg.loot_wishlist) {
+            return 100;
+        }
+        if name.contains("Mark of ") || name.ends_with(" Egg") {
+            return 40;
+        }
+        if classify_tiered_item(name).is_some() {
+            return 60;
+        }
+        if *bag_type >= 5 && !is_non_ut_loot(name) {
+            return 100;
+        }
+    }
+    20
 }
 
 fn should_loot_item(item_id: i32, cfg: &ProxyPluginConfig, player: Option<&PlayerState>) -> bool {
