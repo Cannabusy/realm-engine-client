@@ -419,6 +419,7 @@ pub struct ProxyPluginConfig {
     pub auto_eat_safe_zone_pause: bool,
     pub auto_eat_thirsty_safe: bool,
     pub auto_eat_pre_eat: bool,
+    pub jit_tick_margin_ms: f32,
     pub qs_keys: [String; 3],
     // Diagnostics
     pub packet_logger_enabled: bool,
@@ -533,6 +534,7 @@ impl Default for ProxyPluginConfig {
             auto_eat_safe_zone_pause: true,
             auto_eat_thirsty_safe: false,
             auto_eat_pre_eat: true,
+            jit_tick_margin_ms: 25.0,
             qs_keys: ["F".to_string(), "V".to_string(), "C".to_string()],
             packet_logger_enabled: false,
             log_server: true,
@@ -1034,6 +1036,12 @@ pub enum ParsedEvent {
         action: &'static str,
         detail: String,
     },
+    /// S->C trade window opened (PKT_TRADESTART).
+    TradeStarted,
+    /// S->C trade window closed/finished (PKT_TRADEDONE).
+    TradeEnded,
+    /// C->S PONG frame observed for continuous EMA RTT estimation.
+    PongSample,
 }
 
 /// Upsert an integer stat in a stats list. Returns true if modified.
@@ -1856,7 +1864,15 @@ impl ProxySession {
                 let mut r = PacketReader::new(body);
                 events.push(ParsedEvent::RealmHeroesLeft(r.read_i32()));
             }
-            PKT_TRADECHANGED | PKT_TRADEACCEPTED_S2C | PKT_TRADESTART => {
+            PKT_TRADESTART => {
+                let now_ms = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_millis() as u64)
+                    .unwrap_or(0);
+                LAST_TRADE_CHANGE_MS.store(now_ms, std::sync::atomic::Ordering::Relaxed);
+                events.push(ParsedEvent::TradeStarted);
+            }
+            PKT_TRADECHANGED | PKT_TRADEACCEPTED_S2C => {
                 let now_ms = std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)
                     .map(|d| d.as_millis() as u64)
@@ -1865,6 +1881,7 @@ impl ProxySession {
             }
             PKT_TRADEDONE => {
                 LAST_TRADE_CHANGE_MS.store(0, std::sync::atomic::Ordering::Relaxed);
+                events.push(ParsedEvent::TradeEnded);
             }
             PKT_FAILURE => { /* TODO: handle failure messages */ }
             PKT_ALLYSHOOT | PKT_SHOWEFFECT | PKT_PONG | PKT_USEITEM | PKT_INVENTORYSWAP | PKT_NOTIFICATION | 69 | 114 | 120 | 165 | 169 => {}
@@ -3208,6 +3225,7 @@ impl ClientPacketSession {
                 let _serial = r.read_i32();
                 self.last_client_time = r.read_i32();
                 self.last_client_time_at = Some(Instant::now());
+                events.push(ParsedEvent::PongSample);
             }
             if crate::behavior_profile::RECORD_BEHAVIOR.load(std::sync::atomic::Ordering::Relaxed) {
                 match pkt_id {
@@ -3215,6 +3233,15 @@ impl ClientPacketSession {
                     PKT_USEPORTAL => events.push(ParsedEvent::BehaviorSample { action: "USEPORTAL", detail: String::new() }),
                     PKT_ESCAPE => events.push(ParsedEvent::BehaviorSample { action: "ESCAPE", detail: String::new() }),
                     PKT_ACCEPTTRADE => events.push(ParsedEvent::BehaviorSample { action: "ACCEPTTRADE", detail: String::new() }),
+                    PKT_MOVE if body.len() >= 16 => {
+                        let cnt = crate::behavior_profile::MOVE_SAMPLE_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        if cnt % 5 == 0 {
+                            let mut mr = PacketReader::new(&body[8..16]);
+                            let mx = f32::from_bits(mr.read_i32() as u32);
+                            let my = f32::from_bits(mr.read_i32() as u32);
+                            events.push(ParsedEvent::BehaviorSample { action: "MOVE_SAMPLE", detail: format!("x={mx:.2},y={my:.2}") });
+                        }
+                    }
                     _ => {}
                 }
             }
@@ -3227,7 +3254,9 @@ impl ClientPacketSession {
                     continue;
                 }
             } else if pkt_id == PKT_ACCEPTTRADE {
-                if TRADE_GUARD_ENABLED.load(std::sync::atomic::Ordering::Relaxed) {
+                if TRADE_GUARD_ENABLED.load(std::sync::atomic::Ordering::Relaxed)
+                    && crate::proxy::current_connection_phase() == crate::proxy::ConnectionPhase::Trade
+                {
                     let last = LAST_TRADE_CHANGE_MS.load(std::sync::atomic::Ordering::Relaxed);
                     let cd = TRADE_GUARD_MS.load(std::sync::atomic::Ordering::Relaxed);
                     let now_ms = std::time::SystemTime::now()
@@ -3789,5 +3818,23 @@ mod tests {
             assert_eq!(out.len(), frame.len());
         }
         assert!(t0.elapsed().as_millis() < 500, "5k NEWTICK storm exceeded 500ms budget");
+    }
+
+    #[test]
+    fn perf_smoke_newtick_with_stat_rewrite() {
+        let mut session = ProxySession::new();
+        session.plugin_config.anti_debuff_effects1_mask = 0x0000_0002; // Quiet strip active
+        let mut enc = RC4Cipher::new(SERVER_KEY);
+        let t0 = std::time::Instant::now();
+        for i in 0..5_000i32 {
+            let mut frame = Vec::with_capacity(9);
+            frame.extend_from_slice(&9i32.to_be_bytes());
+            frame.push(PKT_NEWTICK);
+            frame.extend_from_slice(&i.to_be_bytes());
+            enc.cipher(&mut frame, 5);
+            let (out, _ev) = session.process_server_chunk(&frame);
+            assert_eq!(out.len(), frame.len());
+        }
+        assert!(t0.elapsed().as_millis() < 600, "5k NEWTICK+rewrite storm exceeded 600ms budget");
     }
 }

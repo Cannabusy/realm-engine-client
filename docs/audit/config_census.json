@@ -1,12 +1,12 @@
 {
-  "generatedAt": "2026-12-03T10:57:30.456Z",
+  "generatedAt": "2026-12-03T11:07:53.014Z",
   "counts": {
-    "totalTunables": 326,
+    "totalTunables": 327,
     "uiPlugins": 35,
     "registryEntries": 35,
-    "uiSettings": 234,
+    "uiSettings": 235,
     "dllKeys": 193,
-    "proxyKeys": 139,
+    "proxyKeys": 140,
     "sdkSafetyKeys": 3
   },
   "plugins": [
@@ -2337,6 +2337,29 @@
       "has_warning": false,
       "min": null,
       "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_jitTickMarginMs",
+      "pluginId": "auto-eat",
+      "category": "Defense",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": "25",
+      "tier": "expert",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": true,
+      "has_warning": false,
+      "min": 5,
+      "max": 100,
       "ui_occurrences": 1,
       "proxy_noop": false,
       "conflicts_with": []

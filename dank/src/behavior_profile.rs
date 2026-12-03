@@ -10,6 +10,7 @@ use std::sync::Mutex;
 
 pub const BEHAVIOR_SCHEMA_VERSION: u32 = 1;
 pub static RECORD_BEHAVIOR: AtomicBool = AtomicBool::new(false);
+pub static MOVE_SAMPLE_COUNTER: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -24,6 +25,10 @@ pub struct BehaviorContext {
     pub effects: u32,
 }
 
+/// Schema-v1 behavior event.
+/// `dt_ms` is milliseconds elapsed since the previous recorded event in the same session
+/// (0 on the first event). Trigger events (`ENEMYSHOOT_NEAR`, `AOE_NEAR`, `PLAYERHIT_S2C`,
+/// `DEBUFF_APPLIED`) carry `ts_ms` so offline distillers compute `action.ts_ms - trigger.ts_ms`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BehaviorEvent {

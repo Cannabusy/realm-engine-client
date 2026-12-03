@@ -44,9 +44,14 @@ const reactionDt = [];
 const eatHpPct = [];
 const nexusHpPct = [];
 const abilityDt = [];
+const movePts = [];
 const mapSequence = [];
+let lastTriggerTs = 0;
+let lastActionTs = 0;
 let validEvents = 0;
 let rejectedLines = 0;
+
+const TRIGGER_ACTIONS = new Set(["ENEMYSHOOT_NEAR", "AOE_NEAR", "PLAYERHIT_S2C", "DEBUFF_APPLIED"]);
 
 for (const file of files) {
   const raw = fs.readFileSync(file, "utf8");
@@ -59,9 +64,23 @@ for (const file of files) {
         continue;
       }
       validEvents++;
-      if (ev.dtMs > 0 && ev.dtMs < 5000) {
-        if (ev.ctx.committedDmg > 0) reactionDt.push(ev.dtMs);
-        if (ev.action === "USEITEM") abilityDt.push(ev.dtMs);
+      if (TRIGGER_ACTIONS.has(ev.action)) {
+        lastTriggerTs = ev.tsMs || 0;
+      } else {
+        if (lastTriggerTs > 0 && ev.tsMs > lastTriggerTs) {
+          const rdt = ev.tsMs - lastTriggerTs;
+          if (rdt > 0 && rdt < 3000) reactionDt.push(rdt);
+        }
+        if (ev.action === "USEITEM") {
+          if (lastActionTs > 0 && ev.tsMs > lastActionTs && ev.tsMs - lastActionTs < 5000) {
+            abilityDt.push(ev.tsMs - lastActionTs);
+          }
+          lastActionTs = ev.tsMs || 0;
+        }
+      }
+      if (ev.action === "MOVE_SAMPLE" && ev.detail) {
+        const m = /x=([-\d.]+),y=([-\d.]+)/.exec(ev.detail);
+        if (m) movePts.push({ x: Number(m[1]), y: Number(m[2]) });
       }
       if (ev.ctx.maxHp > 0) {
         const hpPct = (ev.ctx.hp * 100) / ev.ctx.maxHp;
@@ -77,16 +96,40 @@ for (const file of files) {
   }
 }
 
+// Compute pathWobbleSigma from consecutive MOVE_SAMPLE bearing deltas (radians)
+let wobbleSigma = 0.08;
+if (movePts.length >= 4) {
+  const deltas = [];
+  let prevAng = null;
+  for (let i = 1; i < movePts.length; i++) {
+    const dx = movePts[i].x - movePts[i - 1].x;
+    const dy = movePts[i].y - movePts[i - 1].y;
+    if (dx * dx + dy * dy < 0.01) continue;
+    const ang = Math.atan2(dy, dx);
+    if (prevAng !== null) {
+      let d = Math.abs(ang - prevAng);
+      if (d > Math.PI) d = 2 * Math.PI - d;
+      deltas.push(d);
+    }
+    prevAng = ang;
+  }
+  if (deltas.length >= 2) {
+    const mean = deltas.reduce((a, b) => a + b, 0) / deltas.length;
+    const variance = deltas.reduce((a, b) => a + (b - mean) ** 2, 0) / deltas.length;
+    wobbleSigma = Number(Math.sqrt(variance).toFixed(4));
+  }
+}
+
 const reaction = summarize(reactionDt, 145, 260);
 const profile = {
   profileId,
   schemaVersion: 1,
-  stats: { validEvents, rejectedLines, filesProcessed: files.length },
+  stats: { validEvents, rejectedLines, filesProcessed: files.length, moveSamples: movePts.length },
   reactionMs: reaction,
   eatHpPct: summarize(eatHpPct, 42, 55),
   nexusHpPct: summarize(nexusHpPct, 28, 35),
   abilityCadenceMs: summarize(abilityDt, 950, 1400),
-  pathWobbleSigma: 0.08,
+  pathWobbleSigma: wobbleSigma,
   jitFloorActiveDodgeMs: Math.max(95, Number((reaction.p50 * 0.65).toFixed(1))),
   jitFloorImmobileMs: Math.max(160, Number((reaction.p95 * 0.65).toFixed(1))),
 };

@@ -262,7 +262,11 @@ function computePotsSummary(p?: { objectType?: number; maxHp?: number; maxMp?: n
   return { maxed, remaining: pots.filter((x) => x.count > 0) };
 }
 
+let lastChimeAtMs = 0;
 function playSoftChime(freq = 740) {
+  const now = Date.now();
+  if (now - lastChimeAtMs < 400) return;
+  lastChimeAtMs = now;
   try {
     const Ctx = window.AudioContext || (window as any).webkitAudioContext;
     if (!Ctx) return;
@@ -1085,8 +1089,13 @@ function HomeTab({
                     <span style={{ fontSize: 11, color: "#d1d5db", flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={d.text}>{d.text}</span>
                     <button
                       className="btn-ghost-dank btn-xs"
-                      onClick={() => setCmdInput(`/tell ${d.seller} `)}
-                      title={`Whisper ${d.seller}`}
+                      onClick={() => {
+                        const now = Date.now();
+                        if (now - ((window as any).__dankLastTellMs || 0) < 1500) return;
+                        (window as any).__dankLastTellMs = now;
+                        setCmdInput(`/tell ${d.seller} `);
+                      }}
+                      title={`Whisper ${d.seller} (1.5s dedup)`}
                     >
                       Tell
                     </button>

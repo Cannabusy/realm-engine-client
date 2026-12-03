@@ -848,6 +848,7 @@ pub fn apply_proxy_plugin_kv(s: &mut Inner, key: &str, value: &serde_json::Value
         "_ui_autoEatSafeZonePause" => config.auto_eat_safe_zone_pause = value.as_bool().unwrap_or(true),
         "_ui_autoEatThirstySafe" => config.auto_eat_thirsty_safe = value.as_bool().unwrap_or(false),
         "_ui_autoEatPreEat"      => config.auto_eat_pre_eat = value.as_bool().unwrap_or(true),
+        "_ui_jitTickMarginMs"    => config.jit_tick_margin_ms = (value.as_f64().unwrap_or(25.0) as f32).clamp(5.0, 100.0),
         // Killaura outbound origin rewrite
         "_ui_rewriteOutbound"    => config.killaura_rewrite_outbound = value.as_bool().unwrap_or(false),
         "_ui_spoofPlayerPosition"=> config.killaura_spoof_player_pos = value.as_bool().unwrap_or(true),

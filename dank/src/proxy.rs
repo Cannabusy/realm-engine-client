@@ -59,7 +59,43 @@ static C2S_CHUNKS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::
 static S2C_BYTES_IN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 static S2C_BYTES_OUT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 static LAST_HELLO_AT: Mutex<Option<std::time::Instant>> = Mutex::new(None);
+static LAST_PONG_AT: Mutex<Option<std::time::Instant>> = Mutex::new(None);
 static LAST_RTT_MS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(60);
+static LAST_RTT_UPDATED_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+pub fn update_rtt_ema(sample_ms: u32) {
+    if !(1..=1500).contains(&sample_ms) {
+        return;
+    }
+    let prev = LAST_RTT_MS.load(std::sync::atomic::Ordering::Relaxed);
+    let ema = if prev == 0 {
+        sample_ms
+    } else {
+        ((prev as f32 * 0.75) + (sample_ms as f32 * 0.25)).round() as u32
+    };
+    LAST_RTT_MS.store(ema, std::sync::atomic::Ordering::Relaxed);
+    let now_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0);
+    LAST_RTT_UPDATED_MS.store(now_ms, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn last_rtt_ms_opt() -> Option<u32> {
+    let updated = LAST_RTT_UPDATED_MS.load(std::sync::atomic::Ordering::Relaxed);
+    if updated == 0 {
+        return None;
+    }
+    let now_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0);
+    if now_ms.saturating_sub(updated) > 30_000 {
+        None
+    } else {
+        Some(LAST_RTT_MS.load(std::sync::atomic::Ordering::Relaxed))
+    }
+}
 
 pub fn record_packet_latency_us(us: u64) {
     let idx = if us < 10 {
@@ -1062,6 +1098,18 @@ fn process_client_events(
                     }
                 }
             }
+            ParsedEvent::PongSample => {
+                let mut g = LAST_PONG_AT.lock().unwrap();
+                let now = std::time::Instant::now();
+                if let Some(prev) = *g {
+                    let dt = now.duration_since(prev).as_millis() as u32;
+                    // PONG cadence is ~3s; deviations from tick cadence reflect jitter/RTT
+                    if (10..=1500).contains(&dt) {
+                        update_rtt_ema(dt);
+                    }
+                }
+                *g = Some(now);
+            }
             ParsedEvent::ChatCommand(cmd) => {
                 let _ = chat_tx.send(ClientChatCmd::Command(cmd.clone()));
             }
@@ -1280,8 +1328,9 @@ fn process_server_events(
                                     let dodge_active = s.last_sent_features.get("autoDodgeMode").and_then(|v| v.as_i64()).unwrap_or(0) > 0;
                                     let immobilized = (player.effects & 0x0000_2000) != 0 || (player.effects2 & 0x0000_0008) != 0;
                                     let floor_ms: f32 = if !dodge_active || immobilized { 160.0 } else { 95.0 };
-                                    let rtt_ms = last_rtt_ms() as f32;
-                                    let jit_horizon = crate::packet_parser::jit_effective_window_ms(floor_ms, rtt_ms, 25.0);
+                                    let rtt_ms = last_rtt_ms_opt().unwrap_or(0) as f32;
+                                    let margin_ms = s.proxy_plugin_config.jit_tick_margin_ms.clamp(5.0, 100.0);
+                                    let jit_horizon = crate::packet_parser::jit_effective_window_ms(floor_ms, rtt_ms, margin_ms);
                                     let committed_dmg = compute_predicted_damage(&player, threats, jit_horizon.min(horizon));
                                     crate::packet_parser::PREDICTED_INCOMING_DMG.store(committed_dmg, std::sync::atomic::Ordering::Relaxed);
                                     predicted_hp -= incoming_dmg as f32;
@@ -1358,8 +1407,8 @@ fn process_server_events(
                 }
                 *escaped_this_map = false;
                 if let Some(sent_at) = LAST_HELLO_AT.lock().unwrap().take() {
-                    let rtt = sent_at.elapsed().as_millis().clamp(1, 2000) as u32;
-                    LAST_RTT_MS.store(rtt, std::sync::atomic::Ordering::Relaxed);
+                    let rtt = sent_at.elapsed().as_millis().clamp(1, 1500) as u32;
+                    update_rtt_ema(rtt);
                 }
                 ACTIVE_AOES.lock().unwrap().clear();
                 let safe_zone = matches!(
@@ -1440,6 +1489,26 @@ fn process_server_events(
                 }
             }
             ParsedEvent::EnemyShoot { owner_id, bullet_id, x, y, angle, .. } => {
+                if crate::behavior_profile::RECORD_BEHAVIOR.load(std::sync::atomic::Ordering::Relaxed) {
+                    let dx = *x - session.player.x;
+                    let dy = *y - session.player.y;
+                    if dx * dx + dy * dy <= 100.0 {
+                        crate::behavior_profile::record_event(
+                            "ENEMYSHOOT_NEAR",
+                            &format!("dist={:.1}", (dx * dx + dy * dy).sqrt()),
+                            crate::behavior_profile::BehaviorContext {
+                                map: session.player.map_name.clone(),
+                                class_name: session.player.class_name.clone(),
+                                hp: session.player.hp,
+                                max_hp: session.player.max_hp,
+                                mp: session.player.mp,
+                                max_mp: session.player.max_mp,
+                                committed_dmg: crate::packet_parser::PREDICTED_INCOMING_DMG.load(std::sync::atomic::Ordering::Relaxed),
+                                effects: session.player.effects,
+                            },
+                        );
+                    }
+                }
                 if let Some(state) = app.try_state::<AppState>() {
                     let s = state.inner.lock().unwrap();
                     let udodge_active = s.last_sent_features.get("autoDodgeMode").and_then(|v| v.as_i64()) == Some(7)
@@ -1456,6 +1525,26 @@ fn process_server_events(
             }
             ParsedEvent::Aoe { x, y, radius, damage, effect, duration } => {
                 push_recent_threat(format!("AOE ({x:.1},{y:.1}) r={radius:.1} dmg={damage} eff={effect}"));
+                if crate::behavior_profile::RECORD_BEHAVIOR.load(std::sync::atomic::Ordering::Relaxed) {
+                    let dx = *x - session.player.x;
+                    let dy = *y - session.player.y;
+                    if dx * dx + dy * dy <= 64.0 {
+                        crate::behavior_profile::record_event(
+                            "AOE_NEAR",
+                            &format!("dmg={damage}"),
+                            crate::behavior_profile::BehaviorContext {
+                                map: session.player.map_name.clone(),
+                                class_name: session.player.class_name.clone(),
+                                hp: session.player.hp,
+                                max_hp: session.player.max_hp,
+                                mp: session.player.mp,
+                                max_mp: session.player.max_mp,
+                                committed_dmg: crate::packet_parser::PREDICTED_INCOMING_DMG.load(std::sync::atomic::Ordering::Relaxed),
+                                effects: session.player.effects,
+                            },
+                        );
+                    }
+                }
                 {
                     let now = std::time::Instant::now();
                     let mut aoes = ACTIVE_AOES.lock().unwrap();
@@ -1495,6 +1584,7 @@ fn process_server_events(
                 }
             }
             ParsedEvent::Death { killed_by } => {
+                set_connection_phase(ConnectionPhase::Nexus);
                 dump_recent_threats("DEATH-REPLAY", session.player.hp, session.player.max_hp, session.player.x, session.player.y, &session.player.map_name);
                 eprintln!("[proxy] Death: killed by {killed_by}");
                 if let Some(state) = app.try_state::<AppState>() {
@@ -1546,7 +1636,7 @@ fn process_server_events(
                         session.player.map_name.to_ascii_lowercase().as_str(),
                         "nexus" | "cloth bazaar" | ""
                     );
-                    if in_trade_hub {
+                    if in_trade_hub && *name != session.player.name {
                         let has_wts = lower.split_whitespace().any(|w| w.trim_matches(|c: char| !c.is_alphanumeric()) == "wts");
                         let has_wtb = lower.split_whitespace().any(|w| w.trim_matches(|c: char| !c.is_alphanumeric()) == "wtb");
                         if has_wts || has_wtb {
@@ -1618,7 +1708,21 @@ fn process_server_events(
             ParsedEvent::NewPacketDiscovered { dir, id, len, hex, ascii } => {
                 crate::logger::record_unknown_packet(dir, *id, *len, hex, ascii);
             }
+            ParsedEvent::TradeStarted => {
+                set_connection_phase(ConnectionPhase::Trade);
+            }
+            ParsedEvent::TradeEnded => {
+                let m = session.player.map_name.to_ascii_lowercase();
+                if m == "nexus" {
+                    set_connection_phase(ConnectionPhase::Nexus);
+                } else if m.contains("realm") {
+                    set_connection_phase(ConnectionPhase::Realm);
+                } else {
+                    set_connection_phase(ConnectionPhase::Dungeon);
+                }
+            }
             ParsedEvent::ClientHello
+            | ParsedEvent::PongSample
             | ParsedEvent::PlayerHit { .. }
             | ParsedEvent::ChatCommand(_)
             | ParsedEvent::BlockedIpLeak

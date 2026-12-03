@@ -33,6 +33,10 @@ jobs:
         working-directory: dank
         run: cargo test
 
+      - name: Run Release Perf Smoke Test
+        working-directory: dank
+        run: cargo test --release perf_smoke
+
       - name: Release Check
         working-directory: dank
         run: cargo check --release

@@ -219,6 +219,7 @@ export const PLUGIN_DEFINITIONS: PluginDef[] = [
       { key: "_ui_autoEatFromQuickSlots", label: "Use from all 3 quickslots", hint: "Allows drinking potions from your 3 quick-access slots.", type: "boolean", default: true },
       { key: "_ui_autoEatSafeZonePause", label: "Pause in safe zones", hint: "Disables auto-drinking in Nexus, Vault, Guild Hall, etc.", type: "boolean", default: true },
       { key: "_ui_autoEatThirstySafe", label: "Thirsty fame-bonus guard (no pot drinking)", hint: "Prevents drinking potions from inventory to keep the Thirsty fame bonus.", type: "boolean", default: false },
+      { key: "_ui_jitTickMarginMs", label: "JIT tick margin (ms)", hint: "Server-tick safety margin added to measured RTT for Conditional JIT Eat.", type: "range", default: 25, min: 5, max: 100, step: 5, advanced: true },
     ],
   },
   {
