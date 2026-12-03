@@ -1,6 +1,8 @@
 //! Canonical FeatureRegistry — single typed, versioned schema & priority resolver
 //! for DankRealm features across Proxy, DLL, UI, and @dankrealm/sdk.
 
+#![allow(dead_code)]
+
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 

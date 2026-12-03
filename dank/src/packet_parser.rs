@@ -1143,6 +1143,7 @@ pub struct ProxySession {
     pending_backpack_swap_at: Option<Instant>,
     ext_backpack_rejected: bool,
     pending_ext_backpack_swap_at: Option<Instant>,
+    #[allow(dead_code)]
     seen_unknown_s2c: HashSet<u8>,
     pub loot_gate: crate::intelligence::LootTransactionGate,
     loot_sampler: crate::behavior_profile::SeededSampler,
@@ -3171,6 +3172,7 @@ impl ProxySession {
     }
 }
 
+#[allow(dead_code)]
 #[derive(Clone, Copy)]
 enum Direction {
     Server,
@@ -3189,6 +3191,7 @@ pub struct ClientPacketSession {
     client_buf: Vec<u8>,
     pub last_client_time: i32,
     pub last_client_time_at: Option<Instant>,
+    #[allow(dead_code)]
     seen_unknown_c2s: HashSet<u8>,
     last_move_sample_ms: u64,
 }

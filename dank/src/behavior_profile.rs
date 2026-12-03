@@ -3,6 +3,8 @@
 //! - Distilled `BehaviorProfile` distributions (`player_profiles/*.json`)
 //! - Deterministic `SeededSampler` (SplitMix64) for reproducible human-like timing
 
+#![allow(dead_code)]
+
 use serde::{Deserialize, Serialize};
 use std::io::Write;
 use std::sync::atomic::{AtomicBool, Ordering};

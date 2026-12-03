@@ -2,6 +2,8 @@
 //!
 //! Pure, deterministic decision math designed for 16ms / packet-cadence budgets.
 
+#![allow(dead_code)]
+
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};

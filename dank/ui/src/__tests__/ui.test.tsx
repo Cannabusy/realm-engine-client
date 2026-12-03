@@ -13,7 +13,7 @@ vi.mock("@tauri-apps/api/event", () => ({
 }));
 
 import { resolveScriptCapabilities } from "../scriptConfig";
-import { TopBar, AccountsTab, ScriptsTab, HomeTab } from "../App";
+import { TopBar, Sidebar, AccountsTab, ScriptsTab, HomeTab } from "../App";
 import { PLUGIN_DEFINITIONS } from "../plugins";
 
 describe("scriptConfig capabilities", () => {
@@ -200,6 +200,16 @@ describe("HomeTab modular plugin gating", () => {
     expect(screen.queryByText("CHARACTER")).not.toBeInTheDocument();
     expect(screen.queryByText("YOUR ACCOUNTS")).not.toBeInTheDocument();
     expect(screen.queryByText("SCRIPT")).not.toBeInTheDocument();
+    expect(screen.queryByText(/DUNGEON CALLOUTS/i)).not.toBeInTheDocument();
     expect(screen.getByText("PROXY COMMANDS")).toBeInTheDocument();
+  });
+
+  it("hides Accounts and Scripts sidebar tabs when their plugins are disabled", () => {
+    render(<Sidebar active="home" onSelect={() => {}} showAccounts={false} showScripts={false} />);
+    expect(screen.queryByTitle("Accounts")).not.toBeInTheDocument();
+    expect(screen.queryByTitle("Scripts")).not.toBeInTheDocument();
+    expect(screen.getByTitle("Home")).toBeInTheDocument();
+    expect(screen.getByTitle("Plugins")).toBeInTheDocument();
+    expect(screen.getByTitle("Settings")).toBeInTheDocument();
   });
 });

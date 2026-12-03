@@ -3,6 +3,8 @@
 //! Coordinates unattended operation across REST -> IDLE -> FARM -> LOOT -> VAULT -> MULE -> RECONNECT,
 //! enforces 3-strike circuit breakers -> SafeMode, and maintains a 60s rolling FlightRecorder ring.
 
+#![allow(dead_code)]
+
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU64, Ordering};

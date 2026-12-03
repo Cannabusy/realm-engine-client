@@ -56,17 +56,6 @@ pub fn load_beebyte_map(game_hash: &str) -> io::Result<HashMap<String, String>> 
     Ok(map)
 }
 
-/// Save the BeeByte map to the cache directory.
-pub fn save_beebyte_map(game_hash: &str, map: &HashMap<String, String>) -> io::Result<()> {
-    let dir = cache_dir();
-    fs::create_dir_all(&dir)?;
-    let path = dir.join(format!("{game_hash}.beebyte.json"));
-    let json = serde_json::to_string_pretty(map)
-        .map_err(|e| io::Error::new(io::ErrorKind::Other, e))?;
-    fs::write(&path, json)?;
-    Ok(())
-}
-
 /// Check whether we have a cached resolution for the current game version.
 #[allow(dead_code)]
 pub fn is_cached(game_dir: &Path) -> bool {

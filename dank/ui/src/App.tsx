@@ -426,10 +426,18 @@ function TitleBar({
    SIDEBAR
    ═══════════════════════════════════════════════════════════════════════════ */
 
-function Sidebar({ active, onSelect }: { active: TabId; onSelect: (id: TabId) => void }) {
+export function Sidebar({
+  active, onSelect, showAccounts = true, showScripts = true,
+}: {
+  active: TabId;
+  onSelect: (id: TabId) => void;
+  showAccounts?: boolean;
+  showScripts?: boolean;
+}) {
+  const visibleTabs = TABS.filter((t) => (t.id !== "accounts" || showAccounts) && (t.id !== "scripts" || showScripts));
   return (
     <nav className="sidebar-nav">
-      {TABS.map((t) => (
+      {visibleTabs.map((t) => (
         <button key={t.id} className={`nav-item${active === t.id ? " active" : ""}`} onClick={() => onSelect(t.id)} title={t.label}>
           {t.icon}
         </button>
@@ -761,6 +769,11 @@ export function HomeTab({
   const showCharacter = plugins.find((p) => p.id === "character-tracker")?.enabled ?? true;
   const showAccounts = plugins.find((p) => p.id === "account-manager")?.enabled ?? true;
   const showScripts = plugins.find((p) => p.id === "auto-scripts")?.enabled ?? true;
+  const showCallouts = plugins.find((p) => p.id === "dungeon-tp")?.enabled ?? false;
+  const showPortals = plugins.find((p) => p.id === "portal-tools")?.enabled ?? false;
+  const showRealmDeck = plugins.find((p) => p.id === "connect-tools")?.enabled ?? true;
+  const showMarket = plugins.find((p) => p.id === "trade-guard")?.enabled ?? true;
+  const showNotifs = showCharacter || showCallouts || showPortals || (plugins.find((p) => p.id === "auto-loot")?.enabled ?? false);
   const favPlugins = plugins.filter((p) => favorites.has(p.id));
   const [accountSearch, setAccountSearch] = useState("");
   const [accountSort, setAccountSort] = useState("newest");
@@ -1045,7 +1058,7 @@ export function HomeTab({
             )}
           </div>
 
-          {(realmAlert || bossPhaseAlert || lootNotifs.length > 0) && (
+          {showNotifs && (realmAlert || bossPhaseAlert || lootNotifs.length > 0) && (
             <div className="card">
               <div className="card-hdr">
                 <span className="card-label">NOTIFICATION CENTER</span>
@@ -1074,6 +1087,7 @@ export function HomeTab({
             </div>
           )}
 
+          {showCallouts && (
           <div className="card">
             <div className="card-hdr">
               <span className="card-label">DUNGEON CALLOUTS ({callouts.length})</span>
@@ -1134,8 +1148,9 @@ export function HomeTab({
               )}
             </div>
           </div>
+          )}
 
-          {portals.length > 0 && (
+          {showPortals && portals.length > 0 && (
             <div className="card">
               <div className="card-hdr">
                 <span className="card-label">LIVE PORTALS ({portals.length})</span>
@@ -1197,7 +1212,7 @@ export function HomeTab({
             </div>
           )}
 
-          {realmDeck.length > 0 && (
+          {showRealmDeck && realmDeck.length > 0 && (
             <div className="card">
               <div className="card-hdr">
                 <span className="card-label">REALM DECK ({realmDeck.length})</span>
@@ -1225,7 +1240,7 @@ export function HomeTab({
             </div>
           )}
 
-          {marketDeals.length > 0 && (
+          {showMarket && marketDeals.length > 0 && (
             <div className="card">
               <div className="card-hdr">
                 <span className="card-label">NEXUS MARKET ({marketDeals.length})</span>
@@ -3584,7 +3599,7 @@ export function ScriptsTab({
    ═══════════════════════════════════════════════════════════════════════════ */
 
 function SettingsTab({
-  getExportJson, onImportConfig, onResetConfig, saveDir, setSaveDir, scriptsDir, setScriptsDir, mapAutoProfile, setMapAutoProfile,
+  getExportJson, onImportConfig, onResetConfig, saveDir, setSaveDir, scriptsDir, setScriptsDir, mapAutoProfile, setMapAutoProfile, optimizedLaunch, setOptimizedLaunch,
 }: {
   getExportJson: () => string;
   onImportConfig: (json: string) => void;
@@ -3595,11 +3610,12 @@ function SettingsTab({
   setScriptsDir: (v: string) => void;
   mapAutoProfile: boolean;
   setMapAutoProfile: (v: boolean) => void;
+  optimizedLaunch: boolean;
+  setOptimizedLaunch: (v: boolean) => void;
 }) {
   const [strain, setStrain] = useState(() => document.documentElement.getAttribute("data-strain") ?? "og");
   const [winHotkey, setWinHotkey] = useState(() => localStorage.getItem("dank_window_hotkey") || "");
   const [capturingWinKey, setCapturingWinKey] = useState(false);
-  const [optimizedLaunch, setOptimizedLaunch] = useState(() => localStorage.getItem("dank_optimized_launch") === "1");
   const [profileName, setProfileName] = useState("Default");
   const [profiles, setProfiles] = useState<Record<string, string>>(() => {
     try { return JSON.parse(localStorage.getItem("dank_profiles_v1") || "{}"); } catch { return {}; }
@@ -4274,6 +4290,7 @@ export default function App() {
     });
   }, []);
 
+  const [optimizedLaunch, setOptimizedLaunch] = useState(() => localStorage.getItem("dank_optimized_launch") === "1");
   const [serverPings, setServerPings] = useState<Record<string, { p50: number; p95: number; jitter: number; samples: number[]; updatedAt: number }>>({});
 
   // Load saved plugin config on startup and seed Rust backend cache
@@ -4289,6 +4306,7 @@ export default function App() {
       uiPrefs?: {
         defaultServer?: string;
         mapAutoProfile?: boolean;
+        optimizedLaunch?: boolean;
         serverPings?: Record<string, { p50: number; p95: number; jitter: number; samples: number[]; updatedAt: number }>;
       };
     }>("load_plugin_config")
@@ -4316,6 +4334,9 @@ export default function App() {
         }
         if (typeof saved?.uiPrefs?.mapAutoProfile === "boolean") {
           setMapAutoProfile(saved.uiPrefs.mapAutoProfile);
+        }
+        if (typeof saved?.uiPrefs?.optimizedLaunch === "boolean") {
+          setOptimizedLaunch(saved.uiPrefs.optimizedLaunch);
         }
         if (saved?.uiPrefs?.serverPings && typeof saved.uiPrefs.serverPings === "object") {
           setServerPings(saved.uiPrefs.serverPings);
@@ -4412,6 +4433,7 @@ export default function App() {
           uiPrefs: {
             defaultServer,
             mapAutoProfile,
+            optimizedLaunch,
             serverPings,
           },
         },
@@ -4623,12 +4645,20 @@ export default function App() {
     return () => window.removeEventListener("keydown", onGlobalKey);
   }, [paletteOpen]);
 
+  const showAccountsTab = plugins.find((p) => p.id === "account-manager")?.enabled ?? true;
+  const showScriptsTab = plugins.find((p) => p.id === "auto-scripts")?.enabled ?? true;
+  useEffect(() => {
+    if ((tab === "accounts" && !showAccountsTab) || (tab === "scripts" && !showScriptsTab)) {
+      setTab("home");
+    }
+  }, [tab, showAccountsTab, showScriptsTab]);
+
   const paletteActions = useMemo(() => {
     const items: Array<{ id: string; label: string; category: string; run: () => void }> = [
       { id: "nav-home", label: "Go to Home", category: "Tab", run: () => setTab("home") },
       { id: "nav-plugins", label: "Go to Plugins", category: "Tab", run: () => setTab("plugins") },
-      { id: "nav-accounts", label: "Go to Accounts", category: "Tab", run: () => setTab("accounts") },
-      { id: "nav-scripts", label: "Go to Scripts", category: "Tab", run: () => setTab("scripts") },
+      ...(showAccountsTab ? [{ id: "nav-accounts", label: "Go to Accounts", category: "Tab", run: () => setTab("accounts") }] : []),
+      ...(showScriptsTab ? [{ id: "nav-scripts", label: "Go to Scripts", category: "Tab", run: () => setTab("scripts") }] : []),
       { id: "nav-settings", label: "Go to Settings", category: "Tab", run: () => setTab("settings") },
       ...["/pq", "/recon", "/loc", "/orgbp", "/con USEast", "/con USWest3", "/con EUWest"].map((cmd) => ({
         id: `cmd-${cmd}`,
@@ -4666,12 +4696,11 @@ export default function App() {
     if (status.gameRunning) return;
     try {
       await invoke("find_game");
-      const optimizedArgs = localStorage.getItem("dank_optimized_launch") === "1";
-      await invoke("launch_game", { launcherType, optimizedArgs });
+      await invoke("launch_game", { launcherType, optimizedArgs: optimizedLaunch });
     } catch (e) {
       console.error("Launch failed:", e);
     }
-  }, [status.gameRunning]);
+  }, [status.gameRunning, optimizedLaunch]);
 
   const handleLaunch = useCallback(() => {
     if (status.gameRunning) return;
@@ -4686,7 +4715,7 @@ export default function App() {
         onOpenPalette={() => { setPaletteOpen(true); setPaletteQuery(""); setPaletteIdx(0); }}
       />
       <div className="app-body">
-        <Sidebar active={tab} onSelect={setTab} />
+        <Sidebar active={tab} onSelect={setTab} showAccounts={showAccountsTab} showScripts={showScriptsTab} />
         <div className="main-col">
           <TopBar status={status} onLaunch={handleLaunch} realmHeroesLeft={realmHeroesLeft} pingStats={pingStats} />
           <div className="content-area dank-scroll">
@@ -4768,6 +4797,8 @@ export default function App() {
                 setScriptsDir={setScriptsDir}
                 mapAutoProfile={mapAutoProfile}
                 setMapAutoProfile={setMapAutoProfile}
+                optimizedLaunch={optimizedLaunch}
+                setOptimizedLaunch={setOptimizedLaunch}
                 getExportJson={() => JSON.stringify({
                   enabled: Object.fromEntries(plugins.map((p) => [p.id, p.enabled])),
                   values: pluginValues,

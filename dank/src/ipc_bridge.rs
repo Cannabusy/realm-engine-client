@@ -676,10 +676,3 @@ fn accept_one_blocking(app: &AppHandle, handle: &BridgeHandle) -> io::Result<()>
 fn accept_one_blocking(_app: &AppHandle, _handle: &BridgeHandle) -> io::Result<()> {
     loop { std::thread::sleep(std::time::Duration::from_secs(3600)); }
 }
-
-// Keep the async signature for backward compat but it's unused now.
-pub async fn run_server(_app: AppHandle) -> io::Result<()> {
-    // The blocking server is called directly from main.rs setup.
-    // This async version exists only so the module compiles if referenced.
-    Ok(())
-}

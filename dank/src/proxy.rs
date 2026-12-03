@@ -1645,10 +1645,6 @@ fn process_server_events(
                             "ts": chrono_or_unix_ms()
                         }));
                     }
-                    let in_trade_hub = matches!(
-                        session.player.map_name.to_ascii_lowercase().as_str(),
-                        "nexus" | "cloth bazaar" | ""
-                    );
                     if let Some(kind) = is_market_deal_message(name, &session.player.name, &session.player.map_name, text) {
                         let _ = app.emit("market-deal", serde_json::json!({
                             "seller": name,
@@ -1790,12 +1786,11 @@ fn resolve_dynamic_keybind(key: &str) -> String {
     {
         for (name, val) in hkcu.enum_values().flatten() {
             if prefixes.iter().any(|p| name.starts_with(p)) {
-                if let winreg::RegValue { bytes, .. } = val {
-                    if bytes.len() >= 4 {
-                        let code = u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
-                        if let Some(mapped) = unity_keycode_to_key(code) {
-                            return mapped;
-                        }
+                let bytes = &val.bytes;
+                if bytes.len() >= 4 {
+                    let code = u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
+                    if let Some(mapped) = unity_keycode_to_key(code) {
+                        return mapped;
                     }
                 }
             }

@@ -30,6 +30,7 @@ use std::io;
 pub struct ProcessInfo {
     pub pid: u32,
     pub name: String,
+#[allow(dead_code)]
     pub parent_pid: u32,
 }
 
@@ -83,6 +84,7 @@ pub fn find_by_name(name: &str) -> io::Result<Option<ProcessInfo>> {
 }
 
 /// Open a process handle with PROCESS_ALL_ACCESS.
+#[allow(dead_code)]
 #[cfg(windows)]
 pub fn open_process(pid: u32) -> io::Result<HANDLE> {
     unsafe {
@@ -163,6 +165,7 @@ pub fn enable_debug_privilege() -> io::Result<()> {
 
 /// Poll for a process by name until it appears or the timeout is reached.
 /// Returns the PID on success.
+#[allow(dead_code)]
 pub fn wait_for_process(name: &str, timeout: std::time::Duration) -> io::Result<u32> {
     let start = std::time::Instant::now();
     let poll_interval = std::time::Duration::from_millis(500);
