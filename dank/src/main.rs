@@ -715,6 +715,9 @@ pub fn apply_proxy_plugin_kv(s: &mut Inner, key: &str, value: &serde_json::Value
         "_ui_onlyNeededStatPots" => config.only_needed_stat_pots = value.as_bool().unwrap_or(false),
         "_ui_safeTpGuard"       => config.safe_tp_guard = value.as_bool().unwrap_or(true),
         "_ui_crowdFollowFallback" => config.crowd_follow_fallback = value.as_bool().unwrap_or(false),
+        "_ui_bootsOnGroundGuard" => config.boots_on_ground_guard = value.as_bool().unwrap_or(false),
+        "_ui_bossPhaseAlerts"   => config.boss_phase_alerts = value.as_bool().unwrap_or(true),
+        "_ui_holdSlowWalkEnabled" | "_ui_holdSlowWalkMult" => {}
         "_ui_lootUts"           => config.loot_uts = value.as_bool().unwrap_or(true),
         "_ui_lootSts"           => config.loot_sts = value.as_bool().unwrap_or(true),
         "_ui_bigPortals"        => config.big_portals = value.as_bool().unwrap_or(false),

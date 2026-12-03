@@ -41,7 +41,7 @@ export interface PluginDef {
 export const PLUGIN_DEFINITIONS: PluginDef[] = [
   // ═══════════════ COMBAT ═══════════════
   {
-    id: "auto-aim", name: "Auto Aim & Auto Fire", category: "Combat", enabled: true, implType: "dll",
+    id: "auto-aim", name: "Auto Aim", category: "Combat", enabled: true, implType: "dll",
     description: "Automatically aims at enemies and fires your weapon.",
     settings: [
       { key: "autoFireEnabled", label: "Auto fire weapon", hint: "Automatically fires your weapon while a valid target is acquired.", type: "boolean", default: true },
@@ -265,7 +265,7 @@ export const PLUGIN_DEFINITIONS: PluginDef[] = [
   },
   // ═══════════════ MOVEMENT ═══════════════
   {
-    id: "collider", name: "Collider Manipulation", category: "Movement", enabled: false, implType: "dll",
+    id: "collider", name: "Collider", category: "Movement", enabled: false, implType: "dll",
     description: "Shrink collision radius for tighter dodge movement.",
     settings: [
       { key: "colliderMultiplier", label: "Radius multiplier", type: "range", default: 0.5, min: 0, max: 1, step: 0.05 },
@@ -279,10 +279,12 @@ export const PLUGIN_DEFINITIONS: PluginDef[] = [
     ],
   },
   {
-    id: "speed-hack", name: "Speed / Slow-Walk", category: "Movement", enabled: false, implType: "dll",
+    id: "speed-hack", name: "Speed / Slow", category: "Movement", enabled: false, implType: "dll",
     description: "Scale movement/time speed (< 1.0 for slow-walk micro-dodging, > 1.0 for speedhack).",
     settings: [
       { key: "speedHackMult", label: "Speed multiplier", hint: "1.0 is normal speed; < 1.0 slows movement for tight bullet-hell micro-dodging.", type: "range", default: 1.0, min: 0.25, max: 2.0, step: 0.05 },
+      { key: "_ui_holdSlowWalkEnabled", label: "Hold Shift to slow-walk", hint: "Temporarily applies slow-walk multiplier while holding Shift in-app or in-game.", type: "boolean", default: false },
+      { key: "_ui_holdSlowWalkMult", label: "Hold slow-walk speed", hint: "Speed multiplier applied while holding Shift.", type: "range", default: 0.6, min: 0.25, max: 1.0, step: 0.05, visibleWhen: { key: "_ui_holdSlowWalkEnabled", value: true } },
     ],
   },
   {
@@ -297,11 +299,12 @@ export const PLUGIN_DEFINITIONS: PluginDef[] = [
       { key: "followEntityName", label: "Player name", hint: "Exact or partial player name to follow. Leave blank or use /follow in chat to stop.", type: "text", default: "" },
       { key: "_ui_crowdFollowFallback", label: "Crowd fallback if target leaves", hint: "Automatically switches Auto-Follow to the nearest player if your target nexuses or dies.", type: "boolean", default: false },
       { key: "_ui_safeTpGuard", label: "Safe-TP guard (<35% HP warn)", hint: "Blocks /tp <name> if the target player is below 35% HP (use /tp! <name> to force).", type: "boolean", default: true },
+      { key: "_ui_bootsOnGroundGuard", label: "Boots on the Ground guard", hint: "Blocks /tp and /pq to preserve the Boots on the Ground fame bonus.", type: "boolean", default: false },
     ],
   },
   // ═══════════════ VISUAL ═══════════════
   {
-    id: "camera-controls", name: "Camera Controls", category: "Visual", enabled: false, implType: "dll",
+    id: "camera-controls", name: "Camera", category: "Visual", enabled: false, implType: "dll",
     description: "Lock camera zoom, angle, and centering mode.",
     settings: [
       { key: "cameraZoomActive", label: "Lock zoom", type: "boolean", default: false },
@@ -313,7 +316,7 @@ export const PLUGIN_DEFINITIONS: PluginDef[] = [
     ],
   },
   {
-    id: "fps-setter", name: "FPS Setter", category: "Visual", enabled: false, implType: "dll",
+    id: "fps-setter", name: "FPS Cap", category: "Visual", enabled: false, implType: "dll",
     description: "Override game target framerate.",
     settings: [
       { key: "targetFrameRate", label: "Target FPS (-1=uncapped)", type: "number", default: -1, min: -1, max: 300, step: 1 },
@@ -327,7 +330,7 @@ export const PLUGIN_DEFINITIONS: PluginDef[] = [
     ],
   },
   {
-    id: "big-loot-bags", name: "Big Loot Bags", category: "Visual", enabled: false, implType: "proxy",
+    id: "big-loot-bags", name: "Big Bags", category: "Visual", enabled: false, implType: "proxy",
     description: "Scale loot bag sprite sizes by bag tier.",
     settings: [
       { key: "_ui_bagScale", label: "Bag scale (%)", type: "range", default: 175, min: 100, max: 300, step: 5 },
@@ -342,12 +345,12 @@ export const PLUGIN_DEFINITIONS: PluginDef[] = [
     ],
   },
   {
-    id: "endgame-callouts", name: "Endgame Callouts", category: "Visual", enabled: false, implType: "dll",
+    id: "endgame-callouts", name: "Callouts", category: "Visual", enabled: false, implType: "dll",
     description: "Highlight O3 Sanctuary Monuments, Leucoryx Counters, and Treasurer Gemsbok on screen.",
     settings: [],
   },
   {
-    id: "aoe-danger", name: "AoE & Tile Danger", category: "Visual", enabled: false, implType: "dll",
+    id: "aoe-danger", name: "AoE Danger", category: "Visual", enabled: false, implType: "dll",
     description: "Highlight damaging ground tiles and enemy AoE blast zones with countdown rings.",
     settings: [],
   },
@@ -373,7 +376,7 @@ export const PLUGIN_DEFINITIONS: PluginDef[] = [
   },
   // ═══════════════ NETWORK ═══════════════
   {
-    id: "socket", name: "Socket (Full Lag)", category: "Network", enabled: false, implType: "dll",
+    id: "socket", name: "Lag Switch", category: "Network", enabled: false, implType: "dll",
     description: "Hold outbound packets with hotkey.",
     settings: [
       { key: "socketHotkeyActive", label: "Enable hotkey", type: "boolean", default: false },
@@ -407,7 +410,7 @@ export const PLUGIN_DEFINITIONS: PluginDef[] = [
     ],
   },
   {
-    id: "anti-afk", name: "Anti-AFK Timeout", category: "Utility", enabled: false, implType: "proxy",
+    id: "anti-afk", name: "Anti-AFK", category: "Utility", enabled: false, implType: "proxy",
     description: "Nudges your character slightly when idle to prevent server AFK kicks.",
     settings: [
       { key: "_ui_antiAfkIntervalSec", label: "Idle trigger (seconds)", type: "range", default: 240, min: 60, max: 600, step: 30 },
@@ -415,7 +418,7 @@ export const PLUGIN_DEFINITIONS: PluginDef[] = [
   },
   // ═══════════════ DEBUG ═══════════════
   {
-    id: "admin", name: "Admin / Debug", category: "Debug", enabled: false, implType: "dll",
+    id: "admin", name: "Admin", category: "Debug", enabled: false, implType: "dll",
     description: "Debug overlays, IL2CPP metadata dumping, and DLL management.",
     settings: [
       { key: "xdodgeDrawProjPred", label: "Draw proj predictions", hint: "Draws predicted projectile trajectories on the in-game overlay.", type: "boolean", default: true },
@@ -426,15 +429,16 @@ export const PLUGIN_DEFINITIONS: PluginDef[] = [
     ],
   },
   {
-    id: "damage-sniffer", name: "Damage Sniffer", category: "Debug", enabled: false, implType: "proxy",
-    description: "Log and analyze incoming damage for DPS tracking.",
+    id: "damage-sniffer", name: "DPS Meter", category: "Debug", enabled: false, implType: "proxy",
+    description: "Log and analyze incoming/outgoing damage, Soulbound progress, and Boss HP% phases.",
     settings: [
       { key: "_ui_logHits", label: "Log hits", hint: "Writes incoming hit damage events to the DankRealm log.", type: "boolean", default: false },
       { key: "_ui_dpsWindow", label: "DPS window (s)", hint: "Rolling window (seconds) used for DPS calculations.", type: "range", default: 10, min: 1, max: 60, step: 1 },
+      { key: "_ui_bossPhaseAlerts", label: "Boss HP% phase alerts", hint: "Emits HUD/dashboard alerts when your active quest crosses 75%, 50%, and 25% HP.", type: "boolean", default: true },
     ],
   },
   {
-    id: "packet-logger", name: "Packet Logger", category: "Debug", enabled: false, implType: "proxy",
+    id: "packet-logger", name: "Packet Log", category: "Debug", enabled: false, implType: "proxy",
     description: "Log all packets for debugging.",
     settings: [
       { key: "_ui_logServer", label: "Log server", hint: "Logs incoming S->C packet IDs and sizes.", type: "boolean", default: true },

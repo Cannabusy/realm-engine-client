@@ -636,6 +636,7 @@ function HomeTab({
   callouts, autoTpEnabled, setAutoTpEnabled, autoTpFilter, setAutoTpFilter,
   selectedScript, scriptRunning, onRunScript, onStopScript, onOpenScripts,
   whiteBagCount, soulboundDmg, realmAlert, lootNotifs,
+  bossPhaseAlert, realmTimeline, tinkererPots, autoCallPortals, setAutoCallPortals,
 }: {
   player?: PlayerData;
   updater: GameUpdaterState;
@@ -653,9 +654,14 @@ function HomeTab({
   onStopScript: () => void;
   onOpenScripts: () => void;
   whiteBagCount: number;
-  soulboundDmg: { boss: string; dmg: number } | null;
+  soulboundDmg: { boss: string; dmg: number; damaging?: boolean; berserk?: boolean } | null;
   realmAlert: { kind: string; text: string; ts: number } | null;
   lootNotifs: { bagLabel: string; items: string[]; mapName: string; ts: number }[];
+  bossPhaseAlert: { bossName: string; pct: number; threshold: number; ts: number } | null;
+  realmTimeline: { text: string; ts: number }[];
+  tinkererPots: Record<string, number>;
+  autoCallPortals: boolean;
+  setAutoCallPortals: (v: boolean) => void;
 }) {
   const [accountSearch, setAccountSearch] = useState("");
   const [accountSort, setAccountSort] = useState("newest");
@@ -687,7 +693,7 @@ function HomeTab({
   const potsSummary = useMemo(() => computePotsSummary(player), [player]);
 
   const COMMAND_HINTS = [
-    "/loc", "/recon", "/pq", "/tp ", "/enter ", "/con USEast", "/con USWest3", "/con EUWest",
+    "/loc", "/recon", "/pq", "/orgbp", "/tp ", "/enter ", "/con USEast", "/con USWest3", "/con EUWest",
     "/con EUEast", "/con USMidWest", "/con Australia", "/con Asia", "/goto ", "/follow ",
   ];
   const cmdMatches = cmdInput.trim().startsWith("/")
@@ -796,11 +802,29 @@ function HomeTab({
               <button className="btn-ghost-dank btn-sm" onClick={onOpenScripts}>Browse</button>
             </div>
             <div className="stats-grid">
-              <div className="stat-cell"><span className="stat-label">BOSS DMG</span><span className="stat-value" style={{ color: (soulboundDmg?.dmg ?? 0) >= 1000 ? "#4ade80" : undefined }}>{soulboundDmg ? `${soulboundDmg.dmg}${(soulboundDmg.dmg >= 1000) ? " SB" : ""}` : "0"}</span></div>
+              <div className="stat-cell">
+                <span className="stat-label">BOSS DMG</span>
+                <span className="stat-value" style={{ color: (soulboundDmg?.dmg ?? 0) >= 1000 ? "#4ade80" : undefined }}>
+                  {soulboundDmg ? `${soulboundDmg.dmg}${(soulboundDmg.dmg >= 1000) ? " SB" : ""}` : "0"}
+                </span>
+              </div>
               <div className="stat-cell"><span className="stat-label">WHITE BAGS</span><span className="stat-value">{whiteBagCount}</span></div>
-              <div className="stat-cell"><span className="stat-label">FAME GAINED</span><span className="stat-value">0</span></div>
-              <div className="stat-cell"><span className="stat-label">AVG FPM</span><span className="stat-value">0</span></div>
+              <div className="stat-cell"><span className="stat-label">BUFFS</span><span className="stat-value" style={{ fontSize: 11 }}>{[soulboundDmg?.damaging ? "DMG" : "", soulboundDmg?.berserk ? "BSK" : ""].filter(Boolean).join("+") || "--"}</span></div>
+              <div className="stat-cell"><span className="stat-label">FAME</span><span className="stat-value">{player?.fame ?? 0}</span></div>
             </div>
+            {bossPhaseAlert && (
+              <div style={{ marginTop: 6, padding: "5px 8px", borderRadius: 6, background: "rgba(95,212,255,0.1)", border: "1px solid rgba(95,212,255,0.3)", fontSize: 11, color: "#7dd3fc" }}>
+                <strong>{bossPhaseAlert.bossName}:</strong> {bossPhaseAlert.pct}% HP ({bossPhaseAlert.threshold}% phase)
+              </div>
+            )}
+            {Object.values(tinkererPots).some((c) => c >= 3) && (
+              <div style={{ marginTop: 6, padding: "5px 8px", borderRadius: 6, background: "rgba(116,255,33,0.08)", border: "1px solid rgba(116,255,33,0.22)", fontSize: 11, color: "#cbd5e1", display: "flex", flexWrap: "wrap", gap: 6 }}>
+                <strong style={{ color: "var(--kush)" }}>TINKERER 3x1:</strong>
+                {Object.entries(tinkererPots).filter(([, c]) => c >= 3).map(([pot, c]) => (
+                  <span key={pot}>{pot} ({Math.floor(c / 3)}x)</span>
+                ))}
+              </div>
+            )}
             {realmAlert && (
               <div style={{ marginTop: 8, padding: "6px 9px", borderRadius: 6, background: "rgba(250,204,21,0.12)", border: "1px solid rgba(250,204,21,0.35)", fontSize: 11.5, color: "#fde047" }}>
                 <strong>{realmAlert.kind === "realm_closed" ? "REALM CLOSED" : "ORYX SHAKE"}:</strong> {realmAlert.text}
@@ -856,6 +880,22 @@ function HomeTab({
                   <button key={m} className="btn-ghost-dank btn-xs" onClick={() => setCmdInput(m)}>
                     {m}
                   </button>
+                ))}
+              </div>
+            )}
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 8 }}>
+              <button className="btn-ghost-dank btn-xs btn-stop" onClick={() => invoke("trigger_escape_now").catch(() => {})}>Panic Nexus</button>
+              <button className="btn-ghost-dank btn-xs" onClick={() => invoke("send_chat_command", { command: "/recon" }).catch(() => {})}>Recon</button>
+              <button className="btn-ghost-dank btn-xs" onClick={() => invoke("send_chat_command", { command: "/orgbp" }).catch(() => {})}>Sort BP</button>
+              <button className="btn-ghost-dank btn-xs" onClick={() => invoke("set_plugin_setting", { plugin: "camera-controls", key: "cameraAngleValue", value: 0 }).catch(() => {})}>Cam 0°</button>
+            </div>
+            {realmTimeline.length > 0 && (
+              <div style={{ marginTop: 8, fontSize: 11, color: "#9aa5b5", borderTop: "1px solid rgba(255,255,255,0.06)", paddingTop: 6 }}>
+                {realmTimeline.slice(0, 3).map((ev, i) => (
+                  <div key={i} style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
+                    <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{ev.text}</span>
+                    <span style={{ color: "var(--mute)" }}>{new Date(ev.ts).toLocaleTimeString()}</span>
+                  </div>
                 ))}
               </div>
             )}
@@ -926,9 +966,15 @@ function HomeTab({
             <div className="card">
               <div className="card-hdr">
                 <span className="card-label">LIVE PORTALS ({portals.length})</span>
-                <button className="btn-ghost-dank btn-xs" onClick={() => invoke("set_plugin_setting", { plugin: "follow", key: "walkTargetActive", value: false }).catch(() => {})}>
-                  Stop Walk
-                </button>
+                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  <label style={{ display: "flex", alignItems: "center", gap: 4, fontSize: 11, color: "#9aa5b5", cursor: "pointer" }} title="Auto-call rare dropped portals in chat">
+                    <input type="checkbox" checked={autoCallPortals} onChange={(e) => setAutoCallPortals(e.target.checked)} />
+                    Auto-Call
+                  </label>
+                  <button className="btn-ghost-dank btn-xs" onClick={() => invoke("set_plugin_setting", { plugin: "follow", key: "walkTargetActive", value: false }).catch(() => {})}>
+                    Stop Walk
+                  </button>
+                </div>
               </div>
               <input type="search" className="search-input" placeholder="Filter portals…" value={portalSearch} onChange={(e) => setPortalSearch(e.target.value)} />
               <div className="accounts-roster dank-scroll" style={{ maxHeight: 170 }}>
@@ -2257,7 +2303,7 @@ function ScriptsTab({
    ═══════════════════════════════════════════════════════════════════════════ */
 
 function SettingsTab({
-  getExportJson, onImportConfig, onResetConfig, saveDir, setSaveDir, scriptsDir, setScriptsDir,
+  getExportJson, onImportConfig, onResetConfig, saveDir, setSaveDir, scriptsDir, setScriptsDir, mapAutoProfile, setMapAutoProfile,
 }: {
   getExportJson: () => string;
   onImportConfig: (json: string) => void;
@@ -2266,6 +2312,8 @@ function SettingsTab({
   setSaveDir: (v: string) => void;
   scriptsDir: string;
   setScriptsDir: (v: string) => void;
+  mapAutoProfile: boolean;
+  setMapAutoProfile: (v: boolean) => void;
 }) {
   const [strain, setStrain] = useState(() => document.documentElement.getAttribute("data-strain") ?? "og");
   const [winHotkey, setWinHotkey] = useState(() => localStorage.getItem("dank_window_hotkey") || "");
@@ -2374,6 +2422,12 @@ function SettingsTab({
         </SettingRow>
         <SettingRow label="Metadata cache"><span className="setting-text-ro">%LOCALAPPDATA%/DankRealm/il2cpp-meta/</span></SettingRow>
         <SettingRow label="Game directory"><span className="setting-text-ro">Auto-detected</span></SettingRow>
+        <SettingRow label="Map profile auto-switch">
+          <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, color: "#cbd5e1", cursor: "pointer" }}>
+            <input type="checkbox" checked={mapAutoProfile} onChange={(e) => setMapAutoProfile(e.target.checked)} />
+            Auto-enable Anti-Lag &amp; Unified Dodge in endgame dungeons
+          </label>
+        </SettingRow>
       </div>
       <div className="card" style={{ maxWidth: 640, marginTop: 12 }}>
         <div className="card-label">PROFILES &amp; BACKUP</div>
@@ -2681,9 +2735,19 @@ export default function App() {
   const [scriptLogs, setScriptLogs] = useState<string[]>([]);
   const [scriptSafety, setScriptSafety] = useState<ScriptSafetyConfig>(DEFAULT_SCRIPT_SAFETY);
   const [whiteBagCount, setWhiteBagCount] = useState(0);
-  const [soulboundDmg, setSoulboundDmg] = useState<{ boss: string; dmg: number } | null>(null);
+  const [soulboundDmg, setSoulboundDmg] = useState<{ boss: string; dmg: number; damaging?: boolean; berserk?: boolean } | null>(null);
   const [realmAlert, setRealmAlert] = useState<{ kind: string; text: string; ts: number } | null>(null);
   const [lootNotifs, setLootNotifs] = useState<{ bagLabel: string; items: string[]; mapName: string; ts: number }[]>([]);
+  const [bossPhaseAlert, setBossPhaseAlert] = useState<{ bossName: string; pct: number; threshold: number; ts: number } | null>(null);
+  const [realmTimeline, setRealmTimeline] = useState<{ text: string; ts: number }[]>([]);
+  const [tinkererPots, setTinkererPots] = useState<Record<string, number>>({});
+  const [autoCallPortals, setAutoCallPortals] = useState(false);
+  const [mapAutoProfile, setMapAutoProfile] = useState(() => localStorage.getItem("dank_map_auto_profile") === "1");
+  const calledPortalsRef = useRef<Set<number>>(new Set());
+
+  useEffect(() => {
+    try { localStorage.setItem("dank_map_auto_profile", mapAutoProfile ? "1" : "0"); } catch {}
+  }, [mapAutoProfile]);
 
   const handleStopSelectedScript = useCallback(() => {
     scriptAbortRef.current?.abort();
@@ -2743,6 +2807,7 @@ export default function App() {
   useEffect(() => {
     const u1 = listen<{ kind: string; text: string; ts: number }>("realm-alert", (ev) => {
       setRealmAlert(ev.payload);
+      setRealmTimeline((prev) => [{ text: ev.payload.text, ts: ev.payload.ts }, ...prev].slice(0, 10));
       playSoftChime(880);
     });
     const u2 = listen<{ bagLabel: string; isWhiteOrRed: boolean; items: string[]; mapName: string; ts: number }>("rare-bag-spawn", (ev) => {
@@ -2752,18 +2817,36 @@ export default function App() {
         playSoftChime(1046);
       }
     });
-    const u3 = listen<{ targetName: string; damage: number; isBoss: boolean }>("damage-sniffer-outgoing", (ev) => {
+    const u3 = listen<{ targetName: string; damage: number; isBoss: boolean; damaging?: boolean; berserk?: boolean }>("damage-sniffer-outgoing", (ev) => {
       if (ev.payload.damage > 0 && ev.payload.isBoss) {
         setSoulboundDmg((prev) => {
           const same = prev && prev.boss === ev.payload.targetName;
-          return { boss: ev.payload.targetName, dmg: (same ? prev.dmg : 0) + ev.payload.damage };
+          return {
+            boss: ev.payload.targetName,
+            dmg: (same ? prev.dmg : 0) + ev.payload.damage,
+            damaging: ev.payload.damaging,
+            berserk: ev.payload.berserk,
+          };
         });
+      }
+    });
+    const u4 = listen<{ bossName: string; pct: number; threshold: number; ts: number }>("boss-phase-alert", (ev) => {
+      setBossPhaseAlert(ev.payload);
+      playSoftChime(660);
+    });
+    const u5 = listen<{ itemName: string }>("auto-loot-pickup", (ev) => {
+      const m = /Potion of ([A-Za-z]+)/i.exec(ev.payload.itemName || "");
+      if (m) {
+        const stat = m[1];
+        setTinkererPots((prev) => ({ ...prev, [stat]: (prev[stat] ?? 0) + 1 }));
       }
     });
     return () => {
       u1.then((fn) => fn());
       u2.then((fn) => fn());
       u3.then((fn) => fn());
+      u4.then((fn) => fn());
+      u5.then((fn) => fn());
     };
   }, []);
   const [updater, setUpdater] = useState<GameUpdaterState>(DEFAULT_UPDATER);
@@ -2775,6 +2858,63 @@ export default function App() {
   const [favorites, setFavorites] = useState<Set<string>>(() => new Set(["auto-nexus", "auto-eat", "auto-aim", "anti-debuffs", "chat-filter", "auto-dodge"]));
   const configLoadedRef = useRef(false);
   const saveTimerRef = useRef<number | null>(null);
+
+  // Hold-to-Slow-Walk (Shift)
+  const holdSlowEnabled = !!pluginValues["speed-hack._ui_holdSlowWalkEnabled"];
+  const holdSlowMult = Number(pluginValues["speed-hack._ui_holdSlowWalkMult"] ?? 0.6);
+  const normalSpeedMult = Number(pluginValues["speed-hack.speedHackMult"] ?? 1.0);
+  useEffect(() => {
+    if (!holdSlowEnabled) return;
+    let active = false;
+    const onDown = (e: KeyboardEvent) => {
+      if (e.key === "Shift" && !active) {
+        active = true;
+        sendDllSetting("speed-hack", "speedHackMult", holdSlowMult);
+      }
+    };
+    const onUp = (e: KeyboardEvent) => {
+      if (e.key === "Shift" && active) {
+        active = false;
+        sendDllSetting("speed-hack", "speedHackMult", normalSpeedMult);
+      }
+    };
+    window.addEventListener("keydown", onDown);
+    window.addEventListener("keyup", onUp);
+    return () => {
+      window.removeEventListener("keydown", onDown);
+      window.removeEventListener("keyup", onUp);
+    };
+  }, [holdSlowEnabled, holdSlowMult, normalSpeedMult]);
+
+  // Map-Based Profile Auto-Switcher
+  const lastAutoMapRef = useRef("");
+  useEffect(() => {
+    if (!mapAutoProfile || !player?.map) return;
+    const m = player.map;
+    if (m === lastAutoMapRef.current) return;
+    lastAutoMapRef.current = m;
+    const isEndgame = /sanctuary|shatters|lost halls|void|oryx's castle|wine cellar|fungal|nest|moonlight/i.test(m);
+    const isSafe = /^(nexus|vault|guild hall|pet yard|cloth bazaar|daily quest room)$/i.test(m);
+    if (isEndgame) {
+      invoke("set_proxy_plugin", { key: "_ui_antiLagEnabled", value: true }).catch(() => {});
+      sendDllSetting("auto-dodge", "autoDodgeMode", "7");
+    } else if (isSafe) {
+      invoke("set_proxy_plugin", { key: "_ui_antiLagEnabled", value: false }).catch(() => {});
+    }
+  }, [mapAutoProfile, player?.map]);
+
+  // Auto-Call Rare Portals
+  useEffect(() => {
+    if (!autoCallPortals || portals.length === 0) return;
+    for (const p of portals) {
+      if (calledPortalsRef.current.has(p.objectId)) continue;
+      if (/shatters|oryx|sanctuary|cult|void|fungal|nest|kogbold|moonlight|tomb|ocean/i.test(p.name)) {
+        calledPortalsRef.current.add(p.objectId);
+        invoke("send_chat_command", { command: `${p.name} up!` }).catch(() => {});
+        break;
+      }
+    }
+  }, [autoCallPortals, portals]);
 
   const handleToggleFavorite = useCallback((id: string) => {
     setFavorites((prev) => {
@@ -3095,6 +3235,11 @@ export default function App() {
                 soulboundDmg={soulboundDmg}
                 realmAlert={realmAlert}
                 lootNotifs={lootNotifs}
+                bossPhaseAlert={bossPhaseAlert}
+                realmTimeline={realmTimeline}
+                tinkererPots={tinkererPots}
+                autoCallPortals={autoCallPortals}
+                setAutoCallPortals={setAutoCallPortals}
               />
             )}
             {tab === "plugins" && (
@@ -3130,6 +3275,8 @@ export default function App() {
                 setSaveDir={setSaveDir}
                 scriptsDir={scriptsDir}
                 setScriptsDir={setScriptsDir}
+                mapAutoProfile={mapAutoProfile}
+                setMapAutoProfile={setMapAutoProfile}
                 getExportJson={() => JSON.stringify({
                   enabled: Object.fromEntries(plugins.map((p) => [p.id, p.enabled])),
                   values: pluginValues,

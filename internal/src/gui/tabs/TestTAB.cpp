@@ -969,7 +969,12 @@ void TestTAB::Tick(bool menuVisible)
         if (g_endgameOverlay) {
             EnemyTracker::Tick();
             const auto& snap = EnemyTracker::GetSnapshot();
+            bool counterWarn = false;
             for (const EnemyTracker::Entry& e : snap) {
+                if ((e.objType == 0x660D || e.objType == 0x660E || (e.isInvulnerable && e.maxHp >= 50000))
+                    && ((e.x - camX) * (e.x - camX) + (e.y - camY) * (e.y - camY)) <= 324.f) {
+                    counterWarn = true;
+                }
                 const char* callout = nullptr;
                 ImU32 col = IM_COL32(255, 220, 80, 240);
                 switch (e.objType) {
@@ -991,6 +996,10 @@ void TestTAB::Tick(bool menuVisible)
                     dl->AddLine(ImVec2(cx, cy), ImVec2(sX, sY), (col & 0x00FFFFFF) | 0x70000000, 1.5f);
                     dl->AddText(ImVec2(sX + 14.f, sY - 7.f), col, callout);
                 }
+            }
+            if (counterWarn) {
+                dl->AddRectFilled(ImVec2(cx - 115.f, cy - 115.f), ImVec2(cx + 115.f, cy - 93.f), IM_COL32(180, 20, 40, 200), 6.f);
+                dl->AddText(ImVec2(cx - 103.f, cy - 111.f), IM_COL32(255, 240, 240, 255), "INVULN / COUNTER - HOLD FIRE");
             }
         }
 

@@ -432,6 +432,8 @@ pub struct ProxyPluginConfig {
     // Safety / QoL
     pub safe_tp_guard: bool,
     pub crowd_follow_fallback: bool,
+    pub boots_on_ground_guard: bool,
+    pub boss_phase_alerts: bool,
 }
 
 impl Default for ProxyPluginConfig {
@@ -540,6 +542,8 @@ impl Default for ProxyPluginConfig {
             anti_afk_interval_sec: 240,
             safe_tp_guard: true,
             crowd_follow_fallback: false,
+            boots_on_ground_guard: false,
+            boss_phase_alerts: true,
         }
     }
 }

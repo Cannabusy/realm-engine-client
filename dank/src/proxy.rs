@@ -554,10 +554,20 @@ async fn handle_client_chat_cmd(
                 }
                 "/tp" | "/tp!" => {
                     let force_tp = op == "/tp!";
-                    let safe_tp = !force_tp
-                        && app
-                            .try_state::<AppState>()
-                            .is_some_and(|st| st.inner.lock().unwrap().proxy_plugin_config.safe_tp_guard);
+                    let (safe_tp, boots_guard) = if force_tp {
+                        (false, false)
+                    } else {
+                        app.try_state::<AppState>()
+                            .map(|st| {
+                                let c = &st.inner.lock().unwrap().proxy_plugin_config;
+                                (c.safe_tp_guard, c.boots_on_ground_guard)
+                            })
+                            .unwrap_or((true, false))
+                    };
+                    if boots_guard {
+                        let warn = send_local(session, "Boots on the Ground guard: /tp blocked! Use /tp! to force.");
+                        return client_write.write_all(&warn).await.is_ok();
+                    }
                     let target = if arg.is_empty() {
                         Some((session.player.object_id, session.player.name.clone(), session.player.hp, session.player.max_hp))
                     } else {
@@ -597,6 +607,10 @@ async fn handle_client_chat_cmd(
                     return client_write.write_all(&pkt).await.is_ok();
                 }
                 "/pq" => {
+                    if app.try_state::<AppState>().is_some_and(|st| st.inner.lock().unwrap().proxy_plugin_config.boots_on_ground_guard) {
+                        let warn = send_local(session, "Boots on the Ground guard: /pq blocked!");
+                        return client_write.write_all(&warn).await.is_ok();
+                    }
                     let quest_pos = session
                         .quest_object_id
                         .and_then(|qid| session.entities.get(&qid))
@@ -655,6 +669,44 @@ async fn handle_client_chat_cmd(
                         "Auto-Follow stopped".to_string()
                     };
                     let pkt = send_local(session, &msg);
+                    return client_write.write_all(&pkt).await.is_ok();
+                }
+                "/orgbp" => {
+                    if !session.player.has_backpack {
+                        let pkt = send_local(session, "No backpack equipped.");
+                        return client_write.write_all(&pkt).await.is_ok();
+                    }
+                    let mut moved = 0usize;
+                    let mut bp_copy = session.player.backpack;
+                    for inv_slot in 0..8 {
+                        let item_id = session.player.inventory[inv_slot];
+                        if item_id <= 0 { continue; }
+                        let name = crate::packet_parser::item_name_by_id(item_id);
+                        let lower = name.to_ascii_lowercase();
+                        let should_move = lower.contains("potion of ") || lower.contains("mark of ");
+                        if !should_move { continue; }
+                        if let Some(bp_idx) = bp_copy.iter().position(|&id| id <= 0) {
+                            let req = crate::packet_parser::LootSwapRequest {
+                                x: session.player.x,
+                                y: session.player.y,
+                                bag_id: session.player.object_id,
+                                bag_slot: (inv_slot + 4) as i32,
+                                bag_item: item_id,
+                                dest_slot: (bp_idx + 12) as i32,
+                                dest_item: -1,
+                                tick_id: 0,
+                            };
+                            let mut guard = c2s_shared.lock().await;
+                            if let Some(pkt) = guard.1.build_inventory_swap_packet(&req, session.player.object_id) {
+                                if guard.0.write_all(&pkt).await.is_err() {
+                                    return false;
+                                }
+                                bp_copy[bp_idx] = item_id;
+                                moved += 1;
+                            }
+                        }
+                    }
+                    let pkt = send_local(session, &format!("Backpack organizer: moved {moved} item(s) to backpack."));
                     return client_write.write_all(&pkt).await.is_ok();
                 }
                 "/enterid" => {
@@ -744,6 +796,28 @@ fn process_server_events(
             ParsedEvent::NewTick => {
                 record_packet_tick();
                 crate::trigger_dll_injection_on_newtick(app);
+                if let Some(qid) = session.quest_object_id {
+                    if let Some(q) = session.entities.get(&qid) {
+                        if q.max_hp > 0 {
+                            let pct = (q.hp * 100 / q.max_hp).clamp(0, 100);
+                            let phase = if pct <= 25 { 25 } else if pct <= 50 { 50 } else if pct <= 75 { 75 } else { 100 };
+                            static LAST_QUEST_PHASE: Mutex<(i32, i32)> = Mutex::new((-1, 100));
+                            let mut lp = LAST_QUEST_PHASE.lock().unwrap();
+                            if lp.0 != qid {
+                                *lp = (qid, 100);
+                            }
+                            if phase < lp.1 && phase < 100 {
+                                lp.1 = phase;
+                                let _ = app.emit("boss-phase-alert", serde_json::json!({
+                                    "bossName": q.name,
+                                    "pct": pct,
+                                    "threshold": phase,
+                                    "ts": chrono_or_unix_ms()
+                                }));
+                            }
+                        }
+                    }
+                }
                 if let Some(state) = app.try_state::<AppState>() {
                     let mut s = state.inner.lock().unwrap();
                     if s.script_snapshot_active {
@@ -1148,12 +1222,16 @@ fn process_server_events(
                 }));
             }
             ParsedEvent::OutgoingDamage { target_id, target_name, damage, kill, is_boss } => {
+                let damaging = (session.player.effects & 0x0004_0000) != 0;
+                let berserk = (session.player.effects & 0x0008_0000) != 0;
                 let _ = app.emit("damage-sniffer-outgoing", serde_json::json!({
                     "targetId": target_id,
                     "targetName": target_name,
                     "damage": damage,
                     "kill": kill,
                     "isBoss": is_boss,
+                    "damaging": damaging,
+                    "berserk": berserk,
                     "ts": chrono_or_unix_ms()
                 }));
             }
