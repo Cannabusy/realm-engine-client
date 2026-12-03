@@ -10,6 +10,7 @@
 #[macro_use]
 mod logger;
 mod behavior_profile;
+mod intelligence;
 mod feature_registry;
 mod exalt_finder;
 mod game_hooker;

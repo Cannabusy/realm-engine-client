@@ -2561,12 +2561,13 @@ impl ProxySession {
     }
 
     fn maybe_queue_auto_loot(&mut self, events: &mut Vec<ParsedEvent>) {
-        if !self.plugin_config.auto_loot_enabled || self.player.object_id <= 0 {
+        if !self.plugin_config.auto_loot_enabled || self.player.object_id <= 0 || crate::proxy::is_escaping() {
             return;
         }
         let now = Instant::now();
+        let min_loot_ms = (crate::proxy::last_rtt_ms_opt().unwrap_or(100) as u128).clamp(80, 450);
         if let Some(last) = self.last_loot_swap_at {
-            if now.duration_since(last).as_millis() < 550 {
+            if now.duration_since(last).as_millis() < min_loot_ms {
                 return;
             }
         }
