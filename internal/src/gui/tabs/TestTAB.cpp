@@ -967,7 +967,6 @@ void TestTAB::Tick(bool menuVisible)
         }
 
         if (g_endgameOverlay) {
-            EnemyTracker::Tick();
             const auto& snap = EnemyTracker::GetSnapshot();
             bool counterWarn = false;
             for (const EnemyTracker::Entry& e : snap) {

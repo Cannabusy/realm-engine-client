@@ -855,11 +855,11 @@ fn process_server_events(
                 static LAST_STASH_SAVE: Mutex<Option<std::time::Instant>> = Mutex::new(None);
                 {
                     let mut last = LAST_STASH_SAVE.lock().unwrap();
-                    let due = last.is_none_or(|t| t.elapsed().as_secs() >= 4);
+                    let due = last.is_none_or(|t| t.elapsed().as_secs() >= 10);
                     if due {
                         *last = Some(std::time::Instant::now());
                         let p_clone = player.clone();
-                        std::thread::spawn(move || crate::record_stash_snapshot(&p_clone));
+                        tokio::task::spawn_blocking(move || crate::record_stash_snapshot(&p_clone));
                     }
                 }
                 if let Some(state) = app.try_state::<AppState>() {

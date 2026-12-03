@@ -394,6 +394,7 @@ pub struct StashAccountEntry {
 }
 
 static STASH_CACHE_WRITE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+static LAST_STASH_HASH: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 fn stash_cache_path() -> Option<PathBuf> {
     logger::dankrealm_dir().map(|d| d.join("stash_cache.json"))
@@ -401,6 +402,21 @@ fn stash_cache_path() -> Option<PathBuf> {
 
 pub fn record_stash_snapshot(player: &packet_parser::PlayerState) {
     if player.name.trim().is_empty() || player.object_id <= 0 {
+        return;
+    }
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    player.name.hash(&mut h);
+    player.map_name.hash(&mut h);
+    player.fame.hash(&mut h);
+    player.level.hash(&mut h);
+    player.equipment.hash(&mut h);
+    player.inventory.hash(&mut h);
+    if player.has_backpack {
+        player.backpack.hash(&mut h);
+    }
+    let sig = h.finish();
+    if LAST_STASH_HASH.swap(sig, std::sync::atomic::Ordering::Relaxed) == sig {
         return;
     }
     let Some(path) = stash_cache_path() else { return };

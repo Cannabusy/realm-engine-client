@@ -631,6 +631,17 @@ interface ScriptPackageInfo {
   files: string[];
 }
 
+function PortalCountdown({ seenAt, name }: { seenAt: number; name: string }) {
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    const t = setInterval(() => setTick((x) => x + 1), 1000);
+    return () => clearInterval(t);
+  }, []);
+  const ageSec = Math.floor((Date.now() - seenAt) / 1000);
+  const ttl = /shatters/i.test(name) ? 70 : /wine cellar|oryx/i.test(name) ? 120 : 30;
+  return <>{Math.max(0, ttl - ageSec)}s</>;
+}
+
 function HomeTab({
   player, updater, accounts, gameData, portals,
   callouts, autoTpEnabled, setAutoTpEnabled, autoTpFilter, setAutoTpFilter,
@@ -669,7 +680,6 @@ function HomeTab({
   const [cmdInput, setCmdInput] = useState("");
   const [retryPortalId, setRetryPortalId] = useState<number | null>(null);
   const portalSeenRef = useRef<Map<number, number>>(new Map());
-  const [, setClockTick] = useState(0);
 
   useEffect(() => {
     const seen = portalSeenRef.current;
@@ -683,12 +693,6 @@ function HomeTab({
     }
     if (retryPortalId && !activeIds.has(retryPortalId)) setRetryPortalId(null);
   }, [portals, retryPortalId]);
-
-  useEffect(() => {
-    if (portals.length === 0) return;
-    const t = setInterval(() => setClockTick((x) => x + 1), 1000);
-    return () => clearInterval(t);
-  }, [portals.length]);
 
   const potsSummary = useMemo(() => computePotsSummary(player), [player]);
 
@@ -983,15 +987,12 @@ function HomeTab({
                   .slice(0, 30)
                   .map((p) => {
                     const seenAt = portalSeenRef.current.get(p.objectId) ?? Date.now();
-                    const ageSec = Math.floor((Date.now() - seenAt) / 1000);
-                    const ttl = /shatters/i.test(p.name) ? 70 : /wine cellar|oryx/i.test(p.name) ? 120 : 30;
-                    const rem = Math.max(0, ttl - ageSec);
                     const isKeyPop = /shatters|oryx|sanctuary|cult|void|fungal|nest|kogbold|moonlight|tomb|ocean/i.test(p.name);
                     const isRetrying = retryPortalId === p.objectId;
                     return (
                       <div key={p.objectId} className="account-row" style={{ gap: 6, borderColor: isKeyPop ? "rgba(116,255,33,0.3)" : undefined }}>
                         <span className="account-label" style={{ color: isKeyPop ? "var(--kush)" : undefined }} title={`(${p.x.toFixed(1)}, ${p.y.toFixed(1)})`}>{p.name}</span>
-                        <span className="account-method" style={{ marginLeft: "auto" }}>{Math.round(p.distance)}t · {rem}s</span>
+                        <span className="account-method" style={{ marginLeft: "auto" }}>{Math.round(p.distance)}t · <PortalCountdown seenAt={seenAt} name={p.name} /></span>
                         <button
                           className="btn-ghost-dank btn-xs"
                           onClick={() => invoke("walk_to_portal", { x: p.x, y: p.y }).catch(() => {})}
@@ -2561,8 +2562,6 @@ function syncPluginToBackend(plugin: PluginDef, vals: Record<string, any>) {
     sendDllSetting(plugin.id, "autoDodgeMode", on ? mode : 0);
     if (v("_ui_capFps60", false)) {
       sendDllSetting(plugin.id, "targetFrameRate", on && mode > 0 ? 60 : -1);
-    } else {
-      sendDllSetting(plugin.id, "targetFrameRate", -1);
     }
     if (on) {
       for (const s of plugin.settings) {

@@ -635,6 +635,8 @@ const PKT_TRADESTART: u8 = 86;
 pub static LAST_TRADE_CHANGE_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 pub static TRADE_GUARD_ENABLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 pub static TRADE_GUARD_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1500);
+static SEEN_UNKNOWN_S2C: [std::sync::atomic::AtomicBool; 256] = [const { std::sync::atomic::AtomicBool::new(false) }; 256];
+static SEEN_UNKNOWN_C2S: [std::sync::atomic::AtomicBool; 256] = [const { std::sync::atomic::AtomicBool::new(false) }; 256];
 
 // ═══════════════════════════════════════════════════════════════════════════
 // OBJECT TYPE → CLASS NAME
@@ -1824,7 +1826,7 @@ impl ProxySession {
             PKT_FAILURE => { /* TODO: handle failure messages */ }
             PKT_ALLYSHOOT | PKT_SHOWEFFECT | PKT_PONG | PKT_USEITEM | PKT_INVENTORYSWAP | PKT_NOTIFICATION | 69 | 114 | 120 | 165 | 169 => {}
             _ => {
-                if self.seen_unknown_s2c.insert(id) {
+                if !SEEN_UNKNOWN_S2C[id as usize].swap(true, std::sync::atomic::Ordering::Relaxed) {
                     let (hex, ascii) = format_packet_preview(body);
                     crate::dlog!("[pkt-scan S→C] NEW id={} len={} hex=[{}] ascii=\"{}\"", id, body.len(), hex, ascii);
                     events.push(ParsedEvent::NewPacketDiscovered {
@@ -3067,7 +3069,7 @@ impl ClientPacketSession {
                 PKT_TELEPORT | PKT_PLAYERTEXT | PKT_USEITEM | PKT_PLAYERSHOOT | PKT_PONG
                 | PKT_USEPORTAL | PKT_INVENTORYSWAP | 61 | PKT_MOVE | PKT_GOTOACK | PKT_HELLO
                 | 81 | PKT_PLAYERHIT | PKT_ESCAPE | 122
-            ) && self.seen_unknown_c2s.insert(pkt_id) {
+            ) && !SEEN_UNKNOWN_C2S[pkt_id as usize].swap(true, std::sync::atomic::Ordering::Relaxed) {
                 let (hex, ascii) = format_packet_preview(body);
                 crate::dlog!("[pkt-scan C→S] NEW id={} len={} hex=[{}] ascii=\"{}\"", pkt_id, body.len(), hex, ascii);
                 events.push(ParsedEvent::NewPacketDiscovered {
