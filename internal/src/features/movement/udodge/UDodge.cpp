@@ -23,6 +23,7 @@
 #include "ProjectileTracking.h"
 #include "SteerInput.h"
 #include "DangerPlanner.h"
+#include "features/control/FeatureState.h"
 #include "features/combat/autoaim/modes/AutoAim.h"
 #include "features/combat/enemytracker/EnemyTracker.h"
 #include "features/combat/enemytracker/LockLiveness.h"
@@ -1018,21 +1019,37 @@ void Tick(void* player, float px, float py, float dt)
     // and always authoritative — the solver only ever ranks SAFE cells.
     const bool wasdActive = steer.active && (steer.dirX != 0.f || steer.dirY != 0.f);
 
-    // Walk-to-spot goal (Shift+Click on empty ground). Clear it when the user
-    // steers with WASD (overrides everything), or when the player has arrived
-    // within kUWalkArriveTiles. A new click overwrites it in TestTAB.
+    // Walk-to-spot goal (Shift+Click on empty ground or UI/script walkTarget).
+    // Clear it when the user steers with WASD (overrides everything), or when
+    // the player has arrived within kUWalkArriveTiles.
     float walkX = 0.f, walkY = 0.f;
     bool  walkActive = false;
     DangerPlanner::GetWalkGoal(walkX, walkY, walkActive);
     if (walkActive && wasdActive) {
         DangerPlanner::ClearWalkGoal();
+        FeatureState::SetWalkTarget(walkX, walkY, false);
         walkActive = false;
     }
     if (walkActive) {
         const float dwx = walkX - px, dwy = walkY - py;
         if (std::sqrt(dwx * dwx + dwy * dwy) <= kUWalkArriveTiles) {
             DangerPlanner::ClearWalkGoal();
+            FeatureState::SetWalkTarget(walkX, walkY, false);
             walkActive = false;
+        }
+    }
+    // Parallel ExternalGoal (scripts / BagLooter / FollowMouse): if no explicit
+    // WalkGoal or WASD override is active, let UDodge route to ExternalGoal
+    // while continuously micro-dodging incoming threats.
+    if (!walkActive && !wasdActive) {
+        float extX = 0.f, extY = 0.f;
+        if (DangerPlanner::GetExternalGoal(extX, extY)) {
+            const float edx = extX - px, edy = extY - py;
+            if (std::sqrt(edx * edx + edy * edy) > kUWalkArriveTiles) {
+                walkX = extX;
+                walkY = extY;
+                walkActive = true;
+            }
         }
     }
 

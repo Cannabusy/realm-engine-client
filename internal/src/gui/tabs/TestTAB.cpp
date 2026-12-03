@@ -747,10 +747,23 @@ void TestTAB::Tick(bool menuVisible)
         }
     }
 
-    // Feed Follow-Mouse or Walk-To target into the dodge planner as an external goal.
-    if (g_walkActive) {
-        DangerPlanner::SetExternalGoal(g_walkX, g_walkY);
-    } else {
+    // Sync Walk-To transitions into DangerPlanner::WalkGoal so AutoDodge and
+    // Walk-To / Script navigation run in parallel without fighting each other.
+    {
+        static bool  s_prevWalkActive = false;
+        static float s_prevWalkX = 0.f, s_prevWalkY = 0.f;
+        if (g_walkActive && (!s_prevWalkActive || g_walkX != s_prevWalkX || g_walkY != s_prevWalkY)) {
+            DangerPlanner::SetWalkGoal(g_walkX, g_walkY);
+        } else if (!g_walkActive && s_prevWalkActive) {
+            DangerPlanner::ClearWalkGoal();
+        }
+        s_prevWalkActive = g_walkActive;
+        s_prevWalkX = g_walkX;
+        s_prevWalkY = g_walkY;
+    }
+
+    // Feed Follow-Mouse into ExternalGoal when no Walk-To goal is active.
+    if (!g_walkActive) {
         if (g_followMouse && g_w2sValid) {
             DangerPlanner::SetExternalGoal(g_mouseWorldX, g_mouseWorldY);
         } else if (BagLooter::GetActiveBagId() == 0) {
@@ -1086,22 +1099,11 @@ void TestTAB::Tick(bool menuVisible)
         bool active = false;
 
         if (localPlayer && IsAnyAutoDodgeEnabled()) {
-            // XDodge runs from Detour_AppEngineUpdate — install the hook lazily.
-            // DangerPlanner steering is kept off; XDodge handles movement itself.
+            // XDodge / UDodge runs from Detour_AppEngineUpdate — install the hook lazily.
             DangerPlanner::TryInstall();
             active = true;   // dodge is steering.
             dodgeMoved = true;
             dodgeHandlesNav = true;
-            if (g_walkActive) {
-                const float px = (cs.playerX != 0.f || cs.playerY != 0.f) ? cs.playerX : camX;
-                const float py = (cs.playerX != 0.f || cs.playerY != 0.f) ? cs.playerY : camY;
-                const float wdx = g_walkX - px;
-                const float wdy = g_walkY - py;
-                if (sqrtf(wdx * wdx + wdy * wdy) < 0.35f) {
-                    FeatureState::SetWalkTarget(g_walkX, g_walkY, false);
-                    DangerPlanner::ClearExternalGoal();
-                }
-            }
 
             // Draw intent vector overlay (green) when the player is pressing WASD
             if (dl && g_w2sValid && s_hasIntent && active) {
