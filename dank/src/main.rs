@@ -400,11 +400,28 @@ pub struct StashAccountEntry {
 
 static STASH_CACHE_WRITE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 static LAST_STASH_HASH: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static LAST_STASH_WRITE_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static PENDING_STASH_MAP: std::sync::Mutex<Option<std::collections::BTreeMap<String, StashAccountEntry>>> = std::sync::Mutex::new(None);
 
 pub fn write_atomic(path: &std::path::Path, data: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
     let tmp = path.with_extension("tmp");
-    std::fs::write(&tmp, data)?;
+    {
+        let mut f = std::fs::File::create(&tmp)?;
+        f.write_all(data)?;
+        f.sync_all()?;
+    }
     std::fs::rename(&tmp, path)
+}
+
+pub fn flush_stash_cache() {
+    let pending = PENDING_STASH_MAP.lock().unwrap().take();
+    let Some(map) = pending else { return };
+    let Some(path) = stash_cache_path() else { return };
+    let _guard = STASH_CACHE_WRITE_LOCK.lock().unwrap();
+    if let Ok(json) = serde_json::to_string_pretty(&map) {
+        let _ = write_atomic(&path, json.as_bytes());
+    }
 }
 
 fn stash_cache_path() -> Option<PathBuf> {
@@ -454,6 +471,10 @@ pub fn record_stash_snapshot(player: &packet_parser::PlayerState) {
         .map(|d| d.as_millis() as u64)
         .unwrap_or(0);
 
+    let prev_write = LAST_STASH_WRITE_MS.load(std::sync::atomic::Ordering::Relaxed);
+    let should_flush_now = now_ms.saturating_sub(prev_write) >= 2_000
+        || player.map_name.eq_ignore_ascii_case("Nexus");
+
     map.insert(
         player.name.clone(),
         StashAccountEntry {
@@ -479,8 +500,14 @@ pub fn record_stash_snapshot(player: &packet_parser::PlayerState) {
             updated_at_ms: now_ms,
         },
     );
-    if let Ok(json) = serde_json::to_string_pretty(&map) {
-        let _ = write_atomic(&path, json.as_bytes());
+    if should_flush_now {
+        LAST_STASH_WRITE_MS.store(now_ms, std::sync::atomic::Ordering::Relaxed);
+        *PENDING_STASH_MAP.lock().unwrap() = None;
+        if let Ok(json) = serde_json::to_string_pretty(&map) {
+            let _ = write_atomic(&path, json.as_bytes());
+        }
+    } else {
+        *PENDING_STASH_MAP.lock().unwrap() = Some(map);
     }
 }
 
@@ -529,12 +556,35 @@ fn get_feature_registry() -> feature_registry::FeatureRegistrySnapshot {
     }
 }
 
+/// Scrub session credentials, reconnect keys, and auth tokens before exporting diagnostic bundles.
+pub fn scrub_diag_text(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    for line in input.lines() {
+        let lower = line.to_ascii_lowercase();
+        if lower.contains("reconnect_key")
+            || lower.contains("accesstoken")
+            || lower.contains("access_token")
+            || lower.contains("password=")
+            || lower.contains("secret=")
+            || lower.contains("clienttoken")
+            || lower.contains("game_id=") && lower.contains("key=")
+        {
+            out.push_str("[REDACTED-CREDENTIAL-LINE]\n");
+        } else {
+            out.push_str(line);
+            out.push('\n');
+        }
+    }
+    out
+}
+
 #[tauri::command]
 fn export_diagnostic_bundle(state: State<'_, AppState>) -> Result<String, String> {
     let dir = logger::dankrealm_dir().ok_or_else(|| "Unable to resolve DankRealm directory".to_string())?;
-    let health = get_debug_health(state);
-    let unknown_pkts = std::fs::read_to_string(dir.join("unknown_packets.log")).unwrap_or_default();
-    let recent_log = logger::read_recent_logs();
+    let mut health = get_debug_health(state);
+    health.reconnect_cmd = health.reconnect_cmd.map(|c| scrub_diag_text(&c));
+    let unknown_pkts = scrub_diag_text(&std::fs::read_to_string(dir.join("unknown_packets.log")).unwrap_or_default());
+    let recent_log = scrub_diag_text(&logger::read_recent_logs());
     let plugin_cfg = std::fs::read_to_string(dir.join("plugin_config.json"))
         .ok()
         .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
@@ -1582,6 +1632,7 @@ fn main() {
         .expect("error while building DankRealm")
         .run(|app_handle, event| {
             if let tauri::RunEvent::Exit = event {
+                flush_stash_cache();
                 if let Some(state) = app_handle.try_state::<AppState>() {
                     let game_dir = state.inner.lock().unwrap().game_dir.clone();
                     if let Some(dir) = game_dir {
@@ -1590,4 +1641,34 @@ fn main() {
                 }
             }
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn diag_scrubber_redacts_credentials_and_reconnect_keys() {
+        let sample = "\
+[info] Connected to USEast\n\
+[recon] game_id=123 key=deadbeef01234567\n\
+[auth] accessToken=super_secret_token_value\n\
+[net] normal packet count=42\n";
+        let scrubbed = scrub_diag_text(sample);
+        assert!(scrubbed.contains("Connected to USEast"));
+        assert!(scrubbed.contains("normal packet count=42"));
+        assert!(!scrubbed.contains("deadbeef01234567"));
+        assert!(!scrubbed.contains("super_secret_token_value"));
+    }
+
+    #[test]
+    fn write_atomic_persists_cleanly() {
+        let dir = std::env::temp_dir().join("dankrealm_test_atomic");
+        let _ = std::fs::create_dir_all(&dir);
+        let target = dir.join("test.json");
+        write_atomic(&target, br#"{"ok":true}"#).expect("write_atomic");
+        assert_eq!(std::fs::read_to_string(&target).unwrap(), r#"{"ok":true}"#);
+        assert!(!target.with_extension("tmp").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

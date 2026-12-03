@@ -112,3 +112,29 @@ impl FeatureOwnershipState {
         self.owners.retain(|_, (o, _)| *o != owner);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashSet;
+
+    #[test]
+    fn canonical_registry_has_unique_ids() {
+        let reg = canonical_registry();
+        assert_eq!(reg.len(), 35);
+        let ids: HashSet<_> = reg.iter().map(|e| e.id).collect();
+        assert_eq!(ids.len(), reg.len());
+    }
+
+    #[test]
+    fn write_owner_precedence_and_release() {
+        let mut st = FeatureOwnershipState::default();
+        assert!(st.apply_write("safeWalkEnabled", WriteOwner::Manual, serde_json::json!(false)));
+        assert!(st.apply_write("safeWalkEnabled", WriteOwner::Script, serde_json::json!(true)));
+        // Lower-priority owner cannot overwrite Script while active
+        assert!(!st.apply_write("safeWalkEnabled", WriteOwner::Manual, serde_json::json!(false)));
+        // Once Script releases, Manual can write again
+        st.release_owner(WriteOwner::Script);
+        assert!(st.apply_write("safeWalkEnabled", WriteOwner::Manual, serde_json::json!(false)));
+    }
+}

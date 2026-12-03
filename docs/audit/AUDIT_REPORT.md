@@ -29,8 +29,9 @@ Generated from machine census: [config_census.json](file:///C:/Users/canna/Deskt
 ### Precedence / `conflicts_with` Table
 1. `Counter/Invuln Classifier > autoAimShootInvulnerable`: shooting gate must consult one unified invuln/counter state.
 2. `Hold-to-Slow-Walk (Shift) > speedHackMult`: slow-walk overrides speed multiplier while held; clamp max speed to server-safe bound.
-3. `Auto-Dodge avoidable partition > _ui_autoEatPreEat`: JIT Pre-Eat fires only on unavoidable/immobilized lethal hits (`<=95ms`).
-4. `autoDodgeMode` gates all mode-specific dodge settings (`mode` property hides inactive engines).
+3. `Auto-Dodge avoidable partition > _ui_autoEatPreEat`: JIT Pre-Eat fires only on unavoidable/immobilized lethal hits (`max(floor_ms, rtt_ms + 25ms)`).
+4. `Auto-Nexus ESCAPE > _ui_autoEatPreEat`: If `ConnectionPhase == Escaping` or lethal threshold already breached, `ESCAPE` wins and JIT drink is suppressed so potion cooldown is preserved for post-`/recon` rejoin.
+5. `autoDodgeMode` gates all mode-specific dodge settings (`mode` property hides inactive engines).
 
 ---
 

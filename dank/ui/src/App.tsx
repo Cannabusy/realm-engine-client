@@ -1539,6 +1539,7 @@ function PluginsTab({
             {["hitless", "noclip", "socket", "spoofing", "speed-hack"].includes(active.id) && (
               <div style={{ fontSize: 11.5, color: "#fca5a5", marginBottom: 8, padding: "5px 9px", borderRadius: 6, background: "rgba(239,68,68,0.1)", border: "1px solid rgba(239,68,68,0.28)" }}>
                 <strong>Caution:</strong> High-risk/expert plugin — misconfiguration can cause disconnects, rubberbanding, or account risk.
+                {active.id === "speed-hack" && " (2.0x is the validated ceiling; sustained max speed may rubberband on strict dungeon servers.)"}
               </div>
             )}
             {active.id === "auto-ability" && String(values["auto-ability._ui_abilityClassPreset"] ?? "0") === "0" && (
@@ -2205,7 +2206,7 @@ function ScriptsTab({
   const [content, setContent] = useState("// DankRealm Local Automation Script\n// One command per line: /loc, /recon, /con USEast, /tp <name>, walk <x> <y>\n/loc\n");
   const [statusMsg, setStatusMsg] = useState("");
   const [flowMode, setFlowMode] = useState(false);
-  const [flowSteps, setFlowSteps] = useState<Array<{ type: "walk" | "portal" | "follow" | "tpquest" | "wait" | "connect"; arg1: string; arg2: string }>>([
+  const [flowSteps, setFlowSteps] = useState<Array<{ type: "walk" | "portal" | "follow" | "tpquest" | "wait" | "connect" | "onMapChanged" | "onHpBelow" | "onBagDropped"; arg1: string; arg2: string }>>([
     { type: "tpquest", arg1: "", arg2: "" },
     { type: "wait", arg1: "1200", arg2: "" },
   ]);
@@ -2217,6 +2218,9 @@ function ScriptsTab({
       if (s.type === "follow") return `  await dank.world.follow(${JSON.stringify(s.arg1 || "")});`;
       if (s.type === "tpquest") return `  await dank.command("/pq");`;
       if (s.type === "wait") return `  await dank.sleep(${Math.max(50, Number(s.arg1) || 500)});`;
+      if (s.type === "onMapChanged") return `  dank.events.onMapChanged((map) => dank.ui.log('Entered ' + map));`;
+      if (s.type === "onHpBelow") return `  if (dank.self.hpPct <= ${Math.min(95, Math.max(5, Number(s.arg1) || 40))}) await dank.command(${JSON.stringify(s.arg2 || "/recon")});`;
+      if (s.type === "onBagDropped") return `  dank.events.onBagDropped((bag) => dank.ui.log('Bag dropped: ' + bag.bagLabel));`;
       return `  await dank.command(${JSON.stringify(`/con ${s.arg1 || "USEast"}`)});`;
     });
     return `import { Dank } from '@dankrealm/sdk';\n\nexport default async function (dank) {\n${lines.join("\n")}\n}\n`;
@@ -2400,6 +2404,9 @@ function ScriptsTab({
                   <option value="tpquest">TP Quest (/pq)</option>
                   <option value="wait">Wait (ms)</option>
                   <option value="connect">Connect Server</option>
+                  <option value="onMapChanged">Trigger: On Map Changed</option>
+                  <option value="onHpBelow">Trigger: If HP% Below</option>
+                  <option value="onBagDropped">Trigger: On Bag Dropped</option>
                 </select>
                 {step.type !== "tpquest" && (
                   <input

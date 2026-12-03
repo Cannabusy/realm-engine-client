@@ -123,8 +123,69 @@ pub enum ConnectionPhase {
 
 static CONNECTION_PHASE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 
+impl ConnectionPhase {
+    pub fn from_u8(v: u8) -> Self {
+        match v {
+            1 => Self::Handshake,
+            2 => Self::Nexus,
+            3 => Self::Realm,
+            4 => Self::Dungeon,
+            5 => Self::PendingReconnect,
+            6 => Self::Trade,
+            7 => Self::Escaping,
+            _ => Self::Disconnected,
+        }
+    }
+}
+
+pub fn current_connection_phase() -> ConnectionPhase {
+    ConnectionPhase::from_u8(CONNECTION_PHASE.load(std::sync::atomic::Ordering::Relaxed))
+}
+
+pub fn is_escaping() -> bool {
+    current_connection_phase() == ConnectionPhase::Escaping
+}
+
+pub fn is_valid_transition(from: ConnectionPhase, to: ConnectionPhase) -> bool {
+    use ConnectionPhase::*;
+    if from == to {
+        return true;
+    }
+    match (from, to) {
+        (Disconnected, Handshake | Nexus | Realm | Dungeon) => true,
+        (Handshake, Nexus | Realm | Dungeon | Disconnected | PendingReconnect) => true,
+        (Nexus, Realm | Dungeon | Trade | PendingReconnect | Handshake | Disconnected) => true,
+        (Realm, Dungeon | Nexus | Trade | Escaping | PendingReconnect | Handshake | Disconnected) => true,
+        (Dungeon, Nexus | Dungeon | Trade | Escaping | PendingReconnect | Handshake | Disconnected) => true,
+        (Trade, Nexus | Realm | Dungeon | Escaping | Disconnected) => true,
+        (Escaping, Nexus | PendingReconnect | Handshake | Disconnected) => true,
+        (PendingReconnect, Handshake | Nexus | Realm | Dungeon | Disconnected) => true,
+        _ => false,
+    }
+}
+
 pub fn set_connection_phase(phase: ConnectionPhase) {
+    let prev = current_connection_phase();
+    if !is_valid_transition(prev, phase) {
+        crate::dlog!("[fsm] illegal phase transition {:?} -> {:?}", prev, phase);
+    }
     CONNECTION_PHASE.store(phase as u8, std::sync::atomic::Ordering::Relaxed);
+    if matches!(phase, ConnectionPhase::Nexus | ConnectionPhase::Disconnected | ConnectionPhase::Escaping) {
+        crate::flush_stash_cache();
+    }
+}
+
+pub fn dungeon_ttl_ms(map_name: &str) -> u64 {
+    let lower = map_name.to_ascii_lowercase();
+    if lower.contains("shatters") {
+        70_000
+    } else if lower.contains("wine cellar") || lower.contains("oryx") || lower.contains("sanctuary") {
+        120_000
+    } else if lower.is_empty() {
+        120_000
+    } else {
+        30_000
+    }
 }
 
 pub fn connection_phase() -> &'static str {
@@ -173,7 +234,8 @@ fn load_last_recon_disk() -> Option<(ReconnectTarget, String)> {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis() as u64)
         .unwrap_or(0);
-    if now_ms.saturating_sub(rec.saved_epoch_ms) <= 120_000 {
+    let ttl_ms = dungeon_ttl_ms(&rec.map_name);
+    if now_ms.saturating_sub(rec.saved_epoch_ms) <= ttl_ms {
         Some((rec.target, rec.map_name))
     } else {
         None
@@ -1122,25 +1184,28 @@ fn process_server_events(
                         }
                     }
 
-                    // Proxy-side Auto-Nexus check (confirmed HP + ThreatBus forecast)
-                    if !*escaped_this_map
-                        && s.proxy_plugin_config.auto_nexus_enabled
+                    // Proxy-side Auto-Nexus & JIT Eat ThreatBus forecast (gated on activation)
+                    let forecast_needed = !*escaped_this_map
                         && player.alive
                         && player.max_hp > 0
                         && !is_safe_zone_map(&player.map_name)
-                    {
+                        && (s.proxy_plugin_config.auto_nexus_enabled || s.proxy_plugin_config.auto_eat_enabled);
+
+                    if forecast_needed {
                         let threshold_hp =
                             (player.max_hp as f32) * (s.proxy_plugin_config.auto_nexus_hp_pct as f32 / 100.0);
                         let mut predicted_hp = player.hp as f32;
 
-                        if s.proxy_plugin_config.auto_nexus_proj_predict {
+                        if s.proxy_plugin_config.auto_nexus_proj_predict || s.proxy_plugin_config.auto_eat_pre_eat {
                             if let Some(ref threats) = s.latest_threats {
                                 if threats.received_at.elapsed().as_millis() <= 250 {
                                     let horizon = s.proxy_plugin_config.auto_nexus_pred_time_ms as f32;
                                     let incoming_dmg = compute_predicted_damage(&player, threats, horizon);
                                     let dodge_active = s.last_sent_features.get("autoDodgeMode").and_then(|v| v.as_i64()).unwrap_or(0) > 0;
                                     let immobilized = (player.effects & 0x0000_2000) != 0 || (player.effects2 & 0x0000_0008) != 0;
-                                    let jit_horizon: f32 = if !dodge_active || immobilized { 160.0 } else { 95.0 };
+                                    let floor_ms: f32 = if !dodge_active || immobilized { 160.0 } else { 95.0 };
+                                    let rtt_ms = s.proxy_plugin_config.auto_nexus_pred_time_ms.min(250) as f32 * 0.25;
+                                    let jit_horizon = crate::packet_parser::jit_effective_window_ms(floor_ms, rtt_ms, 25.0);
                                     let committed_dmg = compute_predicted_damage(&player, threats, jit_horizon.min(horizon));
                                     crate::packet_parser::PREDICTED_INCOMING_DMG.store(committed_dmg, std::sync::atomic::Ordering::Relaxed);
                                     predicted_hp -= incoming_dmg as f32;
@@ -1158,7 +1223,9 @@ fn process_server_events(
                             }
                         }
 
-                        if (player.hp as f32) <= threshold_hp || predicted_hp <= threshold_hp {
+                        if s.proxy_plugin_config.auto_nexus_enabled
+                            && ((player.hp as f32) <= threshold_hp || predicted_hp <= threshold_hp)
+                        {
                             set_connection_phase(ConnectionPhase::Escaping);
                             dump_recent_threats("ESCAPE-REPLAY", player.hp, player.max_hp, player.x, player.y, &player.map_name);
                             eprintln!(
@@ -1167,6 +1234,8 @@ fn process_server_events(
                             );
                             trigger_escape = true;
                         }
+                    } else {
+                        crate::packet_parser::PREDICTED_INCOMING_DMG.store(0, std::sync::atomic::Ordering::Relaxed);
                     }
                 }
             }
@@ -1673,5 +1742,33 @@ pub fn clean_stale_pid_files() {
                 let _ = std::fs::remove_file(entry.path());
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fsm_transition_invariants() {
+        use ConnectionPhase::*;
+        assert!(is_valid_transition(Disconnected, Handshake));
+        assert!(is_valid_transition(Dungeon, Escaping));
+        assert!(is_valid_transition(Escaping, Nexus));
+        assert!(is_valid_transition(Escaping, PendingReconnect));
+        assert!(is_valid_transition(Dungeon, Trade));
+        assert!(is_valid_transition(Trade, Dungeon));
+        // Illegal: cannot jump directly from Trade to PendingReconnect without closing trade
+        assert!(!is_valid_transition(Trade, PendingReconnect));
+        // Illegal: cannot jump from Disconnected straight to Escaping
+        assert!(!is_valid_transition(Disconnected, Escaping));
+    }
+
+    #[test]
+    fn per_dungeon_ttl_matches_portal_windows() {
+        assert_eq!(dungeon_ttl_ms("The Shatters"), 70_000);
+        assert_eq!(dungeon_ttl_ms("Oryx's Sanctuary"), 120_000);
+        assert_eq!(dungeon_ttl_ms("Wine Cellar"), 120_000);
+        assert_eq!(dungeon_ttl_ms("Snake Pit"), 30_000);
     }
 }

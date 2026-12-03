@@ -639,6 +639,40 @@ pub static TRADE_GUARD_ENABLED: std::sync::atomic::AtomicBool = std::sync::atomi
 pub static BLOCK_IP_LEAK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 pub static TRADE_GUARD_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1500);
 pub static PREDICTED_INCOMING_DMG: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
+
+/// Effective JIT Eat lookahead window: max(fixed_floor_ms, measured_rtt_ms + tick_margin_ms).
+pub fn jit_effective_window_ms(floor_ms: f32, rtt_ms: f32, tick_margin_ms: f32) -> f32 {
+    floor_ms.max(rtt_ms.max(0.0) + tick_margin_ms.max(0.0))
+}
+
+/// Estimated HP heal amount for common HP consumables (default 100 for standard HP Potions).
+pub fn potion_heal_amount(item_id: i32) -> i32 {
+    match item_id {
+        2594 => 100, // Health Potion
+        _ => 100,
+    }
+}
+
+/// Conditional JIT Eat decision: suppresses drink if ESCAPE is already active (`Escaping` wins),
+/// requires post-impact HP <= eat threshold, and avoids overhealing (< 0.6 * potion_heal deficit) unless lethal.
+pub fn should_jit_eat_hp(
+    hp: i32,
+    max_hp: i32,
+    eat_hp_pct: i32,
+    committed_dmg: i32,
+    potion_heal: i32,
+    escaping: bool,
+) -> bool {
+    if escaping || committed_dmg <= 0 || max_hp <= 0 {
+        return false;
+    }
+    let post_impact_hp = (hp - committed_dmg).max(0);
+    if (post_impact_hp * 100) > (max_hp * eat_hp_pct) {
+        return false;
+    }
+    let min_deficit = ((potion_heal.max(50) as f32) * 0.6).round() as i32;
+    hp <= committed_dmg || (max_hp - hp) >= min_deficit
+}
 static SEEN_UNKNOWN_S2C: [std::sync::atomic::AtomicBool; 256] = [const { std::sync::atomic::AtomicBool::new(false) }; 256];
 static SEEN_UNKNOWN_C2S: [std::sync::atomic::AtomicBool; 256] = [const { std::sync::atomic::AtomicBool::new(false) }; 256];
 
@@ -2157,10 +2191,14 @@ impl ProxySession {
             0
         };
         let reactive_hp = (self.player.hp * 100) <= (self.player.max_hp * self.plugin_config.auto_eat_hp_pct);
-        let post_impact_hp = (self.player.hp - committed_dmg).max(0);
-        let jit_deficit = committed_dmg > 0
-            && (post_impact_hp * 100) <= (self.player.max_hp * self.plugin_config.auto_eat_hp_pct)
-            && (self.player.hp <= committed_dmg || (self.player.max_hp - self.player.hp) >= 60);
+        let jit_deficit = should_jit_eat_hp(
+            self.player.hp,
+            self.player.max_hp,
+            self.plugin_config.auto_eat_hp_pct,
+            committed_dmg,
+            100,
+            crate::proxy::is_escaping(),
+        );
         let mp_pct = (self.player.mp * 100) / self.player.max_mp;
 
         let need_hp = self.plugin_config.auto_eat_enabled
@@ -3693,4 +3731,31 @@ fn classify_tiered_item(raw_name: &str) -> Option<(GearCategory, i32)> {
     }
 
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn jit_window_scales_with_rtt() {
+        assert_eq!(jit_effective_window_ms(95.0, 50.0, 25.0), 95.0);
+        assert_eq!(jit_effective_window_ms(95.0, 100.0, 25.0), 125.0);
+        assert_eq!(jit_effective_window_ms(95.0, 200.0, 25.0), 225.0);
+        assert_eq!(jit_effective_window_ms(160.0, 300.0, 25.0), 325.0);
+    }
+
+    #[test]
+    fn jit_eat_respects_escape_and_overheal() {
+        // Escaping suppresses JIT eat so potion cooldown is preserved
+        assert!(!should_jit_eat_hp(200, 800, 40, 250, 100, true));
+        // Full HP with non-lethal 200 dmg -> post-impact 600 > 320 (40%) -> no eat
+        assert!(!should_jit_eat_hp(800, 800, 40, 200, 100, false));
+        // Overheal guard: missing only 20 HP (< 0.6 * 100 = 60) and non-lethal -> no eat
+        assert!(!should_jit_eat_hp(780, 800, 40, 500, 100, false));
+        // Lethal hit overrides overheal guard
+        assert!(should_jit_eat_hp(780, 800, 40, 800, 100, false));
+        // Normal JIT deficit (missing 200 >= 60, post-impact 200 <= 320) -> eat!
+        assert!(should_jit_eat_hp(600, 800, 40, 400, 100, false));
+    }
 }
