@@ -353,17 +353,49 @@ const TABS: { id: TabId; label: string; icon: React.ReactNode }[] = [
    TITLEBAR
    ═══════════════════════════════════════════════════════════════════════════ */
 
-function TitleBar({ onRequestExit }: { onRequestExit: () => void }) {
+function TitleBar({
+  onRequestExit,
+  mapName,
+  onOpenPalette,
+}: {
+  onRequestExit: () => void;
+  mapName?: string;
+  onOpenPalette: () => void;
+}) {
   const win = getCurrentWindow();
+  const phaseLabel = mapName ? mapName.toUpperCase() : "IDLE";
   return (
     <header className="titlebar">
       <div className="titlebar-drag" data-tauri-drag-region>
         <span className="titlebar-leaf-corner" title="DankRealm">{Icons.leaf}</span>
-        <div className="titlebar-left">
+        <div className="titlebar-left" style={{ display: "flex", alignItems: "center", gap: 10 }}>
           <h1 className="titlebar-title">DANK REALM</h1>
+          <span
+            style={{
+              fontSize: 10.5,
+              fontWeight: 700,
+              padding: "2px 8px",
+              borderRadius: 999,
+              background: mapName ? "rgba(140, 255, 58, 0.12)" : "rgba(255,255,255,0.06)",
+              color: mapName ? "var(--kush)" : "var(--mute)",
+              border: "1px solid var(--line)",
+              letterSpacing: "0.06em",
+            }}
+            title="Current game map / phase"
+          >
+            {phaseLabel}
+          </span>
         </div>
       </div>
       <div className="titlebar-controls">
+        <button
+          className="win-btn"
+          style={{ width: "auto", padding: "0 8px", fontSize: 10.5, color: "var(--mute)" }}
+          onClick={onOpenPalette}
+          title="Open Command Palette (Ctrl+K)"
+        >
+          Ctrl+K
+        </button>
         <button className="win-btn" onClick={() => win.minimize()} title="Minimize">
           <svg viewBox="0 0 12 12" width="12" height="12"><rect y="5" width="12" height="1.5" fill="currentColor" /></svg>
         </button>
@@ -649,7 +681,9 @@ interface ScriptPackageInfo {
 function PortalCountdown({ seenAt, name, nowMs }: { seenAt: number; name: string; nowMs: number }) {
   const ageSec = Math.floor((nowMs - seenAt) / 1000);
   const ttl = /shatters/i.test(name) ? 70 : /wine cellar|oryx/i.test(name) ? 120 : 30;
-  return <>{Math.max(0, ttl - ageSec)}s</>;
+  const rem = Math.max(0, ttl - ageSec);
+  const color = rem <= 5 ? "#f87171" : rem <= ttl * 0.5 ? "#facc15" : "#4ade80";
+  return <span style={{ color, fontWeight: rem <= 5 ? 700 : 600 }}>{rem}s</span>;
 }
 
 function HomeTab({
@@ -1521,6 +1555,12 @@ function PluginsTab({
                 {favorites.has(p.id) ? Icons.star : Icons.starOutline}
               </button>
               <span className="plugin-name">{p.name}</span>
+              {(() => {
+                const modCount = p.settings.filter((s) => s.default !== undefined && values[`${p.id}.${s.key}`] !== s.default).length;
+                return modCount > 0 ? (
+                  <span style={{ fontSize: 10, color: "#f59e0b", marginRight: 6 }} title={`${modCount} setting(s) modified from default`}>● {modCount}</span>
+                ) : null;
+              })()}
               {keybinds[`plugin:${p.id}`] && (
                 <span style={{ fontSize: 10, color: "#5fd4ff", marginRight: 6, fontFamily: "monospace" }}>[{keybinds[`plugin:${p.id}`]}]</span>
               )}
@@ -2497,14 +2537,29 @@ function ScriptsTab({
           style={{ flex: 1, minHeight: 220, background: "rgba(0,0,0,0.28)", color: "var(--frost)", border: "1px solid var(--line)", borderRadius: 8, padding: 10, fontFamily: "monospace", fontSize: 12.5, resize: "none" }}
         />
         {(scriptStatus || statusMsg) && (
-          <div style={{ fontSize: 11.5, color: "#4ade80", display: "flex", justifyContent: "space-between", gap: 8 }}>
+          <div style={{ fontSize: 11.5, color: "#4ade80", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
             <span>{scriptStatus || statusMsg}</span>
-            {scriptRunning && <span style={{ color: "var(--kush)", fontWeight: 700 }}>RUNNING</span>}
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <span style={{ fontSize: 10.5, color: "var(--mute)", padding: "1px 6px", borderRadius: 4, border: "1px solid var(--line)" }}>
+                Guards: HP&lt;{scriptSafety.guardHpPct}% · {scriptSafety.stopOnNexus ? "NexusStop" : "Free"} · {scriptSafety.enforceSafeWalk ? "SafeWalk" : "NoSafe"}
+              </span>
+              {scriptRunning && <span style={{ color: "var(--kush)", fontWeight: 700 }}>RUNNING</span>}
+            </div>
           </div>
         )}
         {scriptLogs.length > 0 && (
-          <div className="dank-scroll" style={{ maxHeight: 90, overflowY: "auto", background: "rgba(0,0,0,0.34)", border: "1px solid var(--line)", borderRadius: 6, padding: "6px 8px", fontFamily: "monospace", fontSize: 11, color: "#cbd5e1", lineHeight: 1.4 }}>
-            {scriptLogs.map((l, i) => <div key={i}>{l}</div>)}
+          <div style={{ position: "relative" }}>
+            <button
+              className="btn-ghost-dank btn-xs"
+              style={{ position: "absolute", top: 4, right: 6, zIndex: 2 }}
+              onClick={() => navigator.clipboard.writeText(scriptLogs.join("\n")).catch(() => {})}
+              title="Copy script console output"
+            >
+              Copy
+            </button>
+            <div className="dank-scroll" style={{ maxHeight: 90, overflowY: "auto", background: "rgba(0,0,0,0.34)", border: "1px solid var(--line)", borderRadius: 6, padding: "6px 8px", fontFamily: "monospace", fontSize: 11, color: "#cbd5e1", lineHeight: 1.4 }}>
+              {scriptLogs.map((l, i) => <div key={i}>{l}</div>)}
+            </div>
           </div>
         )}
       </div>
@@ -3471,6 +3526,54 @@ export default function App() {
 
   const [launchPromptOpen, setLaunchPromptOpen] = useState(false);
   const [exitPromptOpen, setExitPromptOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [paletteQuery, setPaletteQuery] = useState("");
+  const [paletteIdx, setPaletteIdx] = useState(0);
+
+  useEffect(() => {
+    const onGlobalKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setPaletteOpen((v) => !v);
+        setPaletteQuery("");
+        setPaletteIdx(0);
+      } else if (e.key === "Escape" && paletteOpen) {
+        setPaletteOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onGlobalKey);
+    return () => window.removeEventListener("keydown", onGlobalKey);
+  }, [paletteOpen]);
+
+  const paletteActions = useMemo(() => {
+    const items: Array<{ id: string; label: string; category: string; run: () => void }> = [
+      { id: "nav-home", label: "Go to Home", category: "Tab", run: () => setTab("home") },
+      { id: "nav-plugins", label: "Go to Plugins", category: "Tab", run: () => setTab("plugins") },
+      { id: "nav-accounts", label: "Go to Accounts", category: "Tab", run: () => setTab("accounts") },
+      { id: "nav-scripts", label: "Go to Scripts", category: "Tab", run: () => setTab("scripts") },
+      { id: "nav-settings", label: "Go to Settings", category: "Tab", run: () => setTab("settings") },
+      ...["/pq", "/recon", "/loc", "/orgbp", "/con USEast", "/con USWest3", "/con EUWest"].map((cmd) => ({
+        id: `cmd-${cmd}`,
+        label: `Run ${cmd}`,
+        category: "Command",
+        run: () => { invoke("send_proxy_command", { command: cmd }).catch(() => {}); },
+      })),
+      ...plugins.map((p) => ({
+        id: `plug-${p.id}`,
+        label: `${p.enabled ? "Disable" : "Enable"} ${p.name}`,
+        category: p.category,
+        run: () => handleTogglePlugin(p.id),
+      })),
+      ...realmDeck.map((r) => ({
+        id: `realm-${r.key}`,
+        label: `Connect to ${r.realmName || r.serverIp}`,
+        category: "RealmDeck",
+        run: () => { invoke("send_proxy_command", { command: `/goto ${r.serverIp}` }).catch(() => {}); },
+      })),
+    ];
+    const q = paletteQuery.trim().toLowerCase();
+    return (q ? items.filter((it) => it.label.toLowerCase().includes(q) || it.category.toLowerCase().includes(q)) : items).slice(0, 12);
+  }, [paletteQuery, plugins, realmDeck, handleTogglePlugin]);
 
   const handleLaunchWithType = useCallback(async (launcherType: "official" | "steam") => {
     setLaunchPromptOpen(false);
@@ -3491,7 +3594,11 @@ export default function App() {
 
   return (
     <div className="dank-win-shell">
-      <TitleBar onRequestExit={() => setExitPromptOpen(true)} />
+      <TitleBar
+        onRequestExit={() => setExitPromptOpen(true)}
+        mapName={player?.map}
+        onOpenPalette={() => { setPaletteOpen(true); setPaletteQuery(""); setPaletteIdx(0); }}
+      />
       <div className="app-body">
         <Sidebar active={tab} onSelect={setTab} />
         <div className="main-col">
@@ -3638,6 +3745,64 @@ export default function App() {
               >
                 Exit &amp; Disconnect
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {paletteOpen && (
+        <div
+          style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.65)", zIndex: 10000, display: "flex", alignItems: "flex-start", justifyContent: "center", paddingTop: 90 }}
+          onClick={() => setPaletteOpen(false)}
+        >
+          <div
+            style={{ background: "var(--panel)", border: "1px solid var(--line)", borderRadius: 12, padding: 12, width: 460, maxWidth: "90vw", boxShadow: "0 18px 42px rgba(0,0,0,0.7)" }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <input
+              type="text"
+              autoFocus
+              className="search-input"
+              placeholder="Type a command, plugin, tab, or realm… (Enter to run)"
+              value={paletteQuery}
+              onChange={(e) => { setPaletteQuery(e.target.value); setPaletteIdx(0); }}
+              onKeyDown={(e) => {
+                if (e.key === "ArrowDown") {
+                  e.preventDefault();
+                  setPaletteIdx((i) => Math.min(paletteActions.length - 1, i + 1));
+                } else if (e.key === "ArrowUp") {
+                  e.preventDefault();
+                  setPaletteIdx((i) => Math.max(0, i - 1));
+                } else if (e.key === "Enter" && paletteActions[paletteIdx]) {
+                  e.preventDefault();
+                  paletteActions[paletteIdx].run();
+                  setPaletteOpen(false);
+                }
+              }}
+            />
+            <div className="dank-scroll" style={{ maxHeight: 280, overflowY: "auto", marginTop: 8, display: "flex", flexDirection: "column", gap: 4 }}>
+              {paletteActions.length === 0 ? (
+                <div style={{ fontSize: 12, color: "var(--mute)", padding: 10, textAlign: "center" }}>No matching actions</div>
+              ) : (
+                paletteActions.map((act, idx) => (
+                  <div
+                    key={act.id}
+                    onClick={() => { act.run(); setPaletteOpen(false); }}
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      padding: "7px 10px",
+                      borderRadius: 6,
+                      cursor: "pointer",
+                      background: idx === paletteIdx ? "rgba(140,255,58,0.12)" : "rgba(255,255,255,0.03)",
+                      border: idx === paletteIdx ? "1px solid rgba(140,255,58,0.35)" : "1px solid transparent",
+                    }}
+                  >
+                    <span style={{ fontSize: 12.5, color: "var(--frost)" }}>{act.label}</span>
+                    <span style={{ fontSize: 10.5, color: "var(--mute)" }}>{act.category}</span>
+                  </div>
+                ))
+              )}
             </div>
           </div>
         </div>
