@@ -3113,6 +3113,7 @@ pub struct ClientPacketSession {
     pub last_client_time: i32,
     pub last_client_time_at: Option<Instant>,
     seen_unknown_c2s: HashSet<u8>,
+    last_move_sample_ms: u64,
 }
 
 impl ClientPacketSession {
@@ -3124,6 +3125,7 @@ impl ClientPacketSession {
             last_client_time: 0,
             last_client_time_at: None,
             seen_unknown_c2s: HashSet::new(),
+            last_move_sample_ms: 0,
         }
     }
 
@@ -3234,8 +3236,9 @@ impl ClientPacketSession {
                     PKT_ESCAPE => events.push(ParsedEvent::BehaviorSample { action: "ESCAPE", detail: String::new() }),
                     PKT_ACCEPTTRADE => events.push(ParsedEvent::BehaviorSample { action: "ACCEPTTRADE", detail: String::new() }),
                     PKT_MOVE if body.len() >= 16 => {
-                        let cnt = crate::behavior_profile::MOVE_SAMPLE_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                        if cnt % 5 == 0 {
+                        let now_ms = now_epoch_ms();
+                        if now_ms.saturating_sub(self.last_move_sample_ms) >= crate::behavior_profile::MOVE_SAMPLE_INTERVAL_MS {
+                            self.last_move_sample_ms = now_ms;
                             let mut mr = PacketReader::new(&body[8..16]);
                             let mx = f32::from_bits(mr.read_i32() as u32);
                             let my = f32::from_bits(mr.read_i32() as u32);
@@ -3817,7 +3820,9 @@ mod tests {
             let (out, _ev) = session.process_server_chunk(&frame);
             assert_eq!(out.len(), frame.len());
         }
-        assert!(t0.elapsed().as_millis() < 500, "5k NEWTICK storm exceeded 500ms budget");
+        let elapsed_ms = t0.elapsed().as_secs_f64() * 1000.0;
+        println!("PERF_SMOKE_NEWTICK_NOOP_MS={elapsed_ms:.2}");
+        assert!(elapsed_ms < 500.0, "5k NEWTICK storm exceeded 500ms budget ({elapsed_ms:.2}ms)");
     }
 
     #[test]
@@ -3835,6 +3840,22 @@ mod tests {
             let (out, _ev) = session.process_server_chunk(&frame);
             assert_eq!(out.len(), frame.len());
         }
-        assert!(t0.elapsed().as_millis() < 600, "5k NEWTICK+rewrite storm exceeded 600ms budget");
+        let elapsed_ms = t0.elapsed().as_secs_f64() * 1000.0;
+        println!("PERF_SMOKE_NEWTICK_REWRITE_MS={elapsed_ms:.2}");
+        assert!(elapsed_ms < 600.0, "5k NEWTICK+rewrite storm exceeded 600ms budget ({elapsed_ms:.2}ms)");
+    }
+
+    #[test]
+    fn packet_reader_decodes_be_float_and_string_exact() {
+        let mut buf = Vec::new();
+        buf.extend_from_slice(&1234.5f32.to_bits().to_be_bytes());
+        let msg = b"WTS Deca 10GL";
+        buf.extend_from_slice(&(msg.len() as u16).to_be_bytes());
+        buf.extend_from_slice(msg);
+        let mut r = PacketReader::new(&buf);
+        let f = f32::from_bits(r.read_i32() as u32);
+        let s = r.read_string();
+        assert_eq!(f, 1234.5f32);
+        assert_eq!(s, "WTS Deca 10GL");
     }
 }

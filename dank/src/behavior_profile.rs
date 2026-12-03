@@ -10,7 +10,9 @@ use std::sync::Mutex;
 
 pub const BEHAVIOR_SCHEMA_VERSION: u32 = 1;
 pub static RECORD_BEHAVIOR: AtomicBool = AtomicBool::new(false);
-pub static MOVE_SAMPLE_COUNTER: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+pub const NEAR_SHOOT_RADIUS_TILES: f32 = 10.0;
+pub const NEAR_AOE_RADIUS_TILES: f32 = 8.0;
+pub const MOVE_SAMPLE_INTERVAL_MS: u64 = 150;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -148,7 +150,17 @@ pub fn record_event(action: &str, detail: &str, ctx: BehaviorContext) {
             let _ = std::fs::create_dir_all(&corpus_dir);
             let path = corpus_dir.join(format!("session_{now_ms}.jsonl"));
             if let Ok(f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
-                *guard = Some(std::io::BufWriter::new(f));
+                let mut bw = std::io::BufWriter::new(f);
+                let header = serde_json::json!({
+                    "schemaVersion": BEHAVIOR_SCHEMA_VERSION,
+                    "type": "session_header",
+                    "tsMs": now_ms,
+                    "nearShootRadiusTiles": NEAR_SHOOT_RADIUS_TILES,
+                    "nearAoeRadiusTiles": NEAR_AOE_RADIUS_TILES,
+                    "moveSampleIntervalMs": MOVE_SAMPLE_INTERVAL_MS,
+                });
+                let _ = writeln!(bw, "{header}");
+                *guard = Some(bw);
             }
         }
     }
@@ -201,5 +213,28 @@ mod tests {
         let json = serde_json::to_string(&ev).unwrap();
         assert!(json.contains("\"schemaVersion\":1"));
         assert!(json.contains("\"action\":\"USEITEM\""));
+    }
+
+    #[test]
+    fn corpus_replay_determinism_with_seeded_sampler() {
+        let corpus = "\
+{\"schemaVersion\":1,\"type\":\"session_header\",\"nearShootRadiusTiles\":10.0,\"nearAoeRadiusTiles\":8.0,\"moveSampleIntervalMs\":150}\n\
+{\"schemaVersion\":1,\"tsMs\":1000,\"dtMs\":0,\"action\":\"ENEMYSHOOT_NEAR\",\"detail\":\"dist=4.2\",\"ctx\":{\"map\":\"Oryx's Sanctuary\",\"className\":\"Wizard\",\"hp\":700,\"maxHp\":750,\"mp\":300,\"maxMp\":385,\"committedDmg\":180,\"effects\":0}}\n\
+{\"schemaVersion\":1,\"tsMs\":1160,\"dtMs\":160,\"action\":\"USEITEM\",\"detail\":\"len=12\",\"ctx\":{\"map\":\"Oryx's Sanctuary\",\"className\":\"Wizard\",\"hp\":520,\"maxHp\":750,\"mp\":300,\"maxMp\":385,\"committedDmg\":180,\"effects\":0}}\n";
+        let events: Vec<BehaviorEvent> = corpus
+            .lines()
+            .filter_map(|l| serde_json::from_str::<BehaviorEvent>(l).ok())
+            .collect();
+        assert_eq!(events.len(), 2);
+        let reaction = (events[1].ts_ms - events[0].ts_ms) as f32;
+        let profile = BehaviorProfile {
+            reaction_ms: PercentilePair { p50: reaction * 0.9, p95: reaction * 1.2 },
+            ..BehaviorProfile::default()
+        };
+        let mut s1 = SeededSampler::new(0xBEEF_CAFE);
+        let mut s2 = SeededSampler::new(0xBEEF_CAFE);
+        let seq1: Vec<f32> = (0..8).map(|_| s1.sample_percentile_range(&profile.reaction_ms)).collect();
+        let seq2: Vec<f32> = (0..8).map(|_| s2.sample_percentile_range(&profile.reaction_ms)).collect();
+        assert_eq!(seq1, seq2);
     }
 }

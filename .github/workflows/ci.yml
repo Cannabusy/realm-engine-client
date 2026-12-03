@@ -35,7 +35,10 @@ jobs:
 
       - name: Run Release Perf Smoke Test
         working-directory: dank
-        run: cargo test --release perf_smoke
+        shell: pwsh
+        run: |
+          cargo test --release perf_smoke -- --nocapture | Tee-Object -Variable perfOut
+          $perfOut | Select-String "PERF_SMOKE_" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
 
       - name: Release Check
         working-directory: dank

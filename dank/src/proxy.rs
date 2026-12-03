@@ -63,6 +63,9 @@ static LAST_PONG_AT: Mutex<Option<std::time::Instant>> = Mutex::new(None);
 static LAST_RTT_MS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(60);
 static LAST_RTT_UPDATED_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
+/// Update through-proxy RTT EMA from PONG / HELLO->MapInfo samples.
+/// Intentionally includes proxy forwarding latency in both directions because
+/// JIT Eat's USEITEM packet traverses the exact same MITM path.
 pub fn update_rtt_ema(sample_ms: u32) {
     if !(1..=1500).contains(&sample_ms) {
         return;
@@ -1492,7 +1495,8 @@ fn process_server_events(
                 if crate::behavior_profile::RECORD_BEHAVIOR.load(std::sync::atomic::Ordering::Relaxed) {
                     let dx = *x - session.player.x;
                     let dy = *y - session.player.y;
-                    if dx * dx + dy * dy <= 100.0 {
+                    let r2 = crate::behavior_profile::NEAR_SHOOT_RADIUS_TILES * crate::behavior_profile::NEAR_SHOOT_RADIUS_TILES;
+                    if dx * dx + dy * dy <= r2 {
                         crate::behavior_profile::record_event(
                             "ENEMYSHOOT_NEAR",
                             &format!("dist={:.1}", (dx * dx + dy * dy).sqrt()),
@@ -1528,7 +1532,8 @@ fn process_server_events(
                 if crate::behavior_profile::RECORD_BEHAVIOR.load(std::sync::atomic::Ordering::Relaxed) {
                     let dx = *x - session.player.x;
                     let dy = *y - session.player.y;
-                    if dx * dx + dy * dy <= 64.0 {
+                    let r2 = crate::behavior_profile::NEAR_AOE_RADIUS_TILES * crate::behavior_profile::NEAR_AOE_RADIUS_TILES;
+                    if dx * dx + dy * dy <= r2 {
                         crate::behavior_profile::record_event(
                             "AOE_NEAR",
                             &format!("dmg={damage}"),
@@ -1636,17 +1641,13 @@ fn process_server_events(
                         session.player.map_name.to_ascii_lowercase().as_str(),
                         "nexus" | "cloth bazaar" | ""
                     );
-                    if in_trade_hub && *name != session.player.name {
-                        let has_wts = lower.split_whitespace().any(|w| w.trim_matches(|c: char| !c.is_alphanumeric()) == "wts");
-                        let has_wtb = lower.split_whitespace().any(|w| w.trim_matches(|c: char| !c.is_alphanumeric()) == "wtb");
-                        if has_wts || has_wtb {
-                            let _ = app.emit("market-deal", serde_json::json!({
-                                "seller": name,
-                                "kind": if has_wts { "WTS" } else { "WTB" },
-                                "text": text,
-                                "ts": chrono_or_unix_ms()
-                            }));
-                        }
+                    if let Some(kind) = is_market_deal_message(name, &session.player.name, &session.player.map_name, text) {
+                        let _ = app.emit("market-deal", serde_json::json!({
+                            "seller": name,
+                            "kind": kind,
+                            "text": text,
+                            "ts": chrono_or_unix_ms()
+                        }));
                     }
                 }
             }
@@ -1713,7 +1714,7 @@ fn process_server_events(
             }
             ParsedEvent::TradeEnded => {
                 let m = session.player.map_name.to_ascii_lowercase();
-                if m == "nexus" {
+                if matches!(m.as_str(), "nexus" | "cloth bazaar" | "vault" | "guild hall" | "pet yard" | "daily quest room" | "") {
                     set_connection_phase(ConnectionPhase::Nexus);
                 } else if m.contains("realm") {
                     set_connection_phase(ConnectionPhase::Realm);
@@ -1961,9 +1962,39 @@ pub fn clean_stale_pid_files() {
     }
 }
 
+pub fn is_market_deal_message(sender: &str, self_name: &str, map_name: &str, text: &str) -> Option<&'static str> {
+    if sender.is_empty() || (!self_name.is_empty() && sender == self_name) {
+        return None;
+    }
+    let trimmed = text.trim();
+    if trimmed.starts_with('/') {
+        return None;
+    }
+    let map_lower = map_name.to_ascii_lowercase();
+    if !matches!(map_lower.as_str(), "nexus" | "cloth bazaar" | "") {
+        return None;
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    if lower.split_whitespace().any(|w| w.trim_matches(|c: char| !c.is_alphanumeric()) == "wts") {
+        Some("WTS")
+    } else if lower.split_whitespace().any(|w| w.trim_matches(|c: char| !c.is_alphanumeric()) == "wtb") {
+        Some("WTB")
+    } else {
+        None
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn market_filter_ignores_self_and_slash_commands() {
+        assert_eq!(is_market_deal_message("OtherPlayer", "MyChar", "Nexus", "WTS Deca 10GL"), Some("WTS"));
+        assert_eq!(is_market_deal_message("MyChar", "MyChar", "Nexus", "WTS Deca 10GL"), None);
+        assert_eq!(is_market_deal_message("OtherPlayer", "MyChar", "Nexus", "/tell MyChar WTS Deca"), None);
+        assert_eq!(is_market_deal_message("OtherPlayer", "MyChar", "Oryx's Sanctuary", "WTS Deca"), None);
+    }
 
     #[test]
     fn fsm_transition_invariants() {
