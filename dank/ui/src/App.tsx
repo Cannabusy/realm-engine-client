@@ -2596,8 +2596,24 @@ function syncPluginToBackend(plugin: PluginDef, vals: Record<string, any>) {
     return;
   }
 
-  if (plugin.id === "big-portals") {
-    sendProxySetting("_ui_bigPortals", on);
+  if (plugin.id === "hitless") {
+    sendProxySetting("_ui_suppressPlayerHit", on);
+    return;
+  }
+  if (plugin.id === "auto-recon") {
+    sendProxySetting("_ui_autoReconnectOnNexus", on);
+    return;
+  }
+  if (plugin.id === "teleport") {
+    sendProxySetting("_ui_safeTpGuard", on ? !!v("_ui_safeTpGuard", true) : false);
+    sendProxySetting("_ui_bootsOnGroundGuard", on ? !!v("_ui_bootsOnGroundGuard", false) : false);
+    return;
+  }
+  if (plugin.id === "connect-tools" || plugin.id === "dungeon-tp" || plugin.id === "ping-watcher") {
+    return;
+  }
+  if (plugin.id === "portal-tools") {
+    sendProxySetting("_ui_bigPortals", on && !!v("_ui_bigPortals", true));
     if (on) {
       sendProxySetting("_ui_portalScale", Number(v("_ui_portalScale", 200)));
     }
@@ -2741,7 +2757,7 @@ export default function App() {
   const [bossPhaseAlert, setBossPhaseAlert] = useState<{ bossName: string; pct: number; threshold: number; ts: number } | null>(null);
   const [realmTimeline, setRealmTimeline] = useState<{ text: string; ts: number }[]>([]);
   const [tinkererPots, setTinkererPots] = useState<Record<string, number>>({});
-  const [autoCallPortals, setAutoCallPortals] = useState(false);
+  const lastAutoTpRef = useRef<Record<string, number>>({});
   const [mapAutoProfile, setMapAutoProfile] = useState(() => localStorage.getItem("dank_map_auto_profile") === "1");
   const calledPortalsRef = useRef<Set<number>>(new Set());
 
@@ -2781,28 +2797,6 @@ export default function App() {
     }, scriptSafety, target ? undefined : inlineCode);
   }, [selectedScript, scriptsDir, scriptSafety]);
   const [callouts, setCallouts] = useState<{ caller: string; text: string; ts: number }[]>([]);
-  const [autoTpEnabled, setAutoTpEnabled] = useState(false);
-  const [autoTpFilter, setAutoTpFilter] = useState("shatters,o3,cult,void,fungal,nest");
-  const lastAutoTpRef = useRef<Record<string, number>>({});
-
-  useEffect(() => {
-    const unlisten = listen<{ caller: string; text: string; ts: number }>("chat-callout", (ev) => {
-      setCallouts((prev) => [ev.payload, ...prev].slice(0, 25));
-      if (autoTpEnabled) {
-        const filters = autoTpFilter.split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
-        const lower = ev.payload.text.toLowerCase();
-        if (filters.length === 0 || filters.some((f) => lower.includes(f))) {
-          const now = Date.now();
-          const last = lastAutoTpRef.current[ev.payload.caller] ?? 0;
-          if (now - last >= 10_000) {
-            lastAutoTpRef.current[ev.payload.caller] = now;
-            invoke("send_chat_command", { command: `/tp ${ev.payload.caller}` }).catch(() => {});
-          }
-        }
-      }
-    });
-    return () => { unlisten.then((fn) => fn()); };
-  }, [autoTpEnabled, autoTpFilter]);
 
   useEffect(() => {
     const u1 = listen<{ kind: string; text: string; ts: number }>("realm-alert", (ev) => {
@@ -2858,6 +2852,42 @@ export default function App() {
   const [favorites, setFavorites] = useState<Set<string>>(() => new Set(["auto-nexus", "auto-eat", "auto-aim", "anti-debuffs", "chat-filter", "auto-dodge"]));
   const configLoadedRef = useRef(false);
   const saveTimerRef = useRef<number | null>(null);
+
+  const dungeonTpPlugin = plugins.find((p) => p.id === "dungeon-tp");
+  const autoTpEnabled = dungeonTpPlugin?.enabled ?? false;
+  const setAutoTpEnabled = useCallback((v: boolean) => {
+    setPlugins((prev) => prev.map((p) => (p.id === "dungeon-tp" ? { ...p, enabled: v } : p)));
+  }, []);
+  const autoTpFilter = String(pluginValues["dungeon-tp._ui_autoTpFilter"] ?? "shatters,o3,cult,void,fungal,nest");
+  const setAutoTpFilter = useCallback((v: string) => {
+    setPluginValues((prev) => ({ ...prev, "dungeon-tp._ui_autoTpFilter": v }));
+  }, []);
+
+  const portalToolsPlugin = plugins.find((p) => p.id === "portal-tools");
+  const autoCallPortals = !!(portalToolsPlugin?.enabled && pluginValues["portal-tools._ui_autoCallPortals"]);
+  const setAutoCallPortals = useCallback((v: boolean) => {
+    setPlugins((prev) => prev.map((p) => (p.id === "portal-tools" ? { ...p, enabled: v ? true : p.enabled } : p)));
+    setPluginValues((prev) => ({ ...prev, "portal-tools._ui_autoCallPortals": v }));
+  }, []);
+
+  useEffect(() => {
+    const unlisten = listen<{ caller: string; text: string; ts: number }>("chat-callout", (ev) => {
+      setCallouts((prev) => [ev.payload, ...prev].slice(0, 25));
+      if (autoTpEnabled) {
+        const filters = autoTpFilter.split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
+        const lower = ev.payload.text.toLowerCase();
+        if (filters.length === 0 || filters.some((f) => lower.includes(f))) {
+          const now = Date.now();
+          const last = lastAutoTpRef.current[ev.payload.caller] ?? 0;
+          if (now - last >= 10_000) {
+            lastAutoTpRef.current[ev.payload.caller] = now;
+            invoke("send_chat_command", { command: `/tp ${ev.payload.caller}` }).catch(() => {});
+          }
+        }
+      }
+    });
+    return () => { unlisten.then((fn) => fn()); };
+  }, [autoTpEnabled, autoTpFilter]);
 
   // Hold-to-Slow-Walk (Shift)
   const holdSlowEnabled = !!pluginValues["speed-hack._ui_holdSlowWalkEnabled"];

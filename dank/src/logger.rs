@@ -13,6 +13,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 static LOG_TX: OnceLock<Sender<String>> = OnceLock::new();
 static LOG_RING: OnceLock<Mutex<VecDeque<String>>> = OnceLock::new();
+static UNKNOWN_PKT_LOCK: Mutex<()> = Mutex::new(());
 const MAX_RING_LINES: usize = 600;
 
 /// Return `%USERPROFILE%\Documents\dankrealm` (creating it if needed).
@@ -29,8 +30,15 @@ fn log_file_path() -> Option<PathBuf> {
     Some(dankrealm_dir()?.join("dankrealm.log"))
 }
 
+fn unknown_packets_path() -> Option<PathBuf> {
+    Some(dankrealm_dir()?.join("unknown_packets.log"))
+}
+
 /// Initialize the background log writer thread (truncates previous log on startup).
 pub fn init() {
+    if let Some(upath) = unknown_packets_path() {
+        let _ = fs::write(&upath, "=== DankRealm Unknown Packets (R&D Session Log) ===\n");
+    }
     let (tx, rx) = mpsc::channel::<String>();
     if LOG_TX.set(tx).is_err() {
         return;
@@ -74,6 +82,16 @@ pub fn write_line(msg: String) {
 
     if let Some(tx) = LOG_TX.get() {
         let _ = tx.send(formatted);
+    }
+}
+
+/// Append a newly-discovered unknown packet to `unknown_packets.log` for R&D inspection.
+pub fn record_unknown_packet(dir: &str, id: u8, len: usize, hex: &str, ascii: &str) {
+    let Some(path) = unknown_packets_path() else { return };
+    let line = format!("[NEW-PKT] {dir} id={id} (0x{id:02X}) len={len} hex=[{hex}] ascii=\"{ascii}\"\n");
+    let _g = UNKNOWN_PKT_LOCK.lock().unwrap();
+    if let Ok(mut f) = fs::OpenOptions::new().create(true).append(true).open(path) {
+        let _ = f.write_all(line.as_bytes());
     }
 }
 

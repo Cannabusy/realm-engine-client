@@ -190,9 +190,12 @@ export const PLUGIN_DEFINITIONS: PluginDef[] = [
       { key: "autoNexusTilePredict", label: "Predictive (tile damage)", hint: "Accounts for damaging ground tiles (lava, etc.) in Auto-Nexus survival math.", type: "boolean", default: true },
       { key: "autoNexusPredictedTimeMs", label: "Prediction horizon (ms)", hint: "How far ahead (ms) Auto-Nexus checks for incoming hits.", type: "range", default: 250, min: 100, max: 400, step: 10, advanced: true },
       { key: "autoNexusDebugDraw", label: "Debug draw", hint: "Draws predicted lethal projectile paths on screen.", type: "boolean", default: false, advanced: true },
-      { key: "_ui_autoReconnectOnNexus", label: "Auto-rejoin dungeon after Auto-Nexus", hint: "Automatically reconnects back into your last dungeon after escaping.", type: "boolean", default: false },
-      { key: "_ui_suppressPlayerHit", label: "Hitless (suppress client hits — AoE still hits)", hint: "Drops outbound bullet hit reports (experimental; AoE/ground damage still applies).", type: "boolean", default: false },
     ],
+  },
+  {
+    id: "hitless", name: "Hitless", category: "Defense", enabled: false, implType: "proxy",
+    description: "Drops outbound bullet hit packets (AoE and ground damage still apply server-side).",
+    settings: [],
   },
   {
     id: "auto-eat", name: "Auto Eat", category: "Defense", enabled: true, implType: "proxy",
@@ -298,6 +301,12 @@ export const PLUGIN_DEFINITIONS: PluginDef[] = [
     settings: [
       { key: "followEntityName", label: "Player name", hint: "Exact or partial player name to follow. Leave blank or use /follow in chat to stop.", type: "text", default: "" },
       { key: "_ui_crowdFollowFallback", label: "Crowd fallback if target leaves", hint: "Automatically switches Auto-Follow to the nearest player if your target nexuses or dies.", type: "boolean", default: false },
+    ],
+  },
+  {
+    id: "teleport", name: "Teleport", category: "Movement", enabled: true, implType: "proxy",
+    description: "Safe /tp, /tp!, and /pq teleportation with HP & fame-bonus guards.",
+    settings: [
       { key: "_ui_safeTpGuard", label: "Safe-TP guard (<35% HP warn)", hint: "Blocks /tp <name> if the target player is below 35% HP (use /tp! <name> to force).", type: "boolean", default: true },
       { key: "_ui_bootsOnGroundGuard", label: "Boots on the Ground guard", hint: "Blocks /tp and /pq to preserve the Boots on the Ground fame bonus.", type: "boolean", default: false },
     ],
@@ -338,13 +347,6 @@ export const PLUGIN_DEFINITIONS: PluginDef[] = [
     ],
   },
   {
-    id: "big-portals", name: "Big Portals", category: "Visual", enabled: false, implType: "proxy",
-    description: "Scale dungeon & realm portal sprite sizes for easier visibility.",
-    settings: [
-      { key: "_ui_portalScale", label: "Portal scale (%)", type: "range", default: 200, min: 100, max: 350, step: 5 },
-    ],
-  },
-  {
     id: "endgame-callouts", name: "Callouts", category: "Visual", enabled: false, implType: "dll",
     description: "Highlight O3 Sanctuary Monuments, Leucoryx Counters, and Treasurer Gemsbok on screen.",
     settings: [],
@@ -376,6 +378,14 @@ export const PLUGIN_DEFINITIONS: PluginDef[] = [
   },
   // ═══════════════ NETWORK ═══════════════
   {
+    id: "connect-tools", name: "Connect Tools", category: "Network", enabled: true, implType: "proxy",
+    description: "Quick /con <server>, /goto <ip>, and IP-leak chat protection.",
+    settings: [
+      { key: "_ui_defaultServer", label: "Default server", hint: "Quick-connect target used by /con or dashboard connect.", type: "select", default: "0", options: ["USEast", "USEast2", "USWest", "USWest3", "USMidWest", "EUWest", "EUWest2", "EUEast", "EUNorth", "Asia", "Australia"] },
+      { key: "_ui_blockIpLeak", label: "Block IPs in public chat", hint: "Prevents accidentally sending server IP addresses in public chat.", type: "boolean", default: true },
+    ],
+  },
+  {
     id: "socket", name: "Lag Switch", category: "Network", enabled: false, implType: "dll",
     description: "Hold outbound packets with hotkey.",
     settings: [
@@ -400,6 +410,27 @@ export const PLUGIN_DEFINITIONS: PluginDef[] = [
     ],
   },
   // ═══════════════ UTILITY ═══════════════
+  {
+    id: "portal-tools", name: "Portal Tools", category: "Utility", enabled: false, implType: "proxy",
+    description: "Big portal scaling, despawn timers, and rare portal auto-callouts.",
+    settings: [
+      { key: "_ui_bigPortals", label: "Scale portal sprites", hint: "Enlarges dungeon and realm portals in-game.", type: "boolean", default: true },
+      { key: "_ui_portalScale", label: "Portal scale (%)", type: "range", default: 200, min: 100, max: 350, step: 5, visibleWhen: { key: "_ui_bigPortals", value: true } },
+      { key: "_ui_autoCallPortals", label: "Auto-call rare portals", hint: "Automatically announces rare dropped portals in chat.", type: "boolean", default: false },
+    ],
+  },
+  {
+    id: "dungeon-tp", name: "Dungeon TP", category: "Utility", enabled: false, implType: "proxy",
+    description: "Automatically teleport to matching dungeon callouts in chat.",
+    settings: [
+      { key: "_ui_autoTpFilter", label: "Keywords (comma-separated)", hint: "Matches dungeon callout messages before auto-teleporting.", type: "text", default: "shatters,o3,cult,void,fungal,nest" },
+    ],
+  },
+  {
+    id: "auto-recon", name: "Auto Recon", category: "Utility", enabled: false, implType: "proxy",
+    description: "Automatically rejoin your last dungeon after Auto-Nexus (or use /recon).",
+    settings: [],
+  },
   {
     id: "chat-filter", name: "Chat Filter", category: "Utility", enabled: true, implType: "proxy",
     description: "Filter TEXT packets from server.",
@@ -439,12 +470,17 @@ export const PLUGIN_DEFINITIONS: PluginDef[] = [
   },
   {
     id: "packet-logger", name: "Packet Log", category: "Debug", enabled: false, implType: "proxy",
-    description: "Log all packets for debugging.",
+    description: "Log all packets and unknown packet IDs for R&D.",
     settings: [
       { key: "_ui_logServer", label: "Log server", hint: "Logs incoming S->C packet IDs and sizes.", type: "boolean", default: true },
       { key: "_ui_logClient", label: "Log client", hint: "Logs outgoing C->S packet IDs and sizes.", type: "boolean", default: false },
       { key: "_ui_packetDumpHex", label: "Dump decrypted hex & ASCII", hint: "Includes full decrypted payload hex/ASCII dumps (heavy I/O — enable only while inspecting packets).", type: "boolean", default: false },
     ],
+  },
+  {
+    id: "ping-watcher", name: "Ping Watcher", category: "Debug", enabled: true, implType: "proxy",
+    description: "Monitor live packet rate, DLL bridge status, and unresolved IL2CPP classes.",
+    settings: [],
   },
 ];
 

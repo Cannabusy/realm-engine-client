@@ -1235,11 +1235,13 @@ fn process_server_events(
                     "ts": chrono_or_unix_ms()
                 }));
             }
+            ParsedEvent::NewPacketDiscovered { dir, id, len, hex, ascii } => {
+                crate::logger::record_unknown_packet(dir, *id, *len, hex, ascii);
+            }
             ParsedEvent::ClientHello
             | ParsedEvent::PlayerHit { .. }
             | ParsedEvent::ChatCommand(_)
-            | ParsedEvent::BlockedIpLeak
-            | ParsedEvent::NewPacketDiscovered { .. } => {}
+            | ParsedEvent::BlockedIpLeak => {}
             ParsedEvent::RealmHeroesLeft(count) => {
                 let _ = app.emit("realm-heroes-left", *count);
             }
