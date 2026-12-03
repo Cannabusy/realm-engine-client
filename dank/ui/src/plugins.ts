@@ -482,7 +482,7 @@ export const PLUGIN_DEFINITIONS: PluginDef[] = [
     id: "admin", name: "Admin", category: "Debug", enabled: false, implType: "dll",
     description: "Debug overlays, IL2CPP metadata dumping, and DLL management.",
     settings: [
-      { key: "xdodgeDrawProjPred", label: "Draw proj predictions", hint: "Draws predicted projectile trajectories on the in-game overlay.", type: "boolean", default: true },
+      { key: "xdodgeDrawProjPred", label: "Draw proj predictions", hint: "Draws predicted projectile trajectories on the in-game overlay.", type: "boolean", default: false },
       { key: "xdodgeDebugPredLongMs", label: "Tracking HUD probe (ms)", hint: "Threshold (ms) for flagging slow dodge prediction frames on the debug HUD.", type: "range", default: 250, min: 50, max: 2000, step: 10, advanced: true },
       { key: "showPluginFloatingText", label: "Plugin floating text", hint: "Shows floating status notifications above your character in-game.", type: "boolean", default: true },
       { key: "internalDumpMetadata", label: "Dump Live Metadata", hint: "Writes live IL2CPP metadata to %LOCALAPPDATA%\\DankRealm\\live_metadata_dump.cs.", type: "button" },

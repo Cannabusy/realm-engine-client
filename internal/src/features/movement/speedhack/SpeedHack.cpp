@@ -534,6 +534,8 @@ void SetMultiplier(float mult)
 {
     if (!std::isfinite(mult) || mult <= 1.0f)
         mult = 1.0f;
+    else if (mult > 2.0f)
+        mult = 2.0f;
     s_multiplier.store(mult, std::memory_order_relaxed);
 }
 

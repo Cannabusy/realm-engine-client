@@ -2103,6 +2103,14 @@ export function AccountsTab({ gameData }: { gameData: GameData | null }) {
     quickSlots?: [number, number, string][];
     vaultChests?: [number, string][][];
     vaultChestDetails?: { entityId: number; slots: [number, string][]; lastSeenMs: number; liveVerified: boolean }[];
+    vaultItems?: [number, string][];
+    giftItems?: [number, string][];
+    potionItems?: [number, string][];
+    characters?: Record<string, {
+      charId: number; className: string; level: number; fame: number;
+      equipment: [number, string][]; inventory: [number, string][]; backpack: [number, string][];
+      freeInvSlots?: number; updatedAtMs: number;
+    }>;
     freeInvSlots?: number;
     vaultFreeSlots?: number;
     vaultTotalSlots?: number;
@@ -2309,15 +2317,32 @@ export function AccountsTab({ gameData }: { gameData: GameData | null }) {
             {(() => {
               const stockMap = new Map<string, { id: number; name: string; count: number }>();
               for (const st of stashEntries) {
-                for (const [id, n] of [...st.equipment, ...st.inventory, ...st.backpack, ...(st.vaultChests ?? []).flat()]) {
-                  if (id > 0 && n) {
-                    const prev = stockMap.get(n);
+                const chars = st.characters && Object.keys(st.characters).length > 0
+                  ? Object.values(st.characters)
+                  : [{ equipment: st.equipment, inventory: st.inventory, backpack: st.backpack }];
+                for (const ch of chars) {
+                  for (const [id, n] of [...ch.equipment, ...ch.inventory, ...ch.backpack]) {
+                    if (id > 0) {
+                      const label = n || `Item #${id}`;
+                      const prev = stockMap.get(label);
+                      if (prev) prev.count += 1;
+                      else stockMap.set(label, { id, name: label, count: 1 });
+                    }
+                  }
+                }
+                const vaultPool = (st.vaultItems && st.vaultItems.length > 0)
+                  ? st.vaultItems
+                  : (st.vaultChests ?? []).flat();
+                for (const [id, n] of [...vaultPool, ...(st.giftItems ?? []), ...(st.potionItems ?? [])]) {
+                  if (id > 0) {
+                    const label = n || `Item #${id}`;
+                    const prev = stockMap.get(label);
                     if (prev) prev.count += 1;
-                    else stockMap.set(n, { id, name: n, count: 1 });
+                    else stockMap.set(label, { id, name: label, count: 1 });
                   }
                 }
               }
-              const topStock = Array.from(stockMap.values()).sort((a, b) => b.count - a.count).slice(0, 12);
+              const topStock = Array.from(stockMap.values()).sort((a, b) => b.count - a.count).slice(0, 16);
               return topStock.length > 0 ? (
                 <div style={{ padding: "6px 8px", borderRadius: 6, background: "rgba(116,255,33,0.05)", border: "1px solid rgba(116,255,33,0.16)", marginBottom: 4 }}>
                   <div style={{ fontSize: 10.5, fontWeight: 700, color: "var(--kush)", marginBottom: 4 }}>OWNED ITEM STOCK ({stockMap.size} unique)</div>
@@ -2337,14 +2362,22 @@ export function AccountsTab({ gameData }: { gameData: GameData | null }) {
               .filter((st) => {
                 if (!stashSearch.trim()) return true;
                 const q = stashSearch.toLowerCase();
+                const chars = st.characters && Object.keys(st.characters).length > 0 ? Object.values(st.characters) : [st];
                 return st.name.toLowerCase().includes(q)
-                  || st.equipment.some(([, n]) => n.toLowerCase().includes(q))
-                  || st.inventory.some(([, n]) => n.toLowerCase().includes(q))
-                  || st.backpack.some(([, n]) => n.toLowerCase().includes(q))
+                  || chars.some((ch) =>
+                    ch.equipment.some(([, n]) => n.toLowerCase().includes(q))
+                    || ch.inventory.some(([, n]) => n.toLowerCase().includes(q))
+                    || ch.backpack.some(([, n]) => n.toLowerCase().includes(q)))
+                  || (st.vaultItems ?? []).some(([, n]) => n.toLowerCase().includes(q))
+                  || (st.giftItems ?? []).some(([, n]) => n.toLowerCase().includes(q))
+                  || (st.potionItems ?? []).some(([, n]) => n.toLowerCase().includes(q))
                   || (st.vaultChests ?? []).some((c) => c.some(([, n]) => n.toLowerCase().includes(q)));
               })
               .map((st) => {
                 const isExp = !!expandedStash[st.name];
+                const chars = st.characters && Object.keys(st.characters).length > 0
+                  ? Object.values(st.characters).sort((a, b) => b.updatedAtMs - a.updatedAtMs)
+                  : [{ charId: 0, className: st.className, level: st.level, fame: st.fame, equipment: st.equipment, inventory: st.inventory, backpack: st.backpack, freeInvSlots: st.freeInvSlots, updatedAtMs: st.updatedAtMs }];
                 const freeInv = st.freeInvSlots ?? [...st.inventory, ...st.backpack].filter(([id]) => id <= 0).length;
                 const freeVault = st.vaultFreeSlots ?? 0;
                 const totVault = st.vaultTotalSlots ?? 0;
@@ -2355,7 +2388,7 @@ export function AccountsTab({ gameData }: { gameData: GameData | null }) {
                       onClick={() => setExpandedStash((prev) => ({ ...prev, [st.name]: !prev[st.name] }))}
                     >
                       <span>
-                        <strong style={{ color: "var(--kush)" }}>{st.name}</strong> · {st.className || "Hero"} Lv{st.level} · {st.fame} Fame
+                        <strong style={{ color: "var(--kush)" }}>{st.name}</strong> · {chars.length} Char{chars.length === 1 ? "" : "s"} · {st.className || "Hero"} Lv{st.level} · {st.fame} Fame
                       </span>
                       <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                         <span style={{ fontSize: 11, color: "#9aa5b5" }}>
@@ -2366,16 +2399,40 @@ export function AccountsTab({ gameData }: { gameData: GameData | null }) {
                       </div>
                     </div>
                     {isExp && (
-                      <div style={{ marginTop: 8, display: "flex", flexDirection: "column", gap: 8 }}>
-                        <div>
-                          <div style={{ fontSize: 10.5, color: "var(--mute)", marginBottom: 3 }}>GEAR &amp; INVENTORY</div>
-                          <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
-                            {st.equipment.map(([id], idx) => <ItemSlot key={`eq-${idx}`} id={id} gameData={gameData} />)}
-                            {st.inventory.map(([id], idx) => <ItemSlot key={`inv-${idx}`} id={id} gameData={gameData} />)}
-                            {st.backpack.map(([id], idx) => <ItemSlot key={`bp-${idx}`} id={id} gameData={gameData} />)}
+                      <div style={{ marginTop: 8, display: "flex", flexDirection: "column", gap: 10 }}>
+                        {chars.map((ch) => {
+                          const chFree = ch.freeInvSlots ?? [...ch.inventory, ...ch.backpack].filter(([id]) => id <= 0).length;
+                          return (
+                            <div key={ch.charId} style={{ padding: "6px 8px", borderRadius: 6, background: "rgba(255,255,255,0.025)", border: "1px solid rgba(255,255,255,0.06)" }}>
+                              <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, color: "#cbd5e1", marginBottom: 5 }}>
+                                <span><strong>{ch.className || "Hero"}</strong> Lv{ch.level} · {ch.fame} Fame</span>
+                                <span style={{ color: "var(--mute)" }}>Free Inv: <strong style={{ color: "#4ade80" }}>{chFree}</strong></span>
+                              </div>
+                              <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 4 }}>
+                                {ch.equipment.map(([id], idx) => <ItemSlot key={`eq-${ch.charId}-${idx}`} id={id} gameData={gameData} />)}
+                                <span style={{ width: 1, height: 24, background: "rgba(255,255,255,0.14)", margin: "0 3px" }} />
+                                {ch.inventory.map(([id], idx) => <ItemSlot key={`inv-${ch.charId}-${idx}`} id={id} gameData={gameData} />)}
+                                {ch.backpack.length > 0 && (
+                                  <>
+                                    <span style={{ width: 1, height: 24, background: "rgba(255,255,255,0.14)", margin: "0 3px" }} />
+                                    {ch.backpack.map(([id], idx) => <ItemSlot key={`bp-${ch.charId}-${idx}`} id={id} gameData={gameData} />)}
+                                  </>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
+                        {(st.vaultItems && st.vaultItems.length > 0) && (
+                          <div>
+                            <div style={{ fontSize: 10.5, color: "var(--mute)", marginBottom: 4 }}>
+                              VAULT STORAGE ({st.vaultItems.filter(([id]) => id > 0).length}/{st.vaultItems.length} used)
+                            </div>
+                            <div style={{ display: "grid", gridTemplateColumns: "repeat(8, auto)", justifyContent: "start", gap: 3, padding: 6, borderRadius: 6, background: "rgba(255,255,255,0.03)", border: "1px solid var(--line)", maxHeight: 210, overflowY: "auto" }} className="dank-scroll">
+                              {st.vaultItems.map(([id], si) => <ItemSlot key={`vi-${si}`} id={id} gameData={gameData} />)}
+                            </div>
                           </div>
-                        </div>
-                        {((st.vaultChestDetails && st.vaultChestDetails.length > 0) || (st.vaultChests ?? []).length > 0) && (
+                        )}
+                        {(!st.vaultItems || st.vaultItems.length === 0) && ((st.vaultChestDetails && st.vaultChestDetails.length > 0) || (st.vaultChests ?? []).length > 0) && (
                           <div>
                             <div style={{ fontSize: 10.5, color: "var(--mute)", marginBottom: 4 }}>
                               VAULT CHESTS ({st.vaultChestDetails?.length ?? st.vaultChests!.length})
@@ -2398,6 +2455,12 @@ export function AccountsTab({ gameData }: { gameData: GameData | null }) {
                                 </div>
                               ))}
                             </div>
+                          </div>
+                        )}
+                        {((st.giftItems && st.giftItems.length > 0) || (st.potionItems && st.potionItems.length > 0)) && (
+                          <div style={{ display: "flex", flexWrap: "wrap", gap: 10, fontSize: 11, color: "#9aa5b5" }}>
+                            {st.giftItems && st.giftItems.length > 0 && <span>Gift Chest: <strong style={{ color: "var(--frost)" }}>{st.giftItems.filter(([id]) => id > 0).length}</strong> items</span>}
+                            {st.potionItems && st.potionItems.length > 0 && <span>Potion Storage: <strong style={{ color: "var(--frost)" }}>{st.potionItems.filter(([id]) => id > 0).length}</strong> pots</span>}
                           </div>
                         )}
                       </div>

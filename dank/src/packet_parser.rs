@@ -630,6 +630,7 @@ const PKT_PLAYERHIT: u8 = 90;
 const PKT_MAPINFO: u8 = 92;
 const PKT_CREATESUCCESS: u8 = 101;
 pub const PKT_ESCAPE: u8 = 105;
+const PKT_VAULT_CONTENT: u8 = 149;
 const PKT_TRADEACCEPTED_S2C: u8 = 14;
 const PKT_TRADECHANGED: u8 = 28;
 const PKT_TRADEDONE: u8 = 34;
@@ -742,6 +743,9 @@ pub struct PlayerState {
     pub backpack_tier: i32,
     pub backpack: [i32; 16],
     pub vault_chests: Vec<(i32, [i32; 8])>,
+    pub vault_items: Vec<i32>,
+    pub gift_items: Vec<i32>,
+    pub potion_items: Vec<i32>,
     pub pet_instance_id: i32,
     pub quick_slots: [(i32, i32); 3],
     pub skin: i32,
@@ -782,6 +786,9 @@ impl Default for PlayerState {
             backpack_tier: 0,
             backpack: [-1; 16],
             vault_chests: Vec::new(),
+            vault_items: Vec::new(),
+            gift_items: Vec::new(),
+            potion_items: Vec::new(),
             pet_instance_id: 0,
             quick_slots: [(-1, 0); 3],
             skin: 0,
@@ -1910,10 +1917,18 @@ impl ProxySession {
                 LAST_TRADE_CHANGE_MS.store(0, std::sync::atomic::Ordering::Relaxed);
                 events.push(ParsedEvent::TradeEnded);
             }
+            PKT_VAULT_CONTENT => {
+                if self.parse_vault_content(body) {
+                    events.push(ParsedEvent::PlayerUpdate(self.player.clone()));
+                }
+            }
             PKT_FAILURE => { /* TODO: handle failure messages */ }
             PKT_ALLYSHOOT | PKT_SHOWEFFECT | PKT_PONG | PKT_USEITEM | PKT_INVENTORYSWAP | PKT_NOTIFICATION | 69 | 114 | 120 | 165 | 169 => {}
             _ => {
-                if !SEEN_UNKNOWN_S2C[id as usize].swap(true, std::sync::atomic::Ordering::Relaxed) {
+                if self.player.map_name.eq_ignore_ascii_case("Vault") && body.len() >= 18 && self.parse_vault_content(body) {
+                    crate::dlog!("[parser] Auto-detected VaultContent packet id={} len={}", id, body.len());
+                    events.push(ParsedEvent::PlayerUpdate(self.player.clone()));
+                } else if !SEEN_UNKNOWN_S2C[id as usize].swap(true, std::sync::atomic::Ordering::Relaxed) {
                     let (hex, ascii) = format_packet_preview(body);
                     crate::dlog!("[pkt-scan S→C] NEW id={} len={} hex=[{}] ascii=\"{}\"", id, body.len(), hex, ascii);
                     events.push(ParsedEvent::NewPacketDiscovered {
@@ -1945,9 +1960,12 @@ impl ProxySession {
         // `stats` is a string but we don't need it — the UPDATE that follows
         // has the full stat dump.
 
-        // Keep server + map name across character switches (MapInfo arrives before CREATESUCCESS).
+        // Keep server + map name + vault snapshots across character switches.
         let server = std::mem::take(&mut self.player.server);
         let map_name = std::mem::take(&mut self.player.map_name);
+        let vault_items = std::mem::take(&mut self.player.vault_items);
+        let gift_items = std::mem::take(&mut self.player.gift_items);
+        let potion_items = std::mem::take(&mut self.player.potion_items);
 
         // Full reset — prevents stale backpack/inventory/stats from prior char
         self.player = PlayerState::default();
@@ -1956,9 +1974,56 @@ impl ProxySession {
         self.player.alive = true;
         self.player.server = server;
         self.player.map_name = map_name;
+        self.player.vault_items = vault_items;
+        self.player.gift_items = gift_items;
+        self.player.potion_items = potion_items;
 
         eprintln!("[parser] CREATESUCCESS: objectId={}, charId={} — player state reset", object_id, char_id);
         events.push(ParsedEvent::PlayerUpdate(self.player.clone()));
+    }
+
+    /// VAULT_CONTENT: lastPacket:bool, vaultObjId:CompressedInt, giftObjId:CompressedInt,
+    /// potionObjId:CompressedInt, vaultItems:CompressedInt[], giftItems:CompressedInt[],
+    /// potionItems:CompressedInt[], vaultUpgradeCost:i16, potionUpgradeCost:i16, currentPotionMax:i16, nextPotionMax:i16
+    pub fn parse_vault_content(&mut self, body: &[u8]) -> bool {
+        if body.len() < 12 {
+            return false;
+        }
+        let mut r = PacketReader::new(body);
+        let _last_packet = r.read_bool();
+        let _vault_obj_id = r.read_compressed_int();
+        let _gift_obj_id = r.read_compressed_int();
+        let _potion_obj_id = r.read_compressed_int();
+
+        let read_item_vec = |rd: &mut PacketReader<'_>, max_cap: i32| -> Option<Vec<i32>> {
+            if rd.remaining() < 1 {
+                return None;
+            }
+            let len = rd.read_compressed_int();
+            if len < 0 || len > max_cap || (len as usize) > rd.remaining() {
+                return None;
+            }
+            let mut out = Vec::with_capacity(len as usize);
+            for _ in 0..len {
+                if rd.remaining() == 0 {
+                    return None;
+                }
+                out.push(rd.read_compressed_int());
+            }
+            Some(out)
+        };
+
+        let Some(vault_items) = read_item_vec(&mut r, 1024) else { return false };
+        let Some(gift_items) = read_item_vec(&mut r, 4096) else { return false };
+        let Some(potion_items) = read_item_vec(&mut r, 512) else { return false };
+        // Trailer is 4 x i16 (8 bytes) in standard Exalt VaultContent
+        if r.remaining() < 6 || r.remaining() > 24 {
+            return false;
+        }
+        self.player.vault_items = vault_items;
+        self.player.gift_items = gift_items;
+        self.player.potion_items = potion_items;
+        true
     }
 
     /// UPDATE (42): position:Location, levelType:byte, tiles:array, newObjs:array, drops:array

@@ -404,6 +404,33 @@ impl Default for StashCacheFile {
 
 #[derive(Serialize, serde::Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
+pub struct StashCharacterEntry {
+    pub char_id: i32,
+    pub class_name: String,
+    pub level: i32,
+    pub fame: i32,
+    pub hp: i32,
+    pub max_hp: i32,
+    pub mp: i32,
+    pub max_mp: i32,
+    pub atk: i32,
+    pub def: i32,
+    pub spd: i32,
+    pub dex: i32,
+    pub vit: i32,
+    pub wis: i32,
+    pub equipment: Vec<(i32, String)>,
+    pub inventory: Vec<(i32, String)>,
+    pub backpack: Vec<(i32, String)>,
+    #[serde(default)]
+    pub quick_slots: Vec<(i32, i32, String)>,
+    #[serde(default)]
+    pub free_inv_slots: usize,
+    pub updated_at_ms: u64,
+}
+
+#[derive(Serialize, serde::Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
 pub struct StashAccountEntry {
     pub name: String,
     pub class_name: String,
@@ -430,6 +457,14 @@ pub struct StashAccountEntry {
     pub vault_chests: Vec<Vec<(i32, String)>>,
     #[serde(default)]
     pub vault_chest_details: Vec<VaultChestSnapshot>,
+    #[serde(default)]
+    pub vault_items: Vec<(i32, String)>,
+    #[serde(default)]
+    pub gift_items: Vec<(i32, String)>,
+    #[serde(default)]
+    pub potion_items: Vec<(i32, String)>,
+    #[serde(default)]
+    pub characters: std::collections::BTreeMap<i32, StashCharacterEntry>,
     #[serde(default)]
     pub free_inv_slots: usize,
     #[serde(default)]
@@ -517,12 +552,16 @@ pub fn record_stash_snapshot(player: &packet_parser::PlayerState) {
     let mut h = std::collections::hash_map::DefaultHasher::new();
     clean_name.hash(&mut h);
     player.map_name.hash(&mut h);
+    player.char_id.hash(&mut h);
     player.fame.hash(&mut h);
     player.level.hash(&mut h);
     player.equipment.hash(&mut h);
     player.inventory.hash(&mut h);
     player.quick_slots.hash(&mut h);
     player.vault_chests.hash(&mut h);
+    player.vault_items.hash(&mut h);
+    player.gift_items.hash(&mut h);
+    player.potion_items.hash(&mut h);
     if player.has_backpack {
         player.backpack.hash(&mut h);
     }
@@ -585,6 +624,21 @@ pub fn record_stash_snapshot(player: &packet_parser::PlayerState) {
     } else {
         prev_entry.map(|e| e.vault_chests.clone()).unwrap_or_default()
     };
+    let vault_items: Vec<(i32, String)> = if !player.vault_items.is_empty() {
+        to_named(&player.vault_items)
+    } else {
+        prev_entry.map(|e| e.vault_items.clone()).unwrap_or_default()
+    };
+    let gift_items: Vec<(i32, String)> = if !player.gift_items.is_empty() {
+        to_named(&player.gift_items)
+    } else {
+        prev_entry.map(|e| e.gift_items.clone()).unwrap_or_default()
+    };
+    let potion_items: Vec<(i32, String)> = if !player.potion_items.is_empty() {
+        to_named(&player.potion_items)
+    } else {
+        prev_entry.map(|e| e.potion_items.clone()).unwrap_or_default()
+    };
     let free_inv_slots = player.inventory.iter().filter(|&&id| id <= 0).count()
         + if player.has_backpack {
             let bp_len = (player.backpack_tier.clamp(0, 16) as usize).max(8);
@@ -592,11 +646,52 @@ pub fn record_stash_snapshot(player: &packet_parser::PlayerState) {
         } else {
             0
         };
-    let vault_total_slots = vault_chests.iter().map(|c| c.len()).sum::<usize>();
-    let vault_free_slots = vault_chests.iter().flat_map(|c| c.iter()).filter(|(id, _)| *id <= 0).count();
+    let (vault_total_slots, vault_free_slots) = if !vault_items.is_empty() {
+        (vault_items.len(), vault_items.iter().filter(|(id, _)| *id <= 0).count())
+    } else {
+        (
+            vault_chests.iter().map(|c| c.len()).sum::<usize>(),
+            vault_chests.iter().flat_map(|c| c.iter()).filter(|(id, _)| *id <= 0).count(),
+        )
+    };
     let quick_slots: Vec<(i32, i32, String)> = player.quick_slots.iter().map(|&(id, qty)| {
         if id > 0 { (id, qty, packet_parser::item_name_by_id(id)) } else { (-1, 0, String::new()) }
     }).collect();
+    let eq_named = to_named(&player.equipment);
+    let inv_named = to_named(&player.inventory);
+    let bp_named = if player.has_backpack {
+        let bp_len = (player.backpack_tier.clamp(0, 16) as usize).max(8);
+        to_named(&player.backpack[..bp_len])
+    } else {
+        Vec::new()
+    };
+    let mut characters = prev_entry.map(|e| e.characters.clone()).unwrap_or_default();
+    let char_key = player.char_id.max(0);
+    characters.insert(
+        char_key,
+        StashCharacterEntry {
+            char_id: char_key,
+            class_name: player.class_name.clone(),
+            level: player.level,
+            fame: player.fame,
+            hp: player.hp,
+            max_hp: player.max_hp,
+            mp: player.mp,
+            max_mp: player.max_mp,
+            atk: player.atk,
+            def: player.def,
+            spd: player.spd,
+            dex: player.dex,
+            vit: player.vit,
+            wis: player.wis,
+            equipment: eq_named.clone(),
+            inventory: inv_named.clone(),
+            backpack: bp_named.clone(),
+            quick_slots: quick_slots.clone(),
+            free_inv_slots,
+            updated_at_ms: now_ms,
+        },
+    );
 
     cache_file.accounts.insert(
         clean_name.clone(),
@@ -617,17 +712,16 @@ pub fn record_stash_snapshot(player: &packet_parser::PlayerState) {
             dex: player.dex,
             vit: player.vit,
             wis: player.wis,
-            equipment: to_named(&player.equipment),
-            inventory: to_named(&player.inventory),
-            backpack: if player.has_backpack {
-                let bp_len = (player.backpack_tier.clamp(0, 16) as usize).max(8);
-                to_named(&player.backpack[..bp_len])
-            } else {
-                Vec::new()
-            },
+            equipment: eq_named,
+            inventory: inv_named,
+            backpack: bp_named,
             quick_slots,
             vault_chests,
             vault_chest_details,
+            vault_items,
+            gift_items,
+            potion_items,
+            characters,
             free_inv_slots,
             vault_free_slots,
             vault_total_slots,
@@ -1979,6 +2073,10 @@ mod tests {
             quick_slots: vec![],
             vault_chests: vec![],
             vault_chest_details: vec![],
+            vault_items: vec![],
+            gift_items: vec![],
+            potion_items: vec![],
+            characters: std::collections::BTreeMap::new(),
             free_inv_slots: 8,
             vault_free_slots: 0,
             vault_total_slots: 0,

@@ -967,13 +967,13 @@ void TestTAB::Tick(bool menuVisible)
             }
         }
 
-        if (XDodge::GetDrawProjPredEnabled() && !XDodge::IsEnabled()) {
+        if (XDodge::GetDrawProjPredEnabled() && !XDodge::IsEnabled() && !FeatureState::GetInSafeZone()) {
             static std::vector<WorldProjectile> s_predProjs;
             ProjectileStore::SnapshotToWorld(s_predProjs);
             const uint64_t nowMs = GetTickCount64();
             const int lethalThresh = 250;
             for (const WorldProjectile& p : s_predProjs) {
-                if (!p.valid || !p.canHitPlayer) continue;
+                if (!p.valid || !p.canHitPlayer || p.damage <= 0) continue;
                 const float dx = p.x - camX;
                 const float dy = p.y - camY;
                 if (dx * dx + dy * dy > 24.f * 24.f) continue;
