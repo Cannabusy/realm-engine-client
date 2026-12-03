@@ -225,6 +225,8 @@ pub enum ConnectionPhase {
     PendingReconnect = 5,
     Trade = 6,
     Escaping = 7,
+    Vaulting = 8,
+    Rest = 9,
 }
 
 static CONNECTION_PHASE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
@@ -239,6 +241,8 @@ impl ConnectionPhase {
             5 => Self::PendingReconnect,
             6 => Self::Trade,
             7 => Self::Escaping,
+            8 => Self::Vaulting,
+            9 => Self::Rest,
             _ => Self::Disconnected,
         }
     }
@@ -258,12 +262,14 @@ pub fn is_valid_transition(from: ConnectionPhase, to: ConnectionPhase) -> bool {
         return true;
     }
     match (from, to) {
-        (Disconnected, Handshake | Nexus | Realm | Dungeon) => true,
-        (Handshake, Nexus | Realm | Dungeon | Disconnected | PendingReconnect) => true,
-        (Nexus, Realm | Dungeon | Trade | PendingReconnect | Handshake | Disconnected) => true,
+        (Disconnected, Handshake | Nexus | Realm | Dungeon | Vaulting | Rest) => true,
+        (Handshake, Nexus | Realm | Dungeon | Vaulting | Disconnected | PendingReconnect) => true,
+        (Nexus, Realm | Dungeon | Trade | Vaulting | Rest | PendingReconnect | Handshake | Disconnected) => true,
+        (Vaulting, Nexus | Rest | Trade | Handshake | Disconnected) => true,
+        (Rest, Nexus | Realm | Vaulting | Handshake | Disconnected) => true,
         (Realm, Dungeon | Nexus | Trade | Escaping | PendingReconnect | Handshake | Disconnected) => true,
         (Dungeon, Nexus | Dungeon | Trade | Escaping | PendingReconnect | Handshake | Disconnected) => true,
-        (Trade, Nexus | Realm | Dungeon | Escaping | Disconnected) => true,
+        (Trade, Nexus | Vaulting | Realm | Dungeon | Escaping | Disconnected) => true,
         (Escaping, Nexus | PendingReconnect | Handshake | Disconnected) => true,
         (PendingReconnect, Handshake | Nexus | Realm | Dungeon | Disconnected) => true,
         _ => false,
@@ -276,7 +282,7 @@ pub fn set_connection_phase(phase: ConnectionPhase) {
         crate::dlog!("[fsm] illegal phase transition {:?} -> {:?}", prev, phase);
     }
     CONNECTION_PHASE.store(phase as u8, std::sync::atomic::Ordering::Relaxed);
-    if matches!(phase, ConnectionPhase::Nexus | ConnectionPhase::Disconnected | ConnectionPhase::Escaping) {
+    if matches!(phase, ConnectionPhase::Nexus | ConnectionPhase::Disconnected | ConnectionPhase::Escaping | ConnectionPhase::Vaulting) {
         crate::flush_stash_cache();
     }
 }
@@ -303,6 +309,8 @@ pub fn connection_phase() -> &'static str {
         5 => "PendingReconnect",
         6 => "Trade",
         7 => "Escaping",
+        8 => "Vaulting",
+        9 => "Rest",
         _ => "Disconnected",
     }
 }

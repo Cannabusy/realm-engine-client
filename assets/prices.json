@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "fetchedAt": "2026-12-03T06:00:00Z",
+  "unit": "life_eq",
+  "items": {
+    "Potion of Life": { "valueLifeEq": 1.0, "liquidity": 1.0, "feedPower": 0 },
+    "Potion of Mana": { "valueLifeEq": 0.5, "liquidity": 0.95, "feedPower": 0 },
+    "Potion of Defense": { "valueLifeEq": 0.35, "liquidity": 0.95, "feedPower": 0 },
+    "Potion of Attack": { "valueLifeEq": 0.35, "liquidity": 0.95, "feedPower": 0 },
+    "Potion of Speed": { "valueLifeEq": 0.25, "liquidity": 0.95, "feedPower": 0 },
+    "Potion of Dexterity": { "valueLifeEq": 0.25, "liquidity": 0.95, "feedPower": 0 },
+    "Potion of Vitality": { "valueLifeEq": 0.2, "liquidity": 0.85, "feedPower": 0 },
+    "Potion of Wisdom": { "valueLifeEq": 0.2, "liquidity": 0.85, "feedPower": 0 },
+    "Ring of Decades": { "valueLifeEq": 12.0, "liquidity": 0.95, "feedPower": 700 },
+    "Ring of Unbound Health": { "valueLifeEq": 8.0, "liquidity": 0.9, "feedPower": 550 }
+  }
+}

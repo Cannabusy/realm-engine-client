@@ -11,6 +11,7 @@
 mod logger;
 mod behavior_profile;
 mod intelligence;
+mod overseer;
 mod feature_registry;
 mod exalt_finder;
 mod game_hooker;
@@ -613,6 +614,8 @@ fn export_diagnostic_bundle(state: State<'_, AppState>) -> Result<String, String
     let bundle = serde_json::json!({
         "schemaVersion": feature_registry::SCHEMA_VERSION,
         "health": health,
+        "overseerCheckpoint": overseer::snapshot_checkpoint(),
+        "flightRecorder": overseer::snapshot_flight_slice(),
         "pluginConfig": plugin_cfg,
         "unknownPacketsLog": unknown_pkts,
         "recentLogs": recent_log,
@@ -621,6 +624,27 @@ fn export_diagnostic_bundle(state: State<'_, AppState>) -> Result<String, String
     let bytes = serde_json::to_vec_pretty(&bundle).map_err(|e| e.to_string())?;
     write_atomic(&out_path, &bytes).map_err(|e| e.to_string())?;
     Ok(out_path.to_string_lossy().into_owned())
+}
+
+#[tauri::command]
+fn get_overseer_status() -> overseer::OverseerCheckpoint {
+    overseer::snapshot_checkpoint()
+}
+
+#[tauri::command]
+fn trigger_kill_switch(state: State<'_, AppState>) {
+    let ts = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0);
+    overseer::with_overseer(|st| st.activate_kill_switch(ts));
+    overseer::save_checkpoint_disk();
+    let s = state.inner.lock().unwrap();
+    if let Some(bridge) = &s.bridge {
+        let _ = bridge.send_feature_value("speedHackMult", &serde_json::json!(1.0));
+        let _ = bridge.send_feature_value("walkTargetActive", &serde_json::json!(false));
+    }
+    s.escape_notify.notify_one();
 }
 
 #[tauri::command]
@@ -1642,6 +1666,8 @@ fn main() {
             get_script_snapshot,
             get_stash_cache,
             get_debug_health,
+            get_overseer_status,
+            trigger_kill_switch,
             get_realm_deck,
             get_feature_registry,
             export_diagnostic_bundle,

@@ -2605,6 +2605,11 @@ impl ProxySession {
         if !self.plugin_config.auto_loot_enabled || self.player.object_id <= 0 || crate::proxy::is_escaping() {
             return;
         }
+        // Δ2 Danger-gated looting: defer pickups when incoming threat is active & HP is below 65%
+        let pred_dmg = PREDICTED_INCOMING_DMG.load(std::sync::atomic::Ordering::Relaxed);
+        if pred_dmg > 0 && self.player.max_hp > 0 && (self.player.hp * 100) < (self.player.max_hp * 65) {
+            return;
+        }
         let now = Instant::now();
         let rtt_ms = crate::proxy::last_rtt_ms_opt().unwrap_or(crate::intelligence::LOOT_RTT_FALLBACK_MS as u32) as u64;
         let min_loot_ms = crate::intelligence::LootTransactionGate::effective_spacing_ms(rtt_ms, self.loot_sampler.next_f32()) as u128;

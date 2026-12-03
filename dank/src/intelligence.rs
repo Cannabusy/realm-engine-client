@@ -258,6 +258,46 @@ impl LootTransactionGate {
     }
 }
 
+/// Δ1 Auto-Equip BIS evaluator: compares equipped vs dropped item tier with HP-ring preference.
+pub fn is_bis_upgrade(
+    equipped_tier: Option<i32>,
+    dropped_tier: i32,
+    is_ring: bool,
+    equipped_is_hp: bool,
+    dropped_is_hp: bool,
+    prefer_hp_ring: bool,
+) -> bool {
+    if is_ring && prefer_hp_ring {
+        if dropped_is_hp && !equipped_is_hp {
+            return true;
+        }
+        if !dropped_is_hp && equipped_is_hp {
+            return false;
+        }
+    }
+    match equipped_tier {
+        None => true,
+        Some(cur) => dropped_tier > cur,
+    }
+}
+
+/// Humanized aim offset proportional to distance (avoids laser-perfect snap-aim signatures).
+pub fn humanized_aim_offset(dist_tiles: f32, u01_a: f32, u01_b: f32) -> (f32, f32) {
+    let spread = (dist_tiles.clamp(1.0, 12.0) * 0.025).min(0.30);
+    let dx = ((u01_a + u01_b) - 1.0) * spread;
+    let dy = ((u01_a - u01_b)) * spread;
+    (dx, dy)
+}
+
+/// Pet-heal EMA net damage helper: subtracts bounded pet heal over `dt_s` without double-counting.
+pub fn net_predicted_damage_with_pet_heal(incoming_dmg: i32, pet_hps_ema: f32, dt_s: f32) -> i32 {
+    if incoming_dmg <= 0 {
+        return 0;
+    }
+    let pet_heal = (pet_hps_ema.clamp(0.0, 150.0) * dt_s.clamp(0.0, 0.5)).round() as i32;
+    (incoming_dmg - pet_heal).max(0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -321,5 +361,22 @@ mod tests {
         gate.confirm(1670);
         assert!(gate.in_flight.is_none());
         assert!(gate.locked_slots.is_empty());
+    }
+
+    #[test]
+    fn bis_upgrade_prefers_hp_ring_and_higher_tiers() {
+        assert!(is_bis_upgrade(Some(5), 6, false, false, false, true));
+        assert!(!is_bis_upgrade(Some(6), 5, false, false, false, true));
+        // Prefer HP ring even if non-HP ring is higher tier
+        assert!(is_bis_upgrade(Some(6), 4, true, false, true, true));
+        assert!(!is_bis_upgrade(Some(4), 6, true, true, false, true));
+    }
+
+    #[test]
+    fn humanized_aim_is_bounded_and_pet_heal_never_double_counts() {
+        let (dx, dy) = humanized_aim_offset(10.0, 0.9, 0.2);
+        assert!(dx.abs() <= 0.30 && dy.abs() <= 0.30);
+        assert_eq!(net_predicted_damage_with_pet_heal(200, 80.0, 0.25), 180);
+        assert_eq!(net_predicted_damage_with_pet_heal(10, 100.0, 0.5), 0);
     }
 }
