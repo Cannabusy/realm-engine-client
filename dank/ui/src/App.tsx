@@ -2164,10 +2164,17 @@ export function AccountsTab({ gameData }: { gameData: GameData | null }) {
     vaultChests?: [number, string][][];
     vaultChestDetails?: { entityId: number; slots: [number, string][]; lastSeenMs: number; liveVerified: boolean }[];
     vaultItems?: [number, string][];
+    seasonalVaultItems?: [number, string][];
     giftItems?: [number, string][];
+    seasonalGiftItems?: [number, string][];
     potionItems?: [number, string][];
+    materialItems?: [number, string][];
+    ownedSkins?: number[];
+    petYardType?: number;
     characters?: Record<string, {
       charId: number; className: string; level: number; fame: number;
+      seasonal?: boolean; skinId?: number;
+      pet?: { name: string; rarity: number; skinId: number; maxAbilityPower: number; abilities: [number, number][] } | null;
       equipment: [number, string][]; inventory: [number, string][]; backpack: [number, string][];
       freeInvSlots?: number; updatedAtMs: number;
     }>;
@@ -2510,7 +2517,14 @@ export function AccountsTab({ gameData }: { gameData: GameData | null }) {
                   const vaultPool = (st.vaultItems && st.vaultItems.length > 0)
                     ? st.vaultItems
                     : (st.vaultChests ?? []).flat();
-                  for (const [id, n] of [...vaultPool, ...(st.giftItems ?? []), ...(st.potionItems ?? [])]) {
+                  for (const [id, n] of [
+                    ...vaultPool,
+                    ...(st.seasonalVaultItems ?? []),
+                    ...(st.giftItems ?? []),
+                    ...(st.seasonalGiftItems ?? []),
+                    ...(st.potionItems ?? []),
+                    ...(st.materialItems ?? []),
+                  ]) {
                     if (id > 0) {
                       const meta = itemLookup(gameData, id);
                       const label = meta?.[0] || n || `Item #${id}`;
@@ -2566,8 +2580,11 @@ export function AccountsTab({ gameData }: { gameData: GameData | null }) {
                       || ch.inventory.some(([, n]) => n.toLowerCase().includes(q))
                       || ch.backpack.some(([, n]) => n.toLowerCase().includes(q)))
                     || (st.vaultItems ?? []).some(([, n]) => n.toLowerCase().includes(q))
+                    || (st.seasonalVaultItems ?? []).some(([, n]) => n.toLowerCase().includes(q))
                     || (st.giftItems ?? []).some(([, n]) => n.toLowerCase().includes(q))
+                    || (st.seasonalGiftItems ?? []).some(([, n]) => n.toLowerCase().includes(q))
                     || (st.potionItems ?? []).some(([, n]) => n.toLowerCase().includes(q))
+                    || (st.materialItems ?? []).some(([, n]) => n.toLowerCase().includes(q))
                     || (st.vaultChests ?? []).some((c) => c.some(([, n]) => n.toLowerCase().includes(q)));
                 })
                 .map((st) => {
@@ -2597,12 +2614,53 @@ export function AccountsTab({ gameData }: { gameData: GameData | null }) {
                       </div>
                       {isExp && (
                         <div style={{ marginTop: 8, display: "flex", flexDirection: "column", gap: 10 }}>
+                          {((st.ownedSkins && st.ownedSkins.length > 0) || (st.petYardType ?? 0) > 0) && (
+                            <div style={{ display: "flex", flexWrap: "wrap", gap: 8, fontSize: 10.5, color: "#9aa5b5" }}>
+                              {st.ownedSkins && st.ownedSkins.length > 0 && (
+                                <span style={{ padding: "2px 7px", borderRadius: 4, background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.08)" }}>
+                                  Skins: <strong style={{ color: "var(--frost)" }}>{st.ownedSkins.length}</strong>
+                                </span>
+                              )}
+                              {(st.petYardType ?? 0) > 0 && (
+                                <span style={{ padding: "2px 7px", borderRadius: 4, background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.08)" }}>
+                                  Pet Yard: <strong style={{ color: "var(--frost)" }}>{["Common", "Uncommon", "Rare", "Legendary", "Divine"][(st.petYardType ?? 1) - 1] ?? `Tier ${st.petYardType}`}</strong>
+                                </span>
+                              )}
+                            </div>
+                          )}
                           {chars.map((ch) => {
                             const chFree = ch.freeInvSlots ?? [...ch.inventory, ...ch.backpack].filter(([id]) => id <= 0).length;
+                            const skinIdx = ch.skinId && gameData?.classSpriteIndex ? gameData.classSpriteIndex[String(ch.skinId)] : undefined;
                             return (
                               <div key={ch.charId} style={{ padding: "6px 8px", borderRadius: 6, background: "rgba(255,255,255,0.025)", border: "1px solid rgba(255,255,255,0.06)" }}>
-                                <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, color: "#cbd5e1", marginBottom: 5 }}>
-                                  <span><strong>{ch.className || "Hero"}</strong> Lv{ch.level} · {ch.fame} Fame</span>
+                                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 11, color: "#cbd5e1", marginBottom: 5, gap: 8 }}>
+                                  <span style={{ display: "inline-flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                                    {skinIdx !== undefined && (
+                                      <span
+                                        className="char-sprite"
+                                        style={{
+                                          width: 24,
+                                          height: 24,
+                                          display: "inline-block",
+                                          backgroundImage: "url(/players.png)",
+                                          backgroundPosition: `0px -${skinIdx * 24}px`,
+                                          imageRendering: "pixelated",
+                                        }}
+                                      />
+                                    )}
+                                    <strong>{ch.className || "Hero"}</strong> Lv{ch.level} · {ch.fame} Fame
+                                    {ch.seasonal && (
+                                      <span style={{ fontSize: 9.5, padding: "1px 5px", borderRadius: 3, background: "rgba(16,185,129,0.18)", color: "#34d399", fontWeight: 700 }}>
+                                        SEASONAL
+                                      </span>
+                                    )}
+                                    {ch.pet && (
+                                      <span style={{ fontSize: 10, color: "#9aa5b5" }} title={ch.pet.abilities.map(([t, p]) => `Ability #${t}: Lv${p}`).join(" | ")}>
+                                        · Pet: <strong style={{ color: "#e2e8f0" }}>{ch.pet.name}</strong>
+                                        {ch.pet.abilities.length > 0 ? ` (${ch.pet.abilities.map(([, p]) => p).join("/")})` : ""}
+                                      </span>
+                                    )}
+                                  </span>
                                   <span style={{ color: "var(--mute)" }}>Free Inv: <strong style={{ color: "#4ade80" }}>{chFree}</strong></span>
                                 </div>
                                 <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 4 }}>
@@ -2619,16 +2677,28 @@ export function AccountsTab({ gameData }: { gameData: GameData | null }) {
                               </div>
                             );
                           })}
-                          {(st.vaultItems && st.vaultItems.length > 0) && (
-                            <div>
-                              <div style={{ fontSize: 10.5, color: "var(--mute)", marginBottom: 4 }}>
-                                VAULT STORAGE ({st.vaultItems.filter(([id]) => id > 0).length}/{st.vaultItems.length} used)
+                          {([
+                            ["VAULT STORAGE", st.vaultItems, true],
+                            ["SEASONAL VAULT", st.seasonalVaultItems, true],
+                            ["GIFT CHEST", st.giftItems, false],
+                            ["SEASONAL / SPOILS GIFTS", st.seasonalGiftItems, false],
+                            ["POTION RACK", st.potionItems, false],
+                            ["MATERIAL STORAGE", st.materialItems, false],
+                          ] as [string, [number, string][] | undefined, boolean][]).map(([label, list, showEmpty]) => {
+                            if (!list || list.length === 0) return null;
+                            const nonEmpty = showEmpty ? list : list.filter(([id]) => id > 0);
+                            if (nonEmpty.length === 0) return null;
+                            return (
+                              <div key={label}>
+                                <div style={{ fontSize: 10.5, color: "var(--mute)", marginBottom: 4 }}>
+                                  {label} ({list.filter(([id]) => id > 0).length}{showEmpty ? `/${list.length} used` : " items"})
+                                </div>
+                                <div style={{ display: "grid", gridTemplateColumns: "repeat(8, auto)", justifyContent: "start", gap: 3, padding: 6, borderRadius: 6, background: "rgba(255,255,255,0.03)", border: "1px solid var(--line)", maxHeight: 210, overflowY: "auto" }} className="dank-scroll">
+                                  {nonEmpty.map(([id], si) => <ItemSlot key={`${label}-${si}`} id={id} gameData={gameData} />)}
+                                </div>
                               </div>
-                              <div style={{ display: "grid", gridTemplateColumns: "repeat(8, auto)", justifyContent: "start", gap: 3, padding: 6, borderRadius: 6, background: "rgba(255,255,255,0.03)", border: "1px solid var(--line)", maxHeight: 210, overflowY: "auto" }} className="dank-scroll">
-                                {st.vaultItems.map(([id], si) => <ItemSlot key={`vi-${si}`} id={id} gameData={gameData} />)}
-                              </div>
-                            </div>
-                          )}
+                            );
+                          })}
                           {(!st.vaultItems || st.vaultItems.length === 0) && ((st.vaultChestDetails && st.vaultChestDetails.length > 0) || (st.vaultChests ?? []).length > 0) && (
                             <div>
                               <div style={{ fontSize: 10.5, color: "var(--mute)", marginBottom: 4 }}>
@@ -2652,12 +2722,6 @@ export function AccountsTab({ gameData }: { gameData: GameData | null }) {
                                   </div>
                                 ))}
                               </div>
-                            </div>
-                          )}
-                          {((st.giftItems && st.giftItems.length > 0) || (st.potionItems && st.potionItems.length > 0)) && (
-                            <div style={{ display: "flex", flexWrap: "wrap", gap: 10, fontSize: 11, color: "#9aa5b5" }}>
-                              {st.giftItems && st.giftItems.length > 0 && <span>Gift Chest: <strong style={{ color: "var(--frost)" }}>{st.giftItems.filter(([id]) => id > 0).length}</strong> items</span>}
-                              {st.potionItems && st.potionItems.length > 0 && <span>Potion Storage: <strong style={{ color: "var(--frost)" }}>{st.potionItems.filter(([id]) => id > 0).length}</strong> pots</span>}
                             </div>
                           )}
                         </div>

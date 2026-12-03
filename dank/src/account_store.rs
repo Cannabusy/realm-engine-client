@@ -199,6 +199,9 @@ pub struct ParsedCharXml {
     pub class_name: String,
     pub level: i32,
     pub fame: i32,
+    pub seasonal: bool,
+    pub skin_id: i32,
+    pub pet: Option<crate::StashPetInfo>,
     pub hp: i32,
     pub max_hp: i32,
     pub mp: i32,
@@ -220,8 +223,13 @@ pub struct ParsedCharList {
     pub stars: i32,
     pub chars: Vec<ParsedCharXml>,
     pub vault_items: Vec<i32>,
+    pub seasonal_vault_items: Vec<i32>,
     pub gift_items: Vec<i32>,
+    pub seasonal_gift_items: Vec<i32>,
     pub potion_items: Vec<i32>,
+    pub material_items: Vec<i32>,
+    pub owned_skins: Vec<i32>,
+    pub pet_yard_type: i32,
 }
 
 fn extract_tag_text<'a>(xml: &'a str, tag: &str) -> Option<&'a str> {
@@ -234,6 +242,63 @@ fn extract_tag_text<'a>(xml: &'a str, tag: &str) -> Option<&'a str> {
 
 fn extract_tag_i32(xml: &str, tag: &str) -> i32 {
     extract_tag_text(xml, tag).and_then(|s| s.parse::<i32>().ok()).unwrap_or(0)
+}
+
+fn extract_attr<'a>(tag: &'a str, attr: &str) -> Option<&'a str> {
+    let needle = format!("{attr}=\"");
+    let start = tag.find(&needle)? + needle.len();
+    let end = tag[start..].find('"')? + start;
+    Some(&tag[start..end])
+}
+
+fn parse_chests_tag(xml: &str, tag: &str) -> Vec<i32> {
+    let mut items = Vec::new();
+    let Some(block) = extract_tag_text(xml, tag) else {
+        return items;
+    };
+    let mut scan = block;
+    let mut found_chest = false;
+    while let Some(s) = scan.find("<Chest>") {
+        found_chest = true;
+        let after = &scan[s + 7..];
+        let Some(e) = after.find("</Chest>") else { break };
+        let mut chest_ids = parse_csv_ids(&after[..e]);
+        while chest_ids.len() < 8 {
+            chest_ids.push(-1);
+        }
+        items.extend(chest_ids);
+        scan = &after[e + 8..];
+    }
+    if !found_chest && !block.trim().is_empty() && !block.contains('<') {
+        items.extend(parse_csv_ids(block));
+    }
+    items
+}
+
+fn parse_pet_node(body: &str) -> Option<crate::StashPetInfo> {
+    let pstart = body.find("<Pet ")?;
+    let after = &body[pstart..];
+    let gt = after.find('>')?;
+    let header = &after[..gt];
+    let name = extract_attr(header, "name").unwrap_or("Pet").to_string();
+    let rarity = extract_attr(header, "rarity").and_then(|s| s.parse::<i32>().ok()).unwrap_or(0);
+    let skin_id = extract_attr(header, "skin").and_then(|s| s.parse::<i32>().ok()).unwrap_or(0);
+    let max_ability_power = extract_attr(header, "maxAbilityPower").and_then(|s| s.parse::<i32>().ok()).unwrap_or(0);
+    let mut abilities = Vec::new();
+    for idx in 1..=3 {
+        let t = extract_attr(header, &format!("ability{idx}type")).and_then(|s| s.parse::<i32>().ok()).unwrap_or(0);
+        let p = extract_attr(header, &format!("ability{idx}power")).and_then(|s| s.parse::<i32>().ok()).unwrap_or(0);
+        if t > 0 || p > 0 {
+            abilities.push((t, p));
+        }
+    }
+    Some(crate::StashPetInfo {
+        name,
+        rarity,
+        skin_id,
+        max_ability_power,
+        abilities,
+    })
 }
 
 fn parse_csv_ids(raw: &str) -> Vec<i32> {
@@ -324,11 +389,19 @@ pub fn parse_char_list_xml(xml: &str) -> Result<ParsedCharList, String> {
         } else {
             Vec::new()
         };
+        let seasonal = extract_tag_text(body, "Seasonal")
+            .map(|s| s.eq_ignore_ascii_case("true") || s == "1")
+            .unwrap_or(false);
+        let skin_id = extract_tag_i32(body, "Texture");
+        let pet = parse_pet_node(body);
         chars.push(ParsedCharXml {
             char_id,
             class_name: class_name_from_type(obj_type),
             level: extract_tag_i32(body, "Level"),
             fame: extract_tag_i32(body, "CurrentFame"),
+            seasonal,
+            skin_id,
+            pet,
             hp: extract_tag_i32(body, "HitPoints"),
             max_hp: extract_tag_i32(body, "MaxHitPoints"),
             mp: extract_tag_i32(body, "MagicPoints"),
@@ -346,30 +419,35 @@ pub fn parse_char_list_xml(xml: &str) -> Result<ParsedCharList, String> {
         scan = &after_open[cend + 7..];
     }
 
-    let mut vault_items = Vec::new();
-    if let Some(vault_xml) = extract_tag_text(xml, "Vault") {
-        let mut vscan = vault_xml;
-        while let Some(s) = vscan.find("<Chest>") {
-            let after = &vscan[s + 7..];
-            let Some(e) = after.find("</Chest>") else { break };
-            let mut chest_ids = parse_csv_ids(&after[..e]);
-            while chest_ids.len() < 8 {
-                chest_ids.push(-1);
-            }
-            vault_items.extend(chest_ids);
-            vscan = &after[e + 8..];
-        }
-    }
+    let vault_items = parse_chests_tag(xml, "Vault");
+    let seasonal_vault_items = parse_chests_tag(xml, "SeasonalVault");
     let gift_items = extract_tag_text(xml, "Gifts").map(parse_csv_ids).unwrap_or_default();
+    let mut seasonal_gift_items = extract_tag_text(xml, "TemporaryGifts").map(parse_csv_ids).unwrap_or_default();
+    if let Some(sg) = extract_tag_text(xml, "SeasonalGifts") {
+        seasonal_gift_items.extend(parse_csv_ids(sg));
+    }
     let potion_items = extract_tag_text(xml, "Potions").map(parse_csv_ids).unwrap_or_default();
+    let material_items = parse_chests_tag(xml, "MaterialStorage");
+    let owned_skins = extract_tag_text(xml, "OwnedSkins")
+        .map(parse_csv_ids)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|&id| id > 0)
+        .collect();
+    let pet_yard_type = extract_tag_i32(xml, "PetYardType");
 
     Ok(ParsedCharList {
         account_name,
         stars,
         chars,
         vault_items,
+        seasonal_vault_items,
         gift_items,
+        seasonal_gift_items,
         potion_items,
+        material_items,
+        owned_skins,
+        pet_yard_type,
     })
 }
 
@@ -399,6 +477,8 @@ fn fetch_char_list_xml(email: &str, password: &str) -> Result<String, String> {
             "play_platform=Unity",
             "-d",
             "game_net_user_id=",
+            "-d",
+            "muleDump=true",
         ])
         .output()
         .map_err(|e| format!("Failed to invoke curl.exe: {e}"))?;
@@ -431,6 +511,8 @@ fn fetch_char_list_xml(email: &str, password: &str) -> Result<String, String> {
             "play_platform=Unity",
             "-d",
             "game_net_user_id=",
+            "-d",
+            "muleDump=true",
         ])
         .output()
         .map_err(|e| format!("Failed to invoke curl.exe: {e}"))?;
@@ -481,6 +563,9 @@ fn merge_char_list_into_stash(parsed: &ParsedCharList, fallback_name: &str) {
                 class_name: ch.class_name.clone(),
                 level: ch.level,
                 fame: ch.fame,
+                seasonal: ch.seasonal,
+                skin_id: ch.skin_id,
+                pet: ch.pet.clone(),
                 hp: ch.hp,
                 max_hp: ch.max_hp,
                 mp: ch.mp,
@@ -502,8 +587,11 @@ fn merge_char_list_into_stash(parsed: &ParsedCharList, fallback_name: &str) {
     }
     let primary = parsed.chars.first();
     let vault_items = to_named(&parsed.vault_items);
+    let seasonal_vault_items = to_named(&parsed.seasonal_vault_items);
     let gift_items = to_named(&parsed.gift_items);
+    let seasonal_gift_items = to_named(&parsed.seasonal_gift_items);
     let potion_items = to_named(&parsed.potion_items);
+    let material_items = to_named(&parsed.material_items);
     let vault_total_slots = vault_items.len();
     let vault_free_slots = vault_items.iter().filter(|(id, _)| *id <= 0).count();
 
@@ -533,8 +621,13 @@ fn merge_char_list_into_stash(parsed: &ParsedCharList, fallback_name: &str) {
             vault_chests: Vec::new(),
             vault_chest_details: Vec::new(),
             vault_items,
+            seasonal_vault_items,
             gift_items,
+            seasonal_gift_items,
             potion_items,
+            material_items,
+            owned_skins: parsed.owned_skins.clone(),
+            pet_yard_type: parsed.pet_yard_type,
             characters: chars_map,
             free_inv_slots: primary.map(|c| c.inventory.iter().filter(|&&id| id <= 0).count() + c.backpack.iter().filter(|&&id| id <= 0).count()).unwrap_or(0),
             vault_free_slots,
@@ -562,7 +655,15 @@ pub fn sync_account_char_list(account_id: String) -> Result<String, String> {
         accounts[idx].fame = Some(first.fame);
     }
     let _ = save_accounts_internal(&accounts);
-    Ok(format!("Synced {} char(s) and {} vault slots", parsed.chars.len(), parsed.vault_items.len()))
+    Ok(format!(
+        "Synced {} char(s), {} vault slots, {} gifts, {} seasonal/spoils, {} potions, {} skins",
+        parsed.chars.len(),
+        parsed.vault_items.len(),
+        parsed.gift_items.iter().filter(|&&id| id > 0).count(),
+        parsed.seasonal_vault_items.iter().filter(|&&id| id > 0).count() + parsed.seasonal_gift_items.iter().filter(|&&id| id > 0).count(),
+        parsed.potion_items.iter().filter(|&&id| id > 0).count(),
+        parsed.owned_skins.len(),
+    ))
 }
 
 #[tauri::command]
@@ -635,13 +736,21 @@ mod tests {
             <Name>UndeadKilo</Name>
             <Stats><BestFame>5200</BestFame></Stats>
             <Vault><Chest>2750,2594,-1,-1,-1,-1,-1,-1</Chest></Vault>
+            <SeasonalVault><Chest>2751,-1,-1,-1,-1,-1,-1,-1</Chest></SeasonalVault>
             <Gifts>2750,2594</Gifts>
+            <TemporaryGifts>2752</TemporaryGifts>
             <Potions>2594</Potions>
+            <MaterialStorage><Chest>2753,-1,-1,-1,-1,-1,-1,-1</Chest></MaterialStorage>
+            <OwnedSkins>9001,9002</OwnedSkins>
+            <PetYardType>4</PetYardType>
           </Account>
           <Char id="42">
             <ObjectType>784</ObjectType>
             <Level>20</Level>
             <CurrentFame>1760</CurrentFame>
+            <Seasonal>True</Seasonal>
+            <Texture>9001</Texture>
+            <Pet name="Lil' Oryx" rarity="3" skin="32001" maxAbilityPower="90" ability1type="402" ability1power="90" ability2type="404" ability2power="88" ability3type="407" ability3power="76" />
             <MaxHitPoints>700</MaxHitPoints><HitPoints>700</HitPoints>
             <MaxMagicPoints>300</MaxMagicPoints><MagicPoints>300</MagicPoints>
             <Attack>50</Attack><Defense>25</Defense><Speed>55</Speed><Dexterity>55</Dexterity>
@@ -654,10 +763,18 @@ mod tests {
         assert_eq!(parsed.stars, 4);
         assert_eq!(parsed.chars.len(), 1);
         assert_eq!(parsed.chars[0].char_id, 42);
+        assert!(parsed.chars[0].seasonal);
+        assert_eq!(parsed.chars[0].skin_id, 9001);
+        assert_eq!(parsed.chars[0].pet.as_ref().map(|p| p.name.as_str()), Some("Lil' Oryx"));
         assert_eq!(parsed.chars[0].equipment, vec![2750, 2751, 2752, 2753]);
         assert_eq!(parsed.chars[0].inventory.len(), 8);
         assert_eq!(parsed.vault_items.len(), 8);
+        assert_eq!(parsed.seasonal_vault_items.len(), 8);
         assert_eq!(parsed.gift_items, vec![2750, 2594]);
+        assert_eq!(parsed.seasonal_gift_items, vec![2752]);
         assert_eq!(parsed.potion_items, vec![2594]);
+        assert_eq!(parsed.material_items.len(), 8);
+        assert_eq!(parsed.owned_skins, vec![9001, 9002]);
+        assert_eq!(parsed.pet_yard_type, 4);
     }
 }

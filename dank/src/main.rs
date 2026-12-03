@@ -403,6 +403,21 @@ impl Default for StashCacheFile {
     }
 }
 
+#[derive(Serialize, serde::Deserialize, Clone, Debug, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct StashPetInfo {
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub rarity: i32,
+    #[serde(default)]
+    pub skin_id: i32,
+    #[serde(default)]
+    pub max_ability_power: i32,
+    #[serde(default)]
+    pub abilities: Vec<(i32, i32)>,
+}
+
 #[derive(Serialize, serde::Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct StashCharacterEntry {
@@ -410,6 +425,12 @@ pub struct StashCharacterEntry {
     pub class_name: String,
     pub level: i32,
     pub fame: i32,
+    #[serde(default)]
+    pub seasonal: bool,
+    #[serde(default)]
+    pub skin_id: i32,
+    #[serde(default)]
+    pub pet: Option<StashPetInfo>,
     pub hp: i32,
     pub max_hp: i32,
     pub mp: i32,
@@ -461,9 +482,19 @@ pub struct StashAccountEntry {
     #[serde(default)]
     pub vault_items: Vec<(i32, String)>,
     #[serde(default)]
+    pub seasonal_vault_items: Vec<(i32, String)>,
+    #[serde(default)]
     pub gift_items: Vec<(i32, String)>,
     #[serde(default)]
+    pub seasonal_gift_items: Vec<(i32, String)>,
+    #[serde(default)]
     pub potion_items: Vec<(i32, String)>,
+    #[serde(default)]
+    pub material_items: Vec<(i32, String)>,
+    #[serde(default)]
+    pub owned_skins: Vec<i32>,
+    #[serde(default)]
+    pub pet_yard_type: i32,
     #[serde(default)]
     pub characters: std::collections::BTreeMap<i32, StashCharacterEntry>,
     #[serde(default)]
@@ -668,6 +699,7 @@ pub fn record_stash_snapshot(player: &packet_parser::PlayerState) {
     };
     let mut characters = prev_entry.map(|e| e.characters.clone()).unwrap_or_default();
     let char_key = player.char_id.max(0);
+    let prev_char = characters.get(&char_key).cloned();
     characters.insert(
         char_key,
         StashCharacterEntry {
@@ -675,6 +707,9 @@ pub fn record_stash_snapshot(player: &packet_parser::PlayerState) {
             class_name: player.class_name.clone(),
             level: player.level,
             fame: player.fame,
+            seasonal: prev_char.as_ref().map(|c| c.seasonal).unwrap_or(false),
+            skin_id: if player.skin > 0 { player.skin } else { prev_char.as_ref().map(|c| c.skin_id).unwrap_or(0) },
+            pet: prev_char.and_then(|c| c.pet),
             hp: player.hp,
             max_hp: player.max_hp,
             mp: player.mp,
@@ -720,8 +755,13 @@ pub fn record_stash_snapshot(player: &packet_parser::PlayerState) {
             vault_chests,
             vault_chest_details,
             vault_items,
+            seasonal_vault_items: prev_entry.map(|e| e.seasonal_vault_items.clone()).unwrap_or_default(),
             gift_items,
+            seasonal_gift_items: prev_entry.map(|e| e.seasonal_gift_items.clone()).unwrap_or_default(),
             potion_items,
+            material_items: prev_entry.map(|e| e.material_items.clone()).unwrap_or_default(),
+            owned_skins: prev_entry.map(|e| e.owned_skins.clone()).unwrap_or_default(),
+            pet_yard_type: prev_entry.map(|e| e.pet_yard_type).unwrap_or(0),
             characters,
             free_inv_slots,
             vault_free_slots,
@@ -2082,8 +2122,13 @@ mod tests {
             vault_chests: vec![],
             vault_chest_details: vec![],
             vault_items: vec![],
+            seasonal_vault_items: vec![],
             gift_items: vec![],
+            seasonal_gift_items: vec![],
             potion_items: vec![],
+            material_items: vec![],
+            owned_skins: vec![],
+            pet_yard_type: 0,
             characters: std::collections::BTreeMap::new(),
             free_inv_slots: 8,
             vault_free_slots: 0,
