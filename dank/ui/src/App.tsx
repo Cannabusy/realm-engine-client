@@ -649,7 +649,7 @@ function PortalCountdown({ seenAt, name, nowMs }: { seenAt: number; name: string
 }
 
 function HomeTab({
-  player, updater, accounts, gameData, portals, realmDeck,
+  player, updater, accounts, gameData, portals, realmDeck, marketDeals,
   callouts, autoTpEnabled, setAutoTpEnabled, autoTpFilter, setAutoTpFilter,
   selectedScript, scriptRunning, onRunScript, onStopScript, onOpenScripts,
   whiteBagCount, soulboundDmg, realmAlert, lootNotifs,
@@ -661,6 +661,7 @@ function HomeTab({
   gameData: GameData | null;
   portals: PortalInfo[];
   realmDeck: RealmDeckEntry[];
+  marketDeals: { seller: string; kind: string; text: string; ts: number }[];
   callouts: { caller: string; text: string; ts: number }[];
   autoTpEnabled: boolean;
   setAutoTpEnabled: (v: boolean) => void;
@@ -1064,6 +1065,30 @@ function HomeTab({
                       title={`Direct connect to ${r.serverIp}`}
                     >
                       Connect
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {marketDeals.length > 0 && (
+            <div className="card">
+              <div className="card-hdr">
+                <span className="card-label">NEXUS MARKET ({marketDeals.length})</span>
+                <span style={{ fontSize: 10.5, color: "var(--mute)" }}>WTS / WTB</span>
+              </div>
+              <div className="accounts-roster dank-scroll" style={{ maxHeight: 130 }}>
+                {marketDeals.map((d, idx) => (
+                  <div key={`${d.ts}-${idx}`} className="account-row" style={{ gap: 6 }}>
+                    <span className="account-label" style={{ color: d.kind === "WTS" ? "#4ade80" : "#60a5fa", minWidth: 68 }}>{d.seller}</span>
+                    <span style={{ fontSize: 11, color: "#d1d5db", flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={d.text}>{d.text}</span>
+                    <button
+                      className="btn-ghost-dank btn-xs"
+                      onClick={() => setCmdInput(`/tell ${d.seller} `)}
+                      title={`Whisper ${d.seller}`}
+                    >
+                      Tell
                     </button>
                   </div>
                 ))}
@@ -2962,6 +2987,7 @@ export default function App() {
   const [realmTimeline, setRealmTimeline] = useState<{ text: string; ts: number }[]>([]);
   const [tinkererPots, setTinkererPots] = useState<Record<string, number>>({});
   const [realmDeck, setRealmDeck] = useState<RealmDeckEntry[]>([]);
+  const [marketDeals, setMarketDeals] = useState<{ seller: string; kind: string; text: string; ts: number }[]>([]);
   const lastAutoTpRef = useRef<Record<string, number>>({});
   const [mapAutoProfile, setMapAutoProfile] = useState(() => localStorage.getItem("dank_map_auto_profile") === "1");
   const calledPortalsRef = useRef<Set<number>>(new Set());
@@ -3014,6 +3040,9 @@ export default function App() {
       if (ev.payload.isWhiteOrRed) {
         setWhiteBagCount((c) => c + 1);
         playSoftChime(1046);
+        setTimeout(() => playSoftChime(1318), 110);
+      } else {
+        playSoftChime(784);
       }
     });
     const u3 = listen<{ targetName: string; damage: number; isBoss: boolean; damaging?: boolean; berserk?: boolean }>("damage-sniffer-outgoing", (ev) => {
@@ -3044,6 +3073,9 @@ export default function App() {
     const u6 = listen<RealmDeckEntry[]>("realm-deck-update", (ev) => {
       setRealmDeck(ev.payload ?? []);
     });
+    const u7 = listen<{ seller: string; kind: string; text: string; ts: number }>("market-deal", (ev) => {
+      setMarketDeals((prev) => [ev.payload, ...prev].slice(0, 20));
+    });
     return () => {
       u1.then((fn) => fn());
       u2.then((fn) => fn());
@@ -3051,6 +3083,7 @@ export default function App() {
       u4.then((fn) => fn());
       u5.then((fn) => fn());
       u6.then((fn) => fn());
+      u7.then((fn) => fn());
     };
   }, []);
   const [updater, setUpdater] = useState<GameUpdaterState>(DEFAULT_UPDATER);
@@ -3463,6 +3496,7 @@ export default function App() {
                 gameData={gameData}
                 portals={portals}
                 realmDeck={realmDeck}
+                marketDeals={marketDeals}
                 callouts={callouts}
                 autoTpEnabled={autoTpEnabled}
                 setAutoTpEnabled={setAutoTpEnabled}

@@ -30,6 +30,14 @@
 5. **Plugin & Config Audit (Stages 0–6) & Learned-Statistics Profile Pipeline:**
    - Machine-generated census ([config_census.json](file:///C:/Users/canna/Desktop/Workspace/dank-realm/docs/audit/config_census.json)), automated findings ([AUDIT_REPORT.md](file:///C:/Users/canna/Desktop/Workspace/dank-realm/docs/audit/AUDIT_REPORT.md)), CI config linter (`tools/lint_config.mjs`), `cargo test` unit suite, and GitHub Actions CI (`.github/workflows/ci.yml`).
    - **Behavior Corpus & Deterministic Sampler (`behavior_profile.rs` + `tools/distill_profile.mjs`):** Schema-v1 JSONL recorder (`_ui_recordBehavior`, zero credentials), offline distribution distiller (`player_profiles/*.json`), sequence-mined `@dankrealm/sdk` flow generator, and `SeededSampler` (SplitMix64) for reproducible human-like timing.
-6. **Live-Capture / In-Game Verification Queue:**
+6. **Next-Month Top 6 & Core Reworks:**
+   - **A1 (DBM Boss Cadence Bars):** Observed boss attack/phase timers in HUD + predictive dodge pre-positioning before burst windows.
+   - **A2 (Sound-Tier Loot Attention):** PoE-style distinct audio/visual attention tiers for White/Red/Wishlist vs. stat-pot/tiered drops (shipped baseline two-tone chime).
+   - **A4 (Nexus Market Watcher):** Parse `WTS`/`WTB` chat in Nexus/Bazaar (shipped live `NEXUS MARKET` feed with 1-click `/tell`), paired with `A1` Item Value DB for deal arbitrage.
+   - **A5 (Wingman / Adaptive Assist Tier):** Configurable partial-assist mode (Auto-Nexus ON, Auto-Dodge on idle input, Aim Assist scaled by danger tier).
+   - **B4 (Cross-Session Observer RealmDeck):** Fleet/observer sessions share live realm closure & hero counts across realms.
+   - **D1 (Corpus Dodge Preference Calibration):** Calibrate candidate move preferences from observed human choices in `behavior_corpus/`.
+   - **Reworks:** Predicate composition in Flow Builder (`AND`/`OR` world gates), post-armor Effective DPS in `Damage Sniffer`, and weapon-archetype AI (`Staff`/`Wand`/`Bow`) in `Auto-Aim`.
+7. **Live-Capture / In-Game Verification Queue:**
    - **Show Full Map (`NoFog`)** (`MiniMapManager::MarkDiscovered` / `DPEKMAGGJCD`).
    - **Lost Halls Real-Pot Tracker**, **Vault Chest Auto-Organizer**, **`INVDROP` Auto-Drop Junk**, and **Dungeon Modifier / Daily Mission / Exaltation / Enchantment** live hooks.

@@ -1462,6 +1462,22 @@ fn process_server_events(
                             "ts": chrono_or_unix_ms()
                         }));
                     }
+                    let in_trade_hub = matches!(
+                        session.player.map_name.to_ascii_lowercase().as_str(),
+                        "nexus" | "cloth bazaar" | ""
+                    );
+                    if in_trade_hub {
+                        let has_wts = lower.split_whitespace().any(|w| w.trim_matches(|c: char| !c.is_alphanumeric()) == "wts");
+                        let has_wtb = lower.split_whitespace().any(|w| w.trim_matches(|c: char| !c.is_alphanumeric()) == "wtb");
+                        if has_wts || has_wtb {
+                            let _ = app.emit("market-deal", serde_json::json!({
+                                "seller": name,
+                                "kind": if has_wts { "WTS" } else { "WTB" },
+                                "text": text,
+                                "ts": chrono_or_unix_ms()
+                            }));
+                        }
+                    }
                 }
             }
             ParsedEvent::LootSwap(req) => {
