@@ -1,0 +1,8063 @@
+{
+  "generatedAt": "2026-12-03T10:22:04.743Z",
+  "counts": {
+    "totalTunables": 330,
+    "uiPlugins": 35,
+    "registryEntries": 35,
+    "uiSettings": 239,
+    "dllKeys": 193,
+    "proxyKeys": 132,
+    "sdkSafetyKeys": 3
+  },
+  "plugins": [
+    {
+      "id": "auto-aim",
+      "name": "Auto Aim",
+      "category": "Combat",
+      "implType": "dll",
+      "defaultEnabled": true,
+      "description": "Automatically aims at enemies using your weapon.",
+      "tier": "guided"
+    },
+    {
+      "id": "auto-shoot",
+      "name": "Auto Shoot",
+      "category": "Combat",
+      "implType": "dll",
+      "defaultEnabled": true,
+      "description": "Automatically fires your weapon while a valid target is acquired.",
+      "tier": "guided"
+    },
+    {
+      "id": "auto-dodge",
+      "name": "Auto Dodge",
+      "category": "Combat",
+      "implType": "dll",
+      "defaultEnabled": false,
+      "description": "Automatically dodges incoming projectiles using multiple algorithms.",
+      "tier": "guided"
+    },
+    {
+      "id": "auto-ability",
+      "name": "Auto Ability",
+      "category": "Combat",
+      "implType": "hybrid",
+      "defaultEnabled": false,
+      "description": "Automatically uses your ability with class-specific logic.",
+      "tier": "standard"
+    },
+    {
+      "id": "auto-nexus",
+      "name": "Auto Nexus",
+      "category": "Defense",
+      "implType": "hybrid",
+      "defaultEnabled": true,
+      "description": "Returns to nexus at low HP with burst detection.",
+      "tier": "guided"
+    },
+    {
+      "id": "hitless",
+      "name": "Hitless",
+      "category": "Defense",
+      "implType": "proxy",
+      "defaultEnabled": false,
+      "description": "Drops outbound bullet hit packets (AoE and ground damage still apply server-side).",
+      "tier": "expert"
+    },
+    {
+      "id": "auto-eat",
+      "name": "Auto Eat",
+      "category": "Defense",
+      "implType": "proxy",
+      "defaultEnabled": true,
+      "description": "Automatically consumes HP/MP potions from inventory, backpack, and all 3 quickslots.",
+      "tier": "guided"
+    },
+    {
+      "id": "anti-debuffs",
+      "name": "Anti-Debuffs",
+      "category": "Defense",
+      "implType": "proxy",
+      "defaultEnabled": true,
+      "description": "Blocks debuffs by suppressing hit packets and clearing effect bits.",
+      "tier": "guided"
+    },
+    {
+      "id": "auto-loot",
+      "name": "Auto Loot",
+      "category": "Utility",
+      "implType": "proxy",
+      "defaultEnabled": false,
+      "description": "Automatically loots matching bags & consumables.",
+      "tier": "guided"
+    },
+    {
+      "id": "collider",
+      "name": "Collider",
+      "category": "Movement",
+      "implType": "dll",
+      "defaultEnabled": false,
+      "description": "Shrink collision radius for tighter dodge movement.",
+      "tier": "expert"
+    },
+    {
+      "id": "noclip",
+      "name": "Wall NoClip",
+      "category": "Movement",
+      "implType": "dll",
+      "defaultEnabled": false,
+      "description": "Walk through walls with a 16s grace window (ensure tiles are rendered first).",
+      "tier": "expert"
+    },
+    {
+      "id": "speed-hack",
+      "name": "Speed / Slow",
+      "category": "Movement",
+      "implType": "dll",
+      "defaultEnabled": false,
+      "description": "Scale movement/time speed (< 1.0 for slow-walk micro-dodging, > 1.0 for speedhack).",
+      "tier": "standard"
+    },
+    {
+      "id": "safe-walk",
+      "name": "Safe Walk",
+      "category": "Movement",
+      "implType": "dll",
+      "defaultEnabled": false,
+      "description": "Treat damaging ground hazards (Lava, Evil Water, etc.) as impassable during dodge/navigation.",
+      "tier": "standard"
+    },
+    {
+      "id": "follow",
+      "name": "Auto Follow",
+      "category": "Movement",
+      "implType": "hybrid",
+      "defaultEnabled": false,
+      "description": "Follow a named player using the DLL A* navigator (or /follow <name> in chat).",
+      "tier": "standard"
+    },
+    {
+      "id": "teleport",
+      "name": "Teleport",
+      "category": "Movement",
+      "implType": "proxy",
+      "defaultEnabled": true,
+      "description": "Safe /tp, /tp!, and /pq teleportation with HP & fame-bonus guards.",
+      "tier": "standard"
+    },
+    {
+      "id": "camera-controls",
+      "name": "Camera",
+      "category": "Visual",
+      "implType": "dll",
+      "defaultEnabled": false,
+      "description": "Lock camera zoom, angle, and centering mode.",
+      "tier": "standard"
+    },
+    {
+      "id": "fps-setter",
+      "name": "FPS Cap",
+      "category": "Visual",
+      "implType": "dll",
+      "defaultEnabled": false,
+      "description": "Override game target framerate.",
+      "tier": "standard"
+    },
+    {
+      "id": "glow",
+      "name": "Glow",
+      "category": "Visual",
+      "implType": "proxy",
+      "defaultEnabled": false,
+      "description": "Custom player glow color via stat rewriting.",
+      "tier": "standard"
+    },
+    {
+      "id": "big-loot-bags",
+      "name": "Big Bags",
+      "category": "Visual",
+      "implType": "proxy",
+      "defaultEnabled": false,
+      "description": "Scale loot bag sprite sizes by bag tier.",
+      "tier": "standard"
+    },
+    {
+      "id": "endgame-callouts",
+      "name": "Callouts",
+      "category": "Visual",
+      "implType": "dll",
+      "defaultEnabled": false,
+      "description": "Highlight O3 Sanctuary Monuments, Leucoryx Counters, and Treasurer Gemsbok on screen.",
+      "tier": "standard"
+    },
+    {
+      "id": "aoe-danger",
+      "name": "AoE Danger",
+      "category": "Visual",
+      "implType": "dll",
+      "defaultEnabled": false,
+      "description": "Highlight damaging ground tiles and enemy AoE blast zones with countdown rings.",
+      "tier": "standard"
+    },
+    {
+      "id": "spoofing",
+      "name": "Spoofing",
+      "category": "Visual",
+      "implType": "proxy",
+      "defaultEnabled": false,
+      "description": "Override display name, stars, guild, skin, pet, cosmetics.",
+      "tier": "expert"
+    },
+    {
+      "id": "connect-tools",
+      "name": "Connect Tools",
+      "category": "Network",
+      "implType": "proxy",
+      "defaultEnabled": true,
+      "description": "Quick /con <server>, /goto <ip>, and IP-leak chat protection.",
+      "tier": "standard"
+    },
+    {
+      "id": "socket",
+      "name": "Lag Switch",
+      "category": "Network",
+      "implType": "dll",
+      "defaultEnabled": false,
+      "description": "Hold outbound packets with hotkey.",
+      "tier": "expert"
+    },
+    {
+      "id": "anti-lag",
+      "name": "Anti-Lag",
+      "category": "Network",
+      "implType": "proxy",
+      "defaultEnabled": false,
+      "description": "Hide other players, pets, particles, and visuals to reduce lag.",
+      "tier": "standard"
+    },
+    {
+      "id": "portal-tools",
+      "name": "Portal Tools",
+      "category": "Utility",
+      "implType": "proxy",
+      "defaultEnabled": false,
+      "description": "Big portal scaling, despawn timers, and rare portal auto-callouts.",
+      "tier": "standard"
+    },
+    {
+      "id": "dungeon-tp",
+      "name": "Dungeon TP",
+      "category": "Utility",
+      "implType": "proxy",
+      "defaultEnabled": false,
+      "description": "Automatically teleport to matching dungeon callouts in chat.",
+      "tier": "standard"
+    },
+    {
+      "id": "auto-recon",
+      "name": "Auto Recon",
+      "category": "Utility",
+      "implType": "proxy",
+      "defaultEnabled": false,
+      "description": "Automatically rejoin your last dungeon after Auto-Nexus (or use /recon).",
+      "tier": "standard"
+    },
+    {
+      "id": "trade-guard",
+      "name": "Trade Guard",
+      "category": "Utility",
+      "implType": "proxy",
+      "defaultEnabled": true,
+      "description": "Protects against rapid trade-offer swaps with a 1.5s accept cooldown (never auto-cancels).",
+      "tier": "standard"
+    },
+    {
+      "id": "chat-filter",
+      "name": "Chat Filter",
+      "category": "Utility",
+      "implType": "proxy",
+      "defaultEnabled": true,
+      "description": "Filter TEXT packets from server.",
+      "tier": "standard"
+    },
+    {
+      "id": "anti-afk",
+      "name": "Anti-AFK",
+      "category": "Utility",
+      "implType": "proxy",
+      "defaultEnabled": false,
+      "description": "Nudges your character slightly when idle to prevent server AFK kicks.",
+      "tier": "standard"
+    },
+    {
+      "id": "admin",
+      "name": "Admin",
+      "category": "Debug",
+      "implType": "dll",
+      "defaultEnabled": false,
+      "description": "Debug overlays, IL2CPP metadata dumping, and DLL management.",
+      "tier": "expert"
+    },
+    {
+      "id": "damage-sniffer",
+      "name": "DPS Meter",
+      "category": "Debug",
+      "implType": "proxy",
+      "defaultEnabled": false,
+      "description": "Log and analyze incoming/outgoing damage, Soulbound progress, and Boss HP% phases.",
+      "tier": "expert"
+    },
+    {
+      "id": "packet-logger",
+      "name": "Packet Log",
+      "category": "Debug",
+      "implType": "proxy",
+      "defaultEnabled": false,
+      "description": "Log all packets and unknown packet IDs for R&D.",
+      "tier": "expert"
+    },
+    {
+      "id": "ping-watcher",
+      "name": "Ping Watcher",
+      "category": "Debug",
+      "implType": "proxy",
+      "defaultEnabled": true,
+      "description": "Monitor live packet rate, DLL bridge status, and unresolved IL2CPP classes.",
+      "tier": "expert"
+    }
+  ],
+  "registryEntries": [
+    {
+      "id": "auto-aim",
+      "name": "Auto Aim",
+      "category": "Combat",
+      "layer": "dll",
+      "tier": "guided",
+      "defaultEnabled": true,
+      "description": "Automatically aims at enemies using your weapon."
+    },
+    {
+      "id": "auto-shoot",
+      "name": "Auto Shoot",
+      "category": "Combat",
+      "layer": "dll",
+      "tier": "guided",
+      "defaultEnabled": true,
+      "description": "Automatically fires your weapon while a valid target is acquired."
+    },
+    {
+      "id": "auto-dodge",
+      "name": "Auto Dodge",
+      "category": "Combat",
+      "layer": "dll",
+      "tier": "guided",
+      "defaultEnabled": false,
+      "description": "Automatically dodges incoming projectiles (Unified recommended)."
+    },
+    {
+      "id": "auto-ability",
+      "name": "Auto Ability",
+      "category": "Combat",
+      "layer": "hybrid",
+      "tier": "standard",
+      "defaultEnabled": false,
+      "description": "Automatically uses your ability with class-specific rules."
+    },
+    {
+      "id": "auto-nexus",
+      "name": "Auto Nexus",
+      "category": "Defense",
+      "layer": "hybrid",
+      "tier": "guided",
+      "defaultEnabled": true,
+      "description": "Returns to nexus at low HP with burst detection."
+    },
+    {
+      "id": "hitless",
+      "name": "Hitless",
+      "category": "Defense",
+      "layer": "proxy",
+      "tier": "expert",
+      "defaultEnabled": false,
+      "description": "Drops outbound bullet hit packets (AoE still applies)."
+    },
+    {
+      "id": "auto-eat",
+      "name": "Auto Eat",
+      "category": "Defense",
+      "layer": "proxy",
+      "tier": "guided",
+      "defaultEnabled": true,
+      "description": "Consumes HP/MP potions with Conditional JIT burst guard."
+    },
+    {
+      "id": "anti-debuffs",
+      "name": "Anti-Debuffs",
+      "category": "Defense",
+      "layer": "proxy",
+      "tier": "guided",
+      "defaultEnabled": true,
+      "description": "Clears debuff effect bits."
+    },
+    {
+      "id": "auto-loot",
+      "name": "Auto Loot",
+      "category": "Utility",
+      "layer": "proxy",
+      "tier": "guided",
+      "defaultEnabled": false,
+      "description": "Priority-ranked bag & stat-pot looting with rescue swap."
+    },
+    {
+      "id": "portal-tools",
+      "name": "Portal Tools",
+      "category": "Utility",
+      "layer": "proxy",
+      "tier": "standard",
+      "defaultEnabled": false,
+      "description": "Big portal scaling, despawn timers, and rare portal auto-call."
+    },
+    {
+      "id": "dungeon-tp",
+      "name": "Dungeon TP",
+      "category": "Utility",
+      "layer": "proxy",
+      "tier": "standard",
+      "defaultEnabled": false,
+      "description": "Automatically teleport to matching dungeon callouts."
+    },
+    {
+      "id": "auto-recon",
+      "name": "Auto Recon",
+      "category": "Utility",
+      "layer": "proxy",
+      "tier": "standard",
+      "defaultEnabled": false,
+      "description": "Automatically rejoin your last dungeon after Auto-Nexus."
+    },
+    {
+      "id": "trade-guard",
+      "name": "Trade Guard",
+      "category": "Utility",
+      "layer": "proxy",
+      "tier": "standard",
+      "defaultEnabled": true,
+      "description": "1.5s confirm cooldown on partner trade offer changes."
+    },
+    {
+      "id": "chat-filter",
+      "name": "Chat Filter",
+      "category": "Utility",
+      "layer": "proxy",
+      "tier": "standard",
+      "defaultEnabled": true,
+      "description": "Filter spam/ads from server TEXT packets."
+    },
+    {
+      "id": "anti-afk",
+      "name": "Anti-AFK",
+      "category": "Utility",
+      "layer": "proxy",
+      "tier": "standard",
+      "defaultEnabled": false,
+      "description": "Nudges your character slightly when idle."
+    },
+    {
+      "id": "collider",
+      "name": "Collider",
+      "category": "Movement",
+      "layer": "dll",
+      "tier": "expert",
+      "defaultEnabled": false,
+      "description": "Shrink collision radius for tighter dodge movement."
+    },
+    {
+      "id": "noclip",
+      "name": "Wall NoClip",
+      "category": "Movement",
+      "layer": "dll",
+      "tier": "expert",
+      "defaultEnabled": false,
+      "description": "Walk through rendered walls with 16s grace window."
+    },
+    {
+      "id": "speed-hack",
+      "name": "Speed / Slow",
+      "category": "Movement",
+      "layer": "dll",
+      "tier": "standard",
+      "defaultEnabled": false,
+      "description": "Scale movement speed or hold Shift to slow-walk."
+    },
+    {
+      "id": "safe-walk",
+      "name": "Safe Walk",
+      "category": "Movement",
+      "layer": "dll",
+      "tier": "standard",
+      "defaultEnabled": false,
+      "description": "Treat damaging ground hazards as impassable."
+    },
+    {
+      "id": "follow",
+      "name": "Auto Follow",
+      "category": "Movement",
+      "layer": "hybrid",
+      "tier": "standard",
+      "defaultEnabled": false,
+      "description": "Follow a named player with optional crowd fallback."
+    },
+    {
+      "id": "teleport",
+      "name": "Teleport",
+      "category": "Movement",
+      "layer": "proxy",
+      "tier": "standard",
+      "defaultEnabled": true,
+      "description": "Safe /tp, /tp!, and /pq with HP & fame-bonus guards."
+    },
+    {
+      "id": "camera-controls",
+      "name": "Camera",
+      "category": "Visual",
+      "layer": "dll",
+      "tier": "standard",
+      "defaultEnabled": false,
+      "description": "Lock camera zoom, angle, and centering."
+    },
+    {
+      "id": "fps-setter",
+      "name": "FPS Cap",
+      "category": "Visual",
+      "layer": "dll",
+      "tier": "standard",
+      "defaultEnabled": false,
+      "description": "Override game target framerate."
+    },
+    {
+      "id": "glow",
+      "name": "Glow",
+      "category": "Visual",
+      "layer": "proxy",
+      "tier": "standard",
+      "defaultEnabled": false,
+      "description": "Custom player glow color."
+    },
+    {
+      "id": "big-loot-bags",
+      "name": "Big Bags",
+      "category": "Visual",
+      "layer": "proxy",
+      "tier": "standard",
+      "defaultEnabled": false,
+      "description": "Scale loot bag sprites by tier."
+    },
+    {
+      "id": "endgame-callouts",
+      "name": "Callouts",
+      "category": "Visual",
+      "layer": "dll",
+      "tier": "standard",
+      "defaultEnabled": false,
+      "description": "Highlight Sanctuary Monuments, Counters, and Gemsbok."
+    },
+    {
+      "id": "aoe-danger",
+      "name": "AoE Danger",
+      "category": "Visual",
+      "layer": "dll",
+      "tier": "standard",
+      "defaultEnabled": false,
+      "description": "Highlight damaging tiles and AoE blast zones."
+    },
+    {
+      "id": "spoofing",
+      "name": "Spoofing",
+      "category": "Visual",
+      "layer": "proxy",
+      "tier": "expert",
+      "defaultEnabled": false,
+      "description": "Override display name, stars, guild, skin, and pet."
+    },
+    {
+      "id": "connect-tools",
+      "name": "Connect Tools",
+      "category": "Network",
+      "layer": "proxy",
+      "tier": "standard",
+      "defaultEnabled": true,
+      "description": "Quick /con, /goto, and IP-leak chat guard."
+    },
+    {
+      "id": "socket",
+      "name": "Lag Switch",
+      "category": "Network",
+      "layer": "dll",
+      "tier": "expert",
+      "defaultEnabled": false,
+      "description": "Hold outbound packets with hotkey."
+    },
+    {
+      "id": "anti-lag",
+      "name": "Anti-Lag",
+      "category": "Network",
+      "layer": "proxy",
+      "tier": "standard",
+      "defaultEnabled": false,
+      "description": "Hide allies, pets, and particles to boost FPS."
+    },
+    {
+      "id": "admin",
+      "name": "Admin",
+      "category": "Debug",
+      "layer": "dll",
+      "tier": "expert",
+      "defaultEnabled": false,
+      "description": "Debug overlays, metadata dump, and DLL management."
+    },
+    {
+      "id": "damage-sniffer",
+      "name": "DPS Meter",
+      "category": "Debug",
+      "layer": "proxy",
+      "tier": "expert",
+      "defaultEnabled": false,
+      "description": "Boss-split DPS, Soulbound progress, and HP% alerts."
+    },
+    {
+      "id": "packet-logger",
+      "name": "Packet Log",
+      "category": "Debug",
+      "layer": "proxy",
+      "tier": "expert",
+      "defaultEnabled": false,
+      "description": "Log packets and unknown packet IDs for R&D."
+    },
+    {
+      "id": "ping-watcher",
+      "name": "Ping Watcher",
+      "category": "Debug",
+      "layer": "proxy",
+      "tier": "expert",
+      "defaultEnabled": true,
+      "description": "Live packet rate, connection phase, and IL2CPP health."
+    }
+  ],
+  "sdkSafetyKeys": [
+    "guardHpPct",
+    "stopOnNexus",
+    "enforceSafeWalk"
+  ],
+  "sdkPluginCalls": [
+    {
+      "pluginId": "auto-dodge",
+      "key": "udodgeAutopilot"
+    },
+    {
+      "pluginId": "auto-dodge",
+      "key": "udodgeLockFollow"
+    }
+  ],
+  "tunables": [
+    {
+      "id": "_ui_abilityBuffRefresh",
+      "pluginId": "auto-ability",
+      "category": "Combat",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": "true",
+      "tier": "standard",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_abilityClassPreset",
+      "pluginId": "auto-ability",
+      "category": "Combat",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": "\"0\"",
+      "tier": "standard",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_abilityKey",
+      "pluginId": null,
+      "category": null,
+      "layer": "proxy",
+      "written_from": [],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": null,
+      "tier": "internal",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 0,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_abilityMundaneSafe",
+      "pluginId": "auto-ability",
+      "category": "Combat",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": "false",
+      "tier": "standard",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_abilityTargetMode",
+      "pluginId": "auto-ability",
+      "category": "Combat",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": "\"2\"",
+      "tier": "standard",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_allyPlayerSize",
+      "pluginId": "anti-lag",
+      "category": "Network",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": "100",
+      "tier": "standard",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": 0,
+      "max": 150,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_antiAfk",
+      "pluginId": null,
+      "category": null,
+      "layer": "proxy",
+      "written_from": [],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": null,
+      "tier": "internal",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 0,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_antiAfkIntervalSec",
+      "pluginId": "anti-afk",
+      "category": "Utility",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": "240",
+      "tier": "standard",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": 60,
+      "max": 600,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_antiLagEnabled",
+      "pluginId": null,
+      "category": null,
+      "layer": "proxy",
+      "written_from": [],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": null,
+      "tier": "internal",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 0,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_autoCallPortals",
+      "pluginId": "portal-tools",
+      "category": "Utility",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy(NO-OP)"
+      ],
+      "default": "false",
+      "tier": "standard",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": true,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": true,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_autoDrinkMpAfterQuiet",
+      "pluginId": "auto-ability",
+      "category": "Combat",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": "false",
+      "tier": "standard",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_autoEatCooldownMs",
+      "pluginId": "auto-eat",
+      "category": "Defense",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": "500",
+      "tier": "guided",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": true,
+      "has_warning": false,
+      "min": 150,
+      "max": 3000,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_autoEatEnabled",
+      "pluginId": null,
+      "category": null,
+      "layer": "proxy",
+      "written_from": [],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": null,
+      "tier": "internal",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 0,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_autoEatFromInventory",
+      "pluginId": "auto-eat",
+      "category": "Defense",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": "true",
+      "tier": "guided",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": true,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_autoEatFromQuickSlots",
+      "pluginId": "auto-eat",
+      "category": "Defense",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": "true",
+      "tier": "guided",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": true,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_autoEatHpEnabled",
+      "pluginId": "auto-eat",
+      "category": "Defense",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": "true",
+      "tier": "guided",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": true,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_autoEatHpPct",
+      "pluginId": "auto-eat",
+      "category": "Defense",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": "60",
+      "tier": "guided",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": true,
+      "has_warning": false,
+      "min": 5,
+      "max": 95,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_autoEatMpEnabled",
+      "pluginId": "auto-eat",
+      "category": "Defense",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": "false",
+      "tier": "guided",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": true,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_autoEatMpPct",
+      "pluginId": "auto-eat",
+      "category": "Defense",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": "25",
+      "tier": "guided",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": true,
+      "has_warning": false,
+      "min": 5,
+      "max": 95,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_autoEatPreEat",
+      "pluginId": "auto-eat",
+      "category": "Defense",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": "true",
+      "tier": "guided",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": true,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_autoEatSafeZonePause",
+      "pluginId": "auto-eat",
+      "category": "Defense",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": "true",
+      "tier": "guided",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": true,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_autoEatThirstySafe",
+      "pluginId": "auto-eat",
+      "category": "Defense",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": "false",
+      "tier": "guided",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": true,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_autoLootEnabled",
+      "pluginId": null,
+      "category": null,
+      "layer": "proxy",
+      "written_from": [],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": null,
+      "tier": "internal",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 0,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_autoReconnectOnNexus",
+      "pluginId": null,
+      "category": null,
+      "layer": "proxy",
+      "written_from": [],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": null,
+      "tier": "internal",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 0,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_autoTpFilter",
+      "pluginId": "dungeon-tp",
+      "category": "Utility",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy(NO-OP)"
+      ],
+      "default": "\"shatters",
+      "tier": "standard",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": true,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": true,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_bagScale",
+      "pluginId": "big-loot-bags",
+      "category": "Visual",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": "175",
+      "tier": "standard",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": 100,
+      "max": 300,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_bagScaleFilter",
+      "pluginId": "big-loot-bags",
+      "category": "Visual",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": "\"0\"",
+      "tier": "standard",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": true,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_bigLootBags",
+      "pluginId": null,
+      "category": null,
+      "layer": "proxy",
+      "written_from": [],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": null,
+      "tier": "internal",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 0,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_bigPortals",
+      "pluginId": "portal-tools",
+      "category": "Utility",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": "true",
+      "tier": "standard",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": true,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_blockAds",
+      "pluginId": "chat-filter",
+      "category": "Utility",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": "true",
+      "tier": "standard",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_blockIpLeak",
+      "pluginId": "connect-tools",
+      "category": "Network",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy(NO-OP)"
+      ],
+      "default": "true",
+      "tier": "standard",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": true,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": true,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_blockOryx",
+      "pluginId": "chat-filter",
+      "category": "Utility",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": "false",
+      "tier": "standard",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_blockServerMsg",
+      "pluginId": "chat-filter",
+      "category": "Utility",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": "false",
+      "tier": "standard",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_bootsOnGroundGuard",
+      "pluginId": "teleport",
+      "category": "Movement",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": "false",
+      "tier": "standard",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": true,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_bossPhaseAlerts",
+      "pluginId": "damage-sniffer",
+      "category": "Debug",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": "true",
+      "tier": "expert",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": true,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_burstGuard",
+      "pluginId": "auto-nexus",
+      "category": "Defense",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": "true",
+      "tier": "guided",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": true,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_capFps60",
+      "pluginId": "auto-dodge",
+      "category": "Combat",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy(NO-OP)"
+      ],
+      "default": "false",
+      "tier": "guided",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": true,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": true,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_chatFilterEnabled",
+      "pluginId": null,
+      "category": null,
+      "layer": "proxy",
+      "written_from": [],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": null,
+      "tier": "internal",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 0,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_crowdFollowFallback",
+      "pluginId": "follow",
+      "category": "Movement",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": "false",
+      "tier": "standard",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": true,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_customAbilityCooldownMs",
+      "pluginId": "auto-ability",
+      "category": "Combat",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": "1000",
+      "tier": "standard",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": 0,
+      "max": 10000,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_damageSnifferEnabled",
+      "pluginId": null,
+      "category": null,
+      "layer": "proxy",
+      "written_from": [],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": null,
+      "tier": "internal",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 0,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_defaultServer",
+      "pluginId": "connect-tools",
+      "category": "Network",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy(NO-OP)"
+      ],
+      "default": "\"0\"",
+      "tier": "standard",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": true,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": true,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_disableWhenAfk",
+      "pluginId": "auto-loot",
+      "category": "Utility",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy(NO-OP)"
+      ],
+      "default": "false",
+      "tier": "guided",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": true,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_displayedGuild",
+      "pluginId": "spoofing",
+      "category": "Visual",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": "\"\"",
+      "tier": "expert",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_displayedName",
+      "pluginId": "spoofing",
+      "category": "Visual",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": "\"Streamer\"",
+      "tier": "expert",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_displayedStars",
+      "pluginId": "spoofing",
+      "category": "Visual",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": "0",
+      "tier": "expert",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": 0,
+      "max": 90,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_dpsWindow",
+      "pluginId": "damage-sniffer",
+      "category": "Debug",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy(NO-OP)"
+      ],
+      "default": "10",
+      "tier": "expert",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": true,
+      "has_warning": false,
+      "min": 1,
+      "max": 60,
+      "ui_occurrences": 1,
+      "proxy_noop": true,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_enableGlow",
+      "pluginId": null,
+      "category": null,
+      "layer": "proxy",
+      "written_from": [],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": null,
+      "tier": "internal",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 0,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_forceAutoNexusHealth",
+      "pluginId": "auto-nexus",
+      "category": "Defense",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": "35",
+      "tier": "guided",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": true,
+      "has_warning": false,
+      "min": 5,
+      "max": 90,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_glowColor",
+      "pluginId": "glow",
+      "category": "Visual",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": "\"0\"",
+      "tier": "standard",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_healAllies",
+      "pluginId": "auto-ability",
+      "category": "Combat",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": "true",
+      "tier": "standard",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_hideOtherPlayers",
+      "pluginId": "anti-lag",
+      "category": "Network",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": "false",
+      "tier": "standard",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": true,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_holdSlowWalkEnabled",
+      "pluginId": "speed-hack",
+      "category": "Movement",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy(NO-OP)"
+      ],
+      "default": "false",
+      "tier": "standard",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": true,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": true,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_holdSlowWalkMult",
+      "pluginId": "speed-hack",
+      "category": "Movement",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy(NO-OP)"
+      ],
+      "default": "0.6",
+      "tier": "standard",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": true,
+      "has_warning": false,
+      "min": 0.25,
+      "max": 1,
+      "ui_occurrences": 1,
+      "proxy_noop": true,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_ignoreArmorBreak",
+      "pluginId": "anti-debuffs",
+      "category": "Defense",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": "false",
+      "tier": "guided",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_ignoreBleeding",
+      "pluginId": "anti-debuffs",
+      "category": "Defense",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": "false",
+      "tier": "guided",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_ignoreBlind",
+      "pluginId": "anti-debuffs",
+      "category": "Defense",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": "true",
+      "tier": "guided",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_ignoreConfused",
+      "pluginId": "anti-debuffs",
+      "category": "Defense",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": "true",
+      "tier": "guided",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_ignoreCubes",
+      "pluginId": "auto-ability",
+      "category": "Combat",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": "false",
+      "tier": "standard",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_ignoreCurse",
+      "pluginId": "anti-debuffs",
+      "category": "Defense",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": "false",
+      "tier": "guided",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_ignoreDarkness",
+      "pluginId": "anti-debuffs",
+      "category": "Defense",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": "true",
+      "tier": "guided",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_ignoreDazed",
+      "pluginId": "anti-debuffs",
+      "category": "Defense",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": "false",
+      "tier": "guided",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_ignoreDrunk",
+      "pluginId": "anti-debuffs",
+      "category": "Defense",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": "true",
+      "tier": "guided",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_ignoreExposed",
+      "pluginId": "anti-debuffs",
+      "category": "Defense",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": "false",
+      "tier": "guided",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_ignoreHallucinating",
+      "pluginId": "anti-debuffs",
+      "category": "Defense",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": "true",
+      "tier": "guided",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_ignoreParalyzed",
+      "pluginId": "anti-debuffs",
+      "category": "Defense",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": "false",
+      "tier": "guided",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_ignorePetStasis",
+      "pluginId": "anti-debuffs",
+      "category": "Defense",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": "false",
+      "tier": "guided",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_ignorePetrified",
+      "pluginId": "anti-debuffs",
+      "category": "Defense",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": "false",
+      "tier": "guided",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_ignoreQuiet",
+      "pluginId": "anti-debuffs",
+      "category": "Defense",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": "false",
+      "tier": "guided",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_ignoreSick",
+      "pluginId": "anti-debuffs",
+      "category": "Defense",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": "false",
+      "tier": "guided",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_ignoreSilence",
+      "pluginId": "anti-debuffs",
+      "category": "Defense",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": "false",
+      "tier": "guided",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_ignoreSlowed",
+      "pluginId": "anti-debuffs",
+      "category": "Defense",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": "false",
+      "tier": "guided",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_ignoreStunned",
+      "pluginId": "anti-debuffs",
+      "category": "Defense",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": "false",
+      "tier": "guided",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_ignoreUnstable",
+      "pluginId": "anti-debuffs",
+      "category": "Defense",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": "true",
+      "tier": "guided",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_ignoreWeak",
+      "pluginId": "anti-debuffs",
+      "category": "Defense",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": "false",
+      "tier": "guided",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_keepTelegraphEffects",
+      "pluginId": "anti-lag",
+      "category": "Network",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": "true",
+      "tier": "standard",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": true,
+      "has_warning": true,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_localPlayerSize",
+      "pluginId": "anti-lag",
+      "category": "Network",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": "100",
+      "tier": "standard",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": 20,
+      "max": 150,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_logClient",
+      "pluginId": "packet-logger",
+      "category": "Debug",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": "false",
+      "tier": "expert",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": true,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_logHits",
+      "pluginId": "damage-sniffer",
+      "category": "Debug",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": "false",
+      "tier": "expert",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": true,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_logServer",
+      "pluginId": "packet-logger",
+      "category": "Debug",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": "true",
+      "tier": "expert",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": true,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_lootBlacklist",
+      "pluginId": "auto-loot",
+      "category": "Utility",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": "\"\"",
+      "tier": "guided",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_lootEggs",
+      "pluginId": "auto-loot",
+      "category": "Utility",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": "false",
+      "tier": "guided",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_lootHpPots",
+      "pluginId": "auto-loot",
+      "category": "Utility",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": "true",
+      "tier": "guided",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_lootMarks",
+      "pluginId": "auto-loot",
+      "category": "Utility",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": "false",
+      "tier": "guided",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_lootMpPots",
+      "pluginId": "auto-loot",
+      "category": "Utility",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": "false",
+      "tier": "guided",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_lootStatPots",
+      "pluginId": "auto-loot",
+      "category": "Utility",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": "true",
+      "tier": "guided",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_lootSts",
+      "pluginId": "auto-loot",
+      "category": "Utility",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": "true",
+      "tier": "guided",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_lootUts",
+      "pluginId": "auto-loot",
+      "category": "Utility",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": "true",
+      "tier": "guided",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_lootWishlist",
+      "pluginId": "auto-loot",
+      "category": "Utility",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": "\"\"",
+      "tier": "guided",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_minAbilityTier",
+      "pluginId": "auto-loot",
+      "category": "Utility",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": "7",
+      "tier": "guided",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": 0,
+      "max": 7,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_minArmorTier",
+      "pluginId": "auto-loot",
+      "category": "Utility",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": "14",
+      "tier": "guided",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": 0,
+      "max": 15,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_minAutohealHpPct",
+      "pluginId": "auto-ability",
+      "category": "Combat",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": "80",
+      "tier": "standard",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": 10,
+      "max": 100,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_minEnemyGroupSize",
+      "pluginId": "auto-ability",
+      "category": "Combat",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": "0",
+      "tier": "standard",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": 0,
+      "max": 20,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_minEnemyHpPct",
+      "pluginId": "auto-ability",
+      "category": "Combat",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": "0",
+      "tier": "standard",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": 0,
+      "max": 100,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_minRingTier",
+      "pluginId": "auto-loot",
+      "category": "Utility",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": "7",
+      "tier": "guided",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": 0,
+      "max": 7,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_minStarsToShow",
+      "pluginId": "anti-lag",
+      "category": "Network",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": "0",
+      "tier": "standard",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": true,
+      "has_warning": false,
+      "min": 0,
+      "max": 85,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_minWeaponTier",
+      "pluginId": "auto-loot",
+      "category": "Utility",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": "14",
+      "tier": "guided",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": 0,
+      "max": 14,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_mysticOrbTargetSelf",
+      "pluginId": "auto-ability",
+      "category": "Combat",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": "false",
+      "tier": "standard",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_offsetPenetratingBlast",
+      "pluginId": "auto-ability",
+      "category": "Combat",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": "false",
+      "tier": "standard",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_onlyNeededStatPots",
+      "pluginId": "auto-loot",
+      "category": "Utility",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": "false",
+      "tier": "guided",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": true,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_overfillHpPots",
+      "pluginId": "auto-loot",
+      "category": "Utility",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": "false",
+      "tier": "guided",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_overfillMpPots",
+      "pluginId": "auto-loot",
+      "category": "Utility",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": "false",
+      "tier": "guided",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_packetDumpHex",
+      "pluginId": "packet-logger",
+      "category": "Debug",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": "false",
+      "tier": "expert",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": true,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_packetLoggerEnabled",
+      "pluginId": null,
+      "category": null,
+      "layer": "proxy",
+      "written_from": [],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": null,
+      "tier": "internal",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 0,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_petVisibility",
+      "pluginId": "anti-lag",
+      "category": "Network",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": "\"0\"",
+      "tier": "standard",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_portalScale",
+      "pluginId": "portal-tools",
+      "category": "Utility",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": "200",
+      "tier": "standard",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": 100,
+      "max": 350,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_publicDelay",
+      "pluginId": "auto-loot",
+      "category": "Utility",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": "false",
+      "tier": "guided",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_purpleGlow",
+      "pluginId": null,
+      "category": null,
+      "layer": "proxy",
+      "written_from": [],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": null,
+      "tier": "internal",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 0,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_qs1Key",
+      "pluginId": null,
+      "category": null,
+      "layer": "proxy",
+      "written_from": [],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": null,
+      "tier": "internal",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 0,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_qs2Key",
+      "pluginId": null,
+      "category": null,
+      "layer": "proxy",
+      "written_from": [],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": null,
+      "tier": "internal",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 0,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_qs3Key",
+      "pluginId": null,
+      "category": null,
+      "layer": "proxy",
+      "written_from": [],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": null,
+      "tier": "internal",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 0,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_rewriteOutbound",
+      "pluginId": null,
+      "category": null,
+      "layer": "proxy",
+      "written_from": [],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": null,
+      "tier": "internal",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 0,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_safeTpGuard",
+      "pluginId": "teleport",
+      "category": "Movement",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": "true",
+      "tier": "standard",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": true,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_safeZonePause",
+      "pluginId": "auto-ability",
+      "category": "Combat",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": "true",
+      "tier": "standard",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_selfNeedsTarget",
+      "pluginId": "auto-ability",
+      "category": "Combat",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": "true",
+      "tier": "standard",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_showAutoAbilityNotifs",
+      "pluginId": "auto-ability",
+      "category": "Combat",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": "false",
+      "tier": "standard",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_showGuildPlayers",
+      "pluginId": "anti-lag",
+      "category": "Network",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": "true",
+      "tier": "standard",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": true,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_showQuests",
+      "pluginId": "auto-loot",
+      "category": "Utility",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy(NO-OP)"
+      ],
+      "default": "false",
+      "tier": "guided",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": true,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_skipScenery",
+      "pluginId": "auto-ability",
+      "category": "Combat",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": "true",
+      "tier": "standard",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_spoofGuild",
+      "pluginId": "spoofing",
+      "category": "Visual",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": "false",
+      "tier": "expert",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_spoofName",
+      "pluginId": "spoofing",
+      "category": "Visual",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": "false",
+      "tier": "expert",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_spoofPlayerPosition",
+      "pluginId": null,
+      "category": null,
+      "layer": "proxy",
+      "written_from": [],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": null,
+      "tier": "internal",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 0,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_spoofStars",
+      "pluginId": "spoofing",
+      "category": "Visual",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": "false",
+      "tier": "expert",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_stackConsumables",
+      "pluginId": "auto-loot",
+      "category": "Utility",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": "true",
+      "tier": "guided",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_stripExpPopups",
+      "pluginId": "anti-lag",
+      "category": "Network",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": "false",
+      "tier": "standard",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_stripParticles",
+      "pluginId": "anti-lag",
+      "category": "Network",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": "true",
+      "tier": "standard",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_stripProjectileVisuals",
+      "pluginId": "anti-lag",
+      "category": "Network",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": "true",
+      "tier": "standard",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_suppressPlayerHit",
+      "pluginId": null,
+      "category": null,
+      "layer": "proxy",
+      "written_from": [],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": null,
+      "tier": "internal",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 0,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_tradeGuardEnabled",
+      "pluginId": null,
+      "category": null,
+      "layer": "proxy",
+      "written_from": [],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": null,
+      "tier": "internal",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 0,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_tradeGuardMs",
+      "pluginId": "trade-guard",
+      "category": "Utility",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": "1500",
+      "tier": "standard",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": true,
+      "has_warning": false,
+      "min": 500,
+      "max": 4000,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_walkToBagLoot",
+      "pluginId": "auto-loot",
+      "category": "Utility",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": "false",
+      "tier": "guided",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "_ui_walkToBagMaxDist",
+      "pluginId": "auto-loot",
+      "category": "Utility",
+      "layer": "proxy",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "Proxy"
+      ],
+      "default": "12",
+      "tier": "guided",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": 2,
+      "max": 30,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "aoeDangerOverlay",
+      "pluginId": null,
+      "category": null,
+      "layer": "dll",
+      "written_from": [],
+      "read_in": [
+        "DLL"
+      ],
+      "default": null,
+      "tier": "internal",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 0,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "autoAbilityEnabled",
+      "pluginId": null,
+      "category": null,
+      "layer": "dll",
+      "written_from": [],
+      "read_in": [
+        "DLL"
+      ],
+      "default": null,
+      "tier": "internal",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 0,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "autoAbilityMpPct",
+      "pluginId": "auto-ability",
+      "category": "Combat",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "25",
+      "tier": "standard",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": 0,
+      "max": 100,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "autoAbilityWizardMode",
+      "pluginId": "auto-ability",
+      "category": "Combat",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "false",
+      "tier": "standard",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "autoAimEnabled",
+      "pluginId": null,
+      "category": null,
+      "layer": "dll",
+      "written_from": [],
+      "read_in": [
+        "DLL"
+      ],
+      "default": null,
+      "tier": "internal",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 0,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "autoAimIgnoreCubes",
+      "pluginId": "auto-aim",
+      "category": "Combat",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "false",
+      "tier": "guided",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": true,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "autoAimIgnoreScenery",
+      "pluginId": "auto-aim",
+      "category": "Combat",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "true",
+      "tier": "guided",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": true,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "autoAimIgnoreWalls",
+      "pluginId": "auto-aim",
+      "category": "Combat",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "true",
+      "tier": "guided",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": true,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "autoAimMode",
+      "pluginId": "auto-aim",
+      "category": "Combat",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "\"2\"",
+      "tier": "guided",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": true,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "autoAimMouseBoundingEnabled",
+      "pluginId": "auto-aim",
+      "category": "Combat",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "true",
+      "tier": "expert",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": true,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "autoAimMouseBoundingRange",
+      "pluginId": "auto-aim",
+      "category": "Combat",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "4",
+      "tier": "expert",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": true,
+      "has_warning": false,
+      "min": 0.5,
+      "max": 25,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "autoAimPrioritizeBosses",
+      "pluginId": "auto-aim",
+      "category": "Combat",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "true",
+      "tier": "guided",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": true,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "autoAimRangeLeadBias",
+      "pluginId": "auto-aim",
+      "category": "Combat",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "1",
+      "tier": "expert",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": true,
+      "has_warning": false,
+      "min": 0,
+      "max": 5,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "autoAimShootInvulnerable",
+      "pluginId": "auto-aim",
+      "category": "Combat",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "false",
+      "tier": "guided",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": true,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "autoAimShootWhileStealthed",
+      "pluginId": "auto-aim",
+      "category": "Combat",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "true",
+      "tier": "guided",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": true,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "autoAimShowTargetOverlay",
+      "pluginId": "auto-aim",
+      "category": "Combat",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "true",
+      "tier": "guided",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": true,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "autoBreakWallsEnabled",
+      "pluginId": null,
+      "category": null,
+      "layer": "dll",
+      "written_from": [],
+      "read_in": [
+        "DLL"
+      ],
+      "default": null,
+      "tier": "internal",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 0,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "autoBreakWallsProbeTiles",
+      "pluginId": null,
+      "category": null,
+      "layer": "dll",
+      "written_from": [],
+      "read_in": [
+        "DLL"
+      ],
+      "default": null,
+      "tier": "internal",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 0,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "autoBreakWallsTimeoutMs",
+      "pluginId": null,
+      "category": null,
+      "layer": "dll",
+      "written_from": [],
+      "read_in": [
+        "DLL"
+      ],
+      "default": null,
+      "tier": "internal",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 0,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "autoDodgeHitboxPadding",
+      "pluginId": null,
+      "category": null,
+      "layer": "dll",
+      "written_from": [],
+      "read_in": [
+        "DLL"
+      ],
+      "default": null,
+      "tier": "internal",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 0,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "autoDodgeHorizonMs",
+      "pluginId": null,
+      "category": null,
+      "layer": "dll",
+      "written_from": [],
+      "read_in": [
+        "DLL"
+      ],
+      "default": null,
+      "tier": "internal",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 0,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "autoDodgeMode",
+      "pluginId": "auto-dodge",
+      "category": "Combat",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "\"7\"",
+      "tier": "guided",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": true,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "autoDodgeWallAvoid",
+      "pluginId": null,
+      "category": null,
+      "layer": "dll",
+      "written_from": [],
+      "read_in": [
+        "DLL"
+      ],
+      "default": null,
+      "tier": "internal",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 0,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "autoFireEnabled",
+      "pluginId": null,
+      "category": null,
+      "layer": "dll",
+      "written_from": [],
+      "read_in": [
+        "DLL"
+      ],
+      "default": null,
+      "tier": "internal",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 0,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "autoFireHotkey",
+      "pluginId": null,
+      "category": null,
+      "layer": "dll",
+      "written_from": [],
+      "read_in": [
+        "DLL"
+      ],
+      "default": null,
+      "tier": "internal",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 0,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "autoNexusDebugDraw",
+      "pluginId": "auto-nexus",
+      "category": "Defense",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "false",
+      "tier": "expert",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": true,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "autoNexusEnabled",
+      "pluginId": null,
+      "category": null,
+      "layer": "dll",
+      "written_from": [],
+      "read_in": [
+        "DLL"
+      ],
+      "default": null,
+      "tier": "internal",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 0,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "autoNexusPredictedTimeMs",
+      "pluginId": "auto-nexus",
+      "category": "Defense",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "250",
+      "tier": "expert",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": true,
+      "has_warning": false,
+      "min": 100,
+      "max": 400,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "autoNexusProjPredict",
+      "pluginId": "auto-nexus",
+      "category": "Defense",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "true",
+      "tier": "guided",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": true,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "autoNexusTilePredict",
+      "pluginId": "auto-nexus",
+      "category": "Defense",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "true",
+      "tier": "guided",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": true,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "bagLooterEnabled",
+      "pluginId": null,
+      "category": null,
+      "layer": "dll",
+      "written_from": [],
+      "read_in": [
+        "DLL"
+      ],
+      "default": null,
+      "tier": "internal",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 0,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "bagLooterMaxDist",
+      "pluginId": null,
+      "category": null,
+      "layer": "dll",
+      "written_from": [],
+      "read_in": [
+        "DLL"
+      ],
+      "default": null,
+      "tier": "internal",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 0,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "cameraAngleActive",
+      "pluginId": "camera-controls",
+      "category": "Visual",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "false",
+      "tier": "standard",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "cameraAngleValue",
+      "pluginId": "camera-controls",
+      "category": "Visual",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "0",
+      "tier": "standard",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "cameraCentered",
+      "pluginId": "camera-controls",
+      "category": "Visual",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "true",
+      "tier": "standard",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "cameraCenteringActive",
+      "pluginId": "camera-controls",
+      "category": "Visual",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "false",
+      "tier": "standard",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "cameraZoomActive",
+      "pluginId": "camera-controls",
+      "category": "Visual",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "false",
+      "tier": "standard",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "cameraZoomValue",
+      "pluginId": "camera-controls",
+      "category": "Visual",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "8",
+      "tier": "standard",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": 0.5,
+      "max": 20,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "clientClassType",
+      "pluginId": null,
+      "category": null,
+      "layer": "dll",
+      "written_from": [],
+      "read_in": [
+        "DLL"
+      ],
+      "default": null,
+      "tier": "internal",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 0,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "clientDefense",
+      "pluginId": null,
+      "category": null,
+      "layer": "dll",
+      "written_from": [],
+      "read_in": [
+        "DLL"
+      ],
+      "default": null,
+      "tier": "internal",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 0,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "clientSpeed",
+      "pluginId": null,
+      "category": null,
+      "layer": "dll",
+      "written_from": [],
+      "read_in": [
+        "DLL"
+      ],
+      "default": null,
+      "tier": "internal",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 0,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "colliderEnabled",
+      "pluginId": null,
+      "category": null,
+      "layer": "dll",
+      "written_from": [],
+      "read_in": [
+        "DLL"
+      ],
+      "default": null,
+      "tier": "internal",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 0,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "colliderMultiplier",
+      "pluginId": "collider",
+      "category": "Movement",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "0.5",
+      "tier": "expert",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": 0,
+      "max": 1,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "dodgeHitAversion",
+      "pluginId": null,
+      "category": null,
+      "layer": "dll",
+      "written_from": [],
+      "read_in": [
+        "DLL"
+      ],
+      "default": null,
+      "tier": "internal",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 0,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "dodgeHitScale",
+      "pluginId": "auto-dodge",
+      "category": "Combat",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "1",
+      "tier": "expert",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": 0.5,
+      "max": 2,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "dodgeIdleMinGain",
+      "pluginId": null,
+      "category": null,
+      "layer": "dll",
+      "written_from": [],
+      "read_in": [
+        "DLL"
+      ],
+      "default": null,
+      "tier": "internal",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 0,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "dodgeReplanOnSpawn",
+      "pluginId": null,
+      "category": null,
+      "layer": "dll",
+      "written_from": [],
+      "read_in": [
+        "DLL"
+      ],
+      "default": null,
+      "tier": "internal",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 0,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "dodgeStickiness",
+      "pluginId": null,
+      "category": null,
+      "layer": "dll",
+      "written_from": [],
+      "read_in": [
+        "DLL"
+      ],
+      "default": null,
+      "tier": "internal",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 0,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "dodgeStrategicBias",
+      "pluginId": null,
+      "category": null,
+      "layer": "dll",
+      "written_from": [],
+      "read_in": [
+        "DLL"
+      ],
+      "default": null,
+      "tier": "internal",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 0,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "dodgeStrategicNearWaypoint",
+      "pluginId": null,
+      "category": null,
+      "layer": "dll",
+      "written_from": [],
+      "read_in": [
+        "DLL"
+      ],
+      "default": null,
+      "tier": "internal",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 0,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "dodgeTightLeash",
+      "pluginId": null,
+      "category": null,
+      "layer": "dll",
+      "written_from": [],
+      "read_in": [
+        "DLL"
+      ],
+      "default": null,
+      "tier": "internal",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 0,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "dodgeWasdLookahead",
+      "pluginId": null,
+      "category": null,
+      "layer": "dll",
+      "written_from": [],
+      "read_in": [
+        "DLL"
+      ],
+      "default": null,
+      "tier": "internal",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 0,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "endgameOverlay",
+      "pluginId": null,
+      "category": null,
+      "layer": "dll",
+      "written_from": [],
+      "read_in": [
+        "DLL"
+      ],
+      "default": null,
+      "tier": "internal",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 0,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "enemyHiddenHelperTypes",
+      "pluginId": null,
+      "category": null,
+      "layer": "dll",
+      "written_from": [],
+      "read_in": [
+        "DLL"
+      ],
+      "default": null,
+      "tier": "internal",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 0,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "entranceOverrideEnabled",
+      "pluginId": "spoofing",
+      "category": "Visual",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "false",
+      "tier": "expert",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "entranceOverrideId",
+      "pluginId": "spoofing",
+      "category": "Visual",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "\"\"",
+      "tier": "expert",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "followEntityName",
+      "pluginId": "follow",
+      "category": "Movement",
+      "layer": "unknown",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [],
+      "default": "\"\"",
+      "tier": "standard",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": true,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "inSafeZone",
+      "pluginId": null,
+      "category": null,
+      "layer": "dll",
+      "written_from": [],
+      "read_in": [
+        "DLL"
+      ],
+      "default": null,
+      "tier": "internal",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 0,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "internalDumpMetadata",
+      "pluginId": "admin",
+      "category": "Debug",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": null,
+      "tier": "expert",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": true,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "internalUnloadDll",
+      "pluginId": "admin",
+      "category": "Debug",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": null,
+      "tier": "expert",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": true,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "killauraDriveAimEnabled",
+      "pluginId": null,
+      "category": null,
+      "layer": "dll",
+      "written_from": [],
+      "read_in": [
+        "DLL"
+      ],
+      "default": null,
+      "tier": "internal",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 0,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "killauraEnabled",
+      "pluginId": null,
+      "category": null,
+      "layer": "dll",
+      "written_from": [],
+      "read_in": [
+        "DLL"
+      ],
+      "default": null,
+      "tier": "internal",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 0,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "killauraMode",
+      "pluginId": null,
+      "category": null,
+      "layer": "dll",
+      "written_from": [],
+      "read_in": [
+        "DLL"
+      ],
+      "default": null,
+      "tier": "internal",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 0,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "killauraOverlayEnabled",
+      "pluginId": null,
+      "category": null,
+      "layer": "dll",
+      "written_from": [],
+      "read_in": [
+        "DLL"
+      ],
+      "default": null,
+      "tier": "internal",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 0,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "killauraRangeTiles",
+      "pluginId": null,
+      "category": null,
+      "layer": "dll",
+      "written_from": [],
+      "read_in": [
+        "DLL"
+      ],
+      "default": null,
+      "tier": "internal",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 0,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "killauraStandoffTiles",
+      "pluginId": null,
+      "category": null,
+      "layer": "dll",
+      "written_from": [],
+      "read_in": [
+        "DLL"
+      ],
+      "default": null,
+      "tier": "internal",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 0,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "navCollisionRule",
+      "pluginId": null,
+      "category": null,
+      "layer": "dll",
+      "written_from": [],
+      "read_in": [
+        "DLL"
+      ],
+      "default": null,
+      "tier": "internal",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 0,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "navMapInfo",
+      "pluginId": null,
+      "category": null,
+      "layer": "dll",
+      "written_from": [],
+      "read_in": [
+        "DLL"
+      ],
+      "default": null,
+      "tier": "internal",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 0,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "navNavigator",
+      "pluginId": null,
+      "category": null,
+      "layer": "dll",
+      "written_from": [],
+      "read_in": [
+        "DLL"
+      ],
+      "default": null,
+      "tier": "internal",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 0,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "overlayEnabled",
+      "pluginId": null,
+      "category": null,
+      "layer": "dll",
+      "written_from": [],
+      "read_in": [
+        "DLL"
+      ],
+      "default": null,
+      "tier": "internal",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 0,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "petSkinOverrideEnabled",
+      "pluginId": "spoofing",
+      "category": "Visual",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "false",
+      "tier": "expert",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "petSkinOverrideId",
+      "pluginId": "spoofing",
+      "category": "Visual",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "\"\"",
+      "tier": "expert",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "pjdodgeDebugOverlay",
+      "pluginId": "auto-dodge",
+      "category": "Combat",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "true",
+      "tier": "guided",
+      "hidden": false,
+      "mode_scoped": "PJDodge",
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "pjdodgeHitScale",
+      "pluginId": "auto-dodge",
+      "category": "Combat",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "1",
+      "tier": "expert",
+      "hidden": false,
+      "mode_scoped": "PJDodge",
+      "has_description": false,
+      "has_warning": false,
+      "min": 0.5,
+      "max": 1.5,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "pjdodgeHorizonMs",
+      "pluginId": "auto-dodge",
+      "category": "Combat",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "600",
+      "tier": "guided",
+      "hidden": false,
+      "mode_scoped": "PJDodge",
+      "has_description": false,
+      "has_warning": false,
+      "min": 300,
+      "max": 1200,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "pjdodgeLeadMs",
+      "pluginId": "auto-dodge",
+      "category": "Combat",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "40",
+      "tier": "expert",
+      "hidden": false,
+      "mode_scoped": "PJDodge",
+      "has_description": false,
+      "has_warning": false,
+      "min": 0,
+      "max": 150,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "pjdodgeLockFollow",
+      "pluginId": "auto-dodge",
+      "category": "Combat",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "false",
+      "tier": "expert",
+      "hidden": false,
+      "mode_scoped": "PJDodge",
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "pjdodgePredictionAccuracy",
+      "pluginId": null,
+      "category": null,
+      "layer": "dll",
+      "written_from": [],
+      "read_in": [
+        "DLL"
+      ],
+      "default": null,
+      "tier": "internal",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 0,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "pjdodgeSafeWalk",
+      "pluginId": null,
+      "category": null,
+      "layer": "dll",
+      "written_from": [],
+      "read_in": [
+        "DLL"
+      ],
+      "default": null,
+      "tier": "internal",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 0,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "pjdodgeSpeedScale",
+      "pluginId": "auto-dodge",
+      "category": "Combat",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "1",
+      "tier": "expert",
+      "hidden": false,
+      "mode_scoped": "PJDodge",
+      "has_description": false,
+      "has_warning": false,
+      "min": 0.5,
+      "max": 2,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "playerColliderSceneReset",
+      "pluginId": null,
+      "category": null,
+      "layer": "dll",
+      "written_from": [],
+      "read_in": [
+        "DLL"
+      ],
+      "default": null,
+      "tier": "internal",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 0,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "playerNoclipActive",
+      "pluginId": "noclip",
+      "category": "Movement",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "true",
+      "tier": "expert",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": true,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "playerNoclipEnabled",
+      "pluginId": null,
+      "category": null,
+      "layer": "dll",
+      "written_from": [],
+      "read_in": [
+        "DLL"
+      ],
+      "default": null,
+      "tier": "internal",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 0,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "playerNoclipHotkey",
+      "pluginId": null,
+      "category": null,
+      "layer": "dll",
+      "written_from": [],
+      "read_in": [
+        "DLL"
+      ],
+      "default": null,
+      "tier": "internal",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 0,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "pluginToggleHotkeys",
+      "pluginId": null,
+      "category": null,
+      "layer": "dll",
+      "written_from": [],
+      "read_in": [
+        "DLL"
+      ],
+      "default": null,
+      "tier": "internal",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 0,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "projectileNoclipEnabled",
+      "pluginId": "auto-aim",
+      "category": "Combat",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "false",
+      "tier": "guided",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": true,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "reppAvoidHazards",
+      "pluginId": "auto-dodge",
+      "category": "Combat",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "true",
+      "tier": "expert",
+      "hidden": false,
+      "mode_scoped": "RE++",
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "reppDangerWeight",
+      "pluginId": "auto-dodge",
+      "category": "Combat",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "2",
+      "tier": "guided",
+      "hidden": false,
+      "mode_scoped": "RE++",
+      "has_description": false,
+      "has_warning": false,
+      "min": 0,
+      "max": 5,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "reppDebugOverlay",
+      "pluginId": "auto-dodge",
+      "category": "Combat",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "true",
+      "tier": "guided",
+      "hidden": false,
+      "mode_scoped": "RE++",
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "reppFollowLantern",
+      "pluginId": "auto-dodge",
+      "category": "Combat",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "false",
+      "tier": "expert",
+      "hidden": false,
+      "mode_scoped": "RE++",
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "reppHitScale",
+      "pluginId": "auto-dodge",
+      "category": "Combat",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "1",
+      "tier": "expert",
+      "hidden": false,
+      "mode_scoped": "RE++",
+      "has_description": false,
+      "has_warning": false,
+      "min": 0.5,
+      "max": 2,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "reppMaxMoveTiles",
+      "pluginId": "auto-dodge",
+      "category": "Combat",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "1",
+      "tier": "guided",
+      "hidden": false,
+      "mode_scoped": "RE++",
+      "has_description": false,
+      "has_warning": false,
+      "min": 0.2,
+      "max": 4,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "reppMode",
+      "pluginId": "auto-dodge",
+      "category": "Combat",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "\"0\"",
+      "tier": "guided",
+      "hidden": false,
+      "mode_scoped": "RE++",
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "reppReactWindowMs",
+      "pluginId": "auto-dodge",
+      "category": "Combat",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "650",
+      "tier": "guided",
+      "hidden": false,
+      "mode_scoped": "RE++",
+      "has_description": false,
+      "has_warning": false,
+      "min": 100,
+      "max": 2500,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "reppStandOnType",
+      "pluginId": "auto-dodge",
+      "category": "Combat",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "0",
+      "tier": "expert",
+      "hidden": false,
+      "mode_scoped": "RE++",
+      "has_description": false,
+      "has_warning": false,
+      "min": 0,
+      "max": 65535,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "rolloutAvoidEnemies",
+      "pluginId": "auto-dodge",
+      "category": "Combat",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "true",
+      "tier": "expert",
+      "hidden": false,
+      "mode_scoped": "RE-Sim (Grid)",
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "rolloutCommitDwell",
+      "pluginId": null,
+      "category": null,
+      "layer": "dll",
+      "written_from": [],
+      "read_in": [
+        "DLL"
+      ],
+      "default": null,
+      "tier": "internal",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 0,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "rolloutDrawPath",
+      "pluginId": "auto-dodge",
+      "category": "Combat",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "true",
+      "tier": "expert",
+      "hidden": false,
+      "mode_scoped": "RE-Sim (Grid)",
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "rolloutHeadings",
+      "pluginId": "auto-dodge",
+      "category": "Combat",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "16",
+      "tier": "expert",
+      "hidden": false,
+      "mode_scoped": "RE-Sim (Grid)",
+      "has_description": false,
+      "has_warning": false,
+      "min": 4,
+      "max": 32,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "rolloutHitScale",
+      "pluginId": "auto-dodge",
+      "category": "Combat",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "1",
+      "tier": "expert",
+      "hidden": false,
+      "mode_scoped": "RE-Sim (Grid)",
+      "has_description": false,
+      "has_warning": false,
+      "min": 0.5,
+      "max": 2,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "rolloutHorizonTicks",
+      "pluginId": "auto-dodge",
+      "category": "Combat",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "60",
+      "tier": "guided",
+      "hidden": false,
+      "mode_scoped": "RE-Sim (Grid)",
+      "has_description": false,
+      "has_warning": false,
+      "min": 10,
+      "max": 120,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "rolloutIntentWeight",
+      "pluginId": "auto-dodge",
+      "category": "Combat",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "1",
+      "tier": "expert",
+      "hidden": false,
+      "mode_scoped": "RE-Sim (Grid)",
+      "has_description": false,
+      "has_warning": false,
+      "min": 0,
+      "max": 5,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "rolloutRebuildN",
+      "pluginId": "auto-dodge",
+      "category": "Combat",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "3",
+      "tier": "expert",
+      "hidden": false,
+      "mode_scoped": "RE-Sim (Grid)",
+      "has_description": false,
+      "has_warning": false,
+      "min": 1,
+      "max": 10,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "rolloutSampleStepMs",
+      "pluginId": "auto-dodge",
+      "category": "Combat",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "50",
+      "tier": "expert",
+      "hidden": false,
+      "mode_scoped": "RE-Sim (Grid)",
+      "has_description": false,
+      "has_warning": false,
+      "min": 10,
+      "max": 200,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "rolloutWasdYield",
+      "pluginId": "auto-dodge",
+      "category": "Combat",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "true",
+      "tier": "guided",
+      "hidden": false,
+      "mode_scoped": "RE-Sim (Grid)",
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "scriptCombatTargetId",
+      "pluginId": null,
+      "category": null,
+      "layer": "dll",
+      "written_from": [],
+      "read_in": [
+        "DLL"
+      ],
+      "default": null,
+      "tier": "internal",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 0,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "scriptEnemyLockId",
+      "pluginId": null,
+      "category": null,
+      "layer": "dll",
+      "written_from": [],
+      "read_in": [
+        "DLL"
+      ],
+      "default": null,
+      "tier": "internal",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 0,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "scriptMbcGroupGoal",
+      "pluginId": null,
+      "category": null,
+      "layer": "dll",
+      "written_from": [],
+      "read_in": [
+        "DLL"
+      ],
+      "default": null,
+      "tier": "internal",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 0,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "scriptNavigationGoal",
+      "pluginId": null,
+      "category": null,
+      "layer": "dll",
+      "written_from": [],
+      "read_in": [
+        "DLL"
+      ],
+      "default": null,
+      "tier": "internal",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 0,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "showPluginFloatingText",
+      "pluginId": "admin",
+      "category": "Debug",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "true",
+      "tier": "expert",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": true,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "skinOverrideEnabled",
+      "pluginId": "spoofing",
+      "category": "Visual",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "false",
+      "tier": "expert",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "skinOverrideId",
+      "pluginId": "spoofing",
+      "category": "Visual",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "\"\"",
+      "tier": "expert",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "socketHotkey",
+      "pluginId": "socket",
+      "category": "Network",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "\"V\"",
+      "tier": "expert",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "socketHotkeyActive",
+      "pluginId": "socket",
+      "category": "Network",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "false",
+      "tier": "expert",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "speedHackMult",
+      "pluginId": "speed-hack",
+      "category": "Movement",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "1.0",
+      "tier": "standard",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": true,
+      "has_warning": false,
+      "min": 0.25,
+      "max": 2,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "targetFrameRate",
+      "pluginId": "fps-setter",
+      "category": "Visual",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "-1",
+      "tier": "standard",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": -1,
+      "max": 300,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "titleOverrideEnabled",
+      "pluginId": "spoofing",
+      "category": "Visual",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "false",
+      "tier": "expert",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "titleOverrideId",
+      "pluginId": "spoofing",
+      "category": "Visual",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "\"\"",
+      "tier": "expert",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "titleOverrideSlot",
+      "pluginId": null,
+      "category": null,
+      "layer": "dll",
+      "written_from": [],
+      "read_in": [
+        "DLL"
+      ],
+      "default": null,
+      "tier": "internal",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 0,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "udodgeAoePacket",
+      "pluginId": "auto-dodge",
+      "category": "Combat",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "true",
+      "tier": "expert",
+      "hidden": false,
+      "mode_scoped": "Unified (RE++ x PJDodge)",
+      "has_description": true,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "udodgeAutopilot",
+      "pluginId": "auto-dodge",
+      "category": "Combat",
+      "layer": "dll",
+      "written_from": [
+        "UI",
+        "SDK"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "false",
+      "tier": "expert",
+      "hidden": false,
+      "mode_scoped": "Unified (RE++ x PJDodge)",
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "udodgeDebugOverlay",
+      "pluginId": "auto-dodge",
+      "category": "Combat",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "false",
+      "tier": "guided",
+      "hidden": false,
+      "mode_scoped": "Unified (RE++ x PJDodge)",
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "udodgeDrawPath",
+      "pluginId": "auto-dodge",
+      "category": "Combat",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "true",
+      "tier": "expert",
+      "hidden": false,
+      "mode_scoped": "Unified (RE++ x PJDodge)",
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "udodgeEnemyStandoff",
+      "pluginId": "auto-dodge",
+      "category": "Combat",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "1",
+      "tier": "expert",
+      "hidden": false,
+      "mode_scoped": "Unified (RE++ x PJDodge)",
+      "has_description": false,
+      "has_warning": false,
+      "min": 0,
+      "max": 5,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "udodgeFallbackSidestep",
+      "pluginId": "auto-dodge",
+      "category": "Combat",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "true",
+      "tier": "expert",
+      "hidden": false,
+      "mode_scoped": "Unified (RE++ x PJDodge)",
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "udodgeFieldEscape",
+      "pluginId": "auto-dodge",
+      "category": "Combat",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "true",
+      "tier": "expert",
+      "hidden": false,
+      "mode_scoped": "Unified (RE++ x PJDodge)",
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "udodgeFollowLantern",
+      "pluginId": "auto-dodge",
+      "category": "Combat",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "false",
+      "tier": "expert",
+      "hidden": false,
+      "mode_scoped": "Unified (RE++ x PJDodge)",
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "udodgeFrameBudget",
+      "pluginId": null,
+      "category": null,
+      "layer": "dll",
+      "written_from": [],
+      "read_in": [
+        "DLL"
+      ],
+      "default": null,
+      "tier": "internal",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 0,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "udodgeHitScale",
+      "pluginId": "auto-dodge",
+      "category": "Combat",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "1",
+      "tier": "expert",
+      "hidden": false,
+      "mode_scoped": "Unified (RE++ x PJDodge)",
+      "has_description": false,
+      "has_warning": false,
+      "min": 0.5,
+      "max": 1.5,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "udodgeLaneTiles",
+      "pluginId": "auto-dodge",
+      "category": "Combat",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "12",
+      "tier": "guided",
+      "hidden": false,
+      "mode_scoped": "Unified (RE++ x PJDodge)",
+      "has_description": false,
+      "has_warning": false,
+      "min": 2,
+      "max": 16,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "udodgeLockFollow",
+      "pluginId": "auto-dodge",
+      "category": "Combat",
+      "layer": "dll",
+      "written_from": [
+        "UI",
+        "SDK"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "false",
+      "tier": "expert",
+      "hidden": false,
+      "mode_scoped": "Unified (RE++ x PJDodge)",
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "udodgeMoveEnvelope",
+      "pluginId": null,
+      "category": null,
+      "layer": "dll",
+      "written_from": [],
+      "read_in": [
+        "DLL"
+      ],
+      "default": null,
+      "tier": "internal",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 0,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "udodgeMoveEnvelopeArmed",
+      "pluginId": null,
+      "category": null,
+      "layer": "dll",
+      "written_from": [],
+      "read_in": [
+        "DLL"
+      ],
+      "default": null,
+      "tier": "internal",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 0,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "udodgeOrbitRange",
+      "pluginId": "auto-dodge",
+      "category": "Combat",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "0",
+      "tier": "expert",
+      "hidden": false,
+      "mode_scoped": "Unified (RE++ x PJDodge)",
+      "has_description": false,
+      "has_warning": false,
+      "min": 0,
+      "max": 16,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "udodgePacketShot",
+      "pluginId": "auto-dodge",
+      "category": "Combat",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "true",
+      "tier": "expert",
+      "hidden": false,
+      "mode_scoped": "Unified (RE++ x PJDodge)",
+      "has_description": true,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "udodgePlanRadius",
+      "pluginId": null,
+      "category": null,
+      "layer": "dll",
+      "written_from": [],
+      "read_in": [
+        "DLL"
+      ],
+      "default": null,
+      "tier": "internal",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 0,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "udodgePlanner",
+      "pluginId": null,
+      "category": null,
+      "layer": "dll",
+      "written_from": [],
+      "read_in": [
+        "DLL"
+      ],
+      "default": null,
+      "tier": "internal",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 0,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "udodgeReactMargin",
+      "pluginId": "auto-dodge",
+      "category": "Combat",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "0.6",
+      "tier": "guided",
+      "hidden": false,
+      "mode_scoped": "Unified (RE++ x PJDodge)",
+      "has_description": false,
+      "has_warning": false,
+      "min": 0.05,
+      "max": 2,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "udodgeRouteCommit",
+      "pluginId": null,
+      "category": null,
+      "layer": "dll",
+      "written_from": [],
+      "read_in": [
+        "DLL"
+      ],
+      "default": null,
+      "tier": "internal",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 0,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "udodgeSafeWalk",
+      "pluginId": null,
+      "category": null,
+      "layer": "dll",
+      "written_from": [],
+      "read_in": [
+        "DLL"
+      ],
+      "default": null,
+      "tier": "internal",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 0,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "udodgeServerAnchorValid",
+      "pluginId": null,
+      "category": null,
+      "layer": "dll",
+      "written_from": [],
+      "read_in": [
+        "DLL"
+      ],
+      "default": null,
+      "tier": "internal",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 0,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "udodgeServerAnchorX",
+      "pluginId": null,
+      "category": null,
+      "layer": "dll",
+      "written_from": [],
+      "read_in": [
+        "DLL"
+      ],
+      "default": null,
+      "tier": "internal",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 0,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "udodgeServerAnchorY",
+      "pluginId": null,
+      "category": null,
+      "layer": "dll",
+      "written_from": [],
+      "read_in": [
+        "DLL"
+      ],
+      "default": null,
+      "tier": "internal",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 0,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "udodgeServerPositionError",
+      "pluginId": null,
+      "category": null,
+      "layer": "dll",
+      "written_from": [],
+      "read_in": [
+        "DLL"
+      ],
+      "default": null,
+      "tier": "internal",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 0,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "udodgeSpeedScale",
+      "pluginId": null,
+      "category": null,
+      "layer": "dll",
+      "written_from": [],
+      "read_in": [
+        "DLL"
+      ],
+      "default": null,
+      "tier": "internal",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 0,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "udodgeStandOnType",
+      "pluginId": null,
+      "category": null,
+      "layer": "dll",
+      "written_from": [],
+      "read_in": [
+        "DLL"
+      ],
+      "default": null,
+      "tier": "internal",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 0,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "udodgeStepTiles",
+      "pluginId": "auto-dodge",
+      "category": "Combat",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "0",
+      "tier": "expert",
+      "hidden": false,
+      "mode_scoped": "Unified (RE++ x PJDodge)",
+      "has_description": false,
+      "has_warning": false,
+      "min": 0,
+      "max": 3,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "useSlotTargeted",
+      "pluginId": null,
+      "category": null,
+      "layer": "dll",
+      "written_from": [],
+      "read_in": [
+        "DLL"
+      ],
+      "default": null,
+      "tier": "internal",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 0,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "walkTargetActive",
+      "pluginId": null,
+      "category": null,
+      "layer": "dll",
+      "written_from": [],
+      "read_in": [
+        "DLL"
+      ],
+      "default": null,
+      "tier": "internal",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 0,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "walkTargetX",
+      "pluginId": null,
+      "category": null,
+      "layer": "dll",
+      "written_from": [],
+      "read_in": [
+        "DLL"
+      ],
+      "default": null,
+      "tier": "internal",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 0,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "walkTargetY",
+      "pluginId": null,
+      "category": null,
+      "layer": "dll",
+      "written_from": [],
+      "read_in": [
+        "DLL"
+      ],
+      "default": null,
+      "tier": "internal",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 0,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "xdodgeArbiter",
+      "pluginId": "auto-dodge",
+      "category": "Combat",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "true",
+      "tier": "expert",
+      "hidden": false,
+      "mode_scoped": "RE-Plus",
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "xdodgeAstar",
+      "pluginId": "auto-dodge",
+      "category": "Combat",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "true",
+      "tier": "expert",
+      "hidden": false,
+      "mode_scoped": "RE-Plus",
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "xdodgeAutoLock",
+      "pluginId": "auto-dodge",
+      "category": "Combat",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "\"0\"",
+      "tier": "expert",
+      "hidden": false,
+      "mode_scoped": "RE-Plus",
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "xdodgeAvoidEnemies",
+      "pluginId": "auto-dodge",
+      "category": "Combat",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "true",
+      "tier": "expert",
+      "hidden": false,
+      "mode_scoped": "RE-Plus",
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "xdodgeBfsBias",
+      "pluginId": "auto-dodge",
+      "category": "Combat",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "0.5",
+      "tier": "expert",
+      "hidden": false,
+      "mode_scoped": "RE-Plus",
+      "has_description": false,
+      "has_warning": false,
+      "min": 0,
+      "max": 2,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "xdodgeCatalog",
+      "pluginId": "auto-dodge",
+      "category": "Combat",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "true",
+      "tier": "expert",
+      "hidden": false,
+      "mode_scoped": "RE-Plus",
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "xdodgeCcd",
+      "pluginId": "auto-dodge",
+      "category": "Combat",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "true",
+      "tier": "expert",
+      "hidden": false,
+      "mode_scoped": "RE-Plus",
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "xdodgeCcdPad",
+      "pluginId": "auto-dodge",
+      "category": "Combat",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "0.1",
+      "tier": "expert",
+      "hidden": false,
+      "mode_scoped": "RE-Plus",
+      "has_description": false,
+      "has_warning": false,
+      "min": 0,
+      "max": 1,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "xdodgeDangerPenalty",
+      "pluginId": "auto-dodge",
+      "category": "Combat",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "2",
+      "tier": "guided",
+      "hidden": false,
+      "mode_scoped": "RE-Plus",
+      "has_description": false,
+      "has_warning": false,
+      "min": 0,
+      "max": 5,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "xdodgeDebugPredLongMs",
+      "pluginId": "admin",
+      "category": "Debug",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "250",
+      "tier": "expert",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": true,
+      "has_warning": false,
+      "min": 50,
+      "max": 2000,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "xdodgeDrawPath",
+      "pluginId": "auto-dodge",
+      "category": "Combat",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "true",
+      "tier": "expert",
+      "hidden": false,
+      "mode_scoped": "RE-Plus",
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "xdodgeDrawProjPred",
+      "pluginId": "admin",
+      "category": "Debug",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "true",
+      "tier": "expert",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": true,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "xdodgeFutureHorizon",
+      "pluginId": "auto-dodge",
+      "category": "Combat",
+      "layer": "unknown",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [],
+      "default": "2500",
+      "tier": "expert",
+      "hidden": false,
+      "mode_scoped": "RE-Plus",
+      "has_description": false,
+      "has_warning": false,
+      "min": 500,
+      "max": 5000,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "xdodgeFutureSample",
+      "pluginId": "auto-dodge",
+      "category": "Combat",
+      "layer": "unknown",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [],
+      "default": "\"1\"",
+      "tier": "expert",
+      "hidden": false,
+      "mode_scoped": "RE-Plus",
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "xdodgeFutureStride",
+      "pluginId": "auto-dodge",
+      "category": "Combat",
+      "layer": "unknown",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [],
+      "default": "50",
+      "tier": "expert",
+      "hidden": false,
+      "mode_scoped": "RE-Plus",
+      "has_description": false,
+      "has_warning": false,
+      "min": 8,
+      "max": 200,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "xdodgeGoalSticky",
+      "pluginId": "auto-dodge",
+      "category": "Combat",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "true",
+      "tier": "expert",
+      "hidden": false,
+      "mode_scoped": "RE-Plus",
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "xdodgeHitScale",
+      "pluginId": "auto-dodge",
+      "category": "Combat",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "1",
+      "tier": "expert",
+      "hidden": false,
+      "mode_scoped": "RE-Plus",
+      "has_description": false,
+      "has_warning": false,
+      "min": 0.5,
+      "max": 2,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "xdodgeLateralPref",
+      "pluginId": "auto-dodge",
+      "category": "Combat",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "0.5",
+      "tier": "expert",
+      "hidden": false,
+      "mode_scoped": "RE-Plus",
+      "has_description": false,
+      "has_warning": false,
+      "min": 0,
+      "max": 2,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "xdodgeLockFollow",
+      "pluginId": "auto-dodge",
+      "category": "Combat",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "false",
+      "tier": "expert",
+      "hidden": false,
+      "mode_scoped": "RE-Plus",
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "xdodgeLosGoal",
+      "pluginId": "auto-dodge",
+      "category": "Combat",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "true",
+      "tier": "expert",
+      "hidden": false,
+      "mode_scoped": "RE-Plus",
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "xdodgeNotifyHit",
+      "pluginId": null,
+      "category": null,
+      "layer": "dll",
+      "written_from": [],
+      "read_in": [
+        "DLL"
+      ],
+      "default": null,
+      "tier": "internal",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 0,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "xdodgePerpBias",
+      "pluginId": "auto-dodge",
+      "category": "Combat",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "0.3",
+      "tier": "expert",
+      "hidden": false,
+      "mode_scoped": "RE-Plus",
+      "has_description": false,
+      "has_warning": false,
+      "min": 0,
+      "max": 2,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "xdodgePlanStepMs",
+      "pluginId": "auto-dodge",
+      "category": "Combat",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "50",
+      "tier": "expert",
+      "hidden": false,
+      "mode_scoped": "RE-Plus",
+      "has_description": false,
+      "has_warning": false,
+      "min": 10,
+      "max": 200,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "xdodgeRebuildN",
+      "pluginId": "auto-dodge",
+      "category": "Combat",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "3",
+      "tier": "expert",
+      "hidden": false,
+      "mode_scoped": "RE-Plus",
+      "has_description": false,
+      "has_warning": false,
+      "min": 1,
+      "max": 10,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "xdodgeSearchRadius",
+      "pluginId": null,
+      "category": null,
+      "layer": "dll",
+      "written_from": [],
+      "read_in": [
+        "DLL"
+      ],
+      "default": null,
+      "tier": "internal",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 0,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "xdodgeSmartGoal",
+      "pluginId": "auto-dodge",
+      "category": "Combat",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "true",
+      "tier": "expert",
+      "hidden": false,
+      "mode_scoped": "RE-Plus",
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "xdodgeSpeedMatch",
+      "pluginId": "auto-dodge",
+      "category": "Combat",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "false",
+      "tier": "expert",
+      "hidden": false,
+      "mode_scoped": "RE-Plus",
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "xdodgeStayPenalty",
+      "pluginId": "auto-dodge",
+      "category": "Combat",
+      "layer": "unknown",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [],
+      "default": "0.5",
+      "tier": "expert",
+      "hidden": false,
+      "mode_scoped": "RE-Plus",
+      "has_description": false,
+      "has_warning": false,
+      "min": 0,
+      "max": 2,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "xdodgeWalkCache",
+      "pluginId": "auto-dodge",
+      "category": "Combat",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "true",
+      "tier": "expert",
+      "hidden": false,
+      "mode_scoped": "RE-Plus",
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "xdodgeWallAvoid",
+      "pluginId": "auto-dodge",
+      "category": "Combat",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "0.5",
+      "tier": "expert",
+      "hidden": false,
+      "mode_scoped": "RE-Plus",
+      "has_description": false,
+      "has_warning": false,
+      "min": 0,
+      "max": 2,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "xdodgeWasdYield",
+      "pluginId": "auto-dodge",
+      "category": "Combat",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "true",
+      "tier": "guided",
+      "hidden": false,
+      "mode_scoped": "RE-Plus",
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "xdodgeWeighting",
+      "pluginId": "auto-dodge",
+      "category": "Combat",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "true",
+      "tier": "expert",
+      "hidden": false,
+      "mode_scoped": "RE-Plus",
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "zdodgeBackpedalPenalty",
+      "pluginId": "auto-dodge",
+      "category": "Combat",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "3",
+      "tier": "expert",
+      "hidden": false,
+      "mode_scoped": "zDodge",
+      "has_description": false,
+      "has_warning": false,
+      "min": 0,
+      "max": 10,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "zdodgeCandidateOverlay",
+      "pluginId": null,
+      "category": null,
+      "layer": "dll",
+      "written_from": [],
+      "read_in": [
+        "DLL"
+      ],
+      "default": null,
+      "tier": "internal",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 0,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "zdodgeClearanceTiles",
+      "pluginId": "auto-dodge",
+      "category": "Combat",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "1",
+      "tier": "expert",
+      "hidden": false,
+      "mode_scoped": "zDodge",
+      "has_description": false,
+      "has_warning": false,
+      "min": 0,
+      "max": 5,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "zdodgeClearanceWeight",
+      "pluginId": "auto-dodge",
+      "category": "Combat",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "1",
+      "tier": "expert",
+      "hidden": false,
+      "mode_scoped": "zDodge",
+      "has_description": false,
+      "has_warning": false,
+      "min": 0,
+      "max": 5,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "zdodgeDamageThresholdPct",
+      "pluginId": "auto-dodge",
+      "category": "Combat",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "5",
+      "tier": "expert",
+      "hidden": false,
+      "mode_scoped": "zDodge",
+      "has_description": false,
+      "has_warning": false,
+      "min": 0,
+      "max": 100,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "zdodgeDebugOverlay",
+      "pluginId": "auto-dodge",
+      "category": "Combat",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "true",
+      "tier": "guided",
+      "hidden": false,
+      "mode_scoped": "zDodge",
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "zdodgeEnemyAvoidanceRadius",
+      "pluginId": "auto-dodge",
+      "category": "Combat",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "2",
+      "tier": "expert",
+      "hidden": false,
+      "mode_scoped": "zDodge",
+      "has_description": false,
+      "has_warning": false,
+      "min": 0,
+      "max": 3,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "zdodgeIntentWeight",
+      "pluginId": "auto-dodge",
+      "category": "Combat",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "2.5",
+      "tier": "expert",
+      "hidden": false,
+      "mode_scoped": "zDodge",
+      "has_description": false,
+      "has_warning": false,
+      "min": 0,
+      "max": 10,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "zdodgeMaxMoveTiles",
+      "pluginId": "auto-dodge",
+      "category": "Combat",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "0.55",
+      "tier": "guided",
+      "hidden": false,
+      "mode_scoped": "zDodge",
+      "has_description": false,
+      "has_warning": false,
+      "min": 0.2,
+      "max": 4,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "zdodgePerpWeight",
+      "pluginId": "auto-dodge",
+      "category": "Combat",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "6",
+      "tier": "expert",
+      "hidden": false,
+      "mode_scoped": "zDodge",
+      "has_description": false,
+      "has_warning": false,
+      "min": 0,
+      "max": 10,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "zdodgePlayerRadius",
+      "pluginId": "auto-dodge",
+      "category": "Combat",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "0.05",
+      "tier": "expert",
+      "hidden": false,
+      "mode_scoped": "zDodge",
+      "has_description": false,
+      "has_warning": false,
+      "min": 0,
+      "max": 1,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "zdodgeProjectileHitScale",
+      "pluginId": "auto-dodge",
+      "category": "Combat",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "0.9",
+      "tier": "expert",
+      "hidden": false,
+      "mode_scoped": "zDodge",
+      "has_description": false,
+      "has_warning": false,
+      "min": 0,
+      "max": 3,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "zdodgeProjectileRadiusFallback",
+      "pluginId": null,
+      "category": null,
+      "layer": "dll",
+      "written_from": [],
+      "read_in": [
+        "DLL"
+      ],
+      "default": null,
+      "tier": "internal",
+      "hidden": false,
+      "mode_scoped": null,
+      "has_description": false,
+      "has_warning": false,
+      "min": null,
+      "max": null,
+      "ui_occurrences": 0,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "zdodgeReactWindowMs",
+      "pluginId": "auto-dodge",
+      "category": "Combat",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "1200",
+      "tier": "guided",
+      "hidden": false,
+      "mode_scoped": "zDodge",
+      "has_description": false,
+      "has_warning": false,
+      "min": 100,
+      "max": 2500,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    },
+    {
+      "id": "zdodgeSampleStepMs",
+      "pluginId": "auto-dodge",
+      "category": "Combat",
+      "layer": "dll",
+      "written_from": [
+        "UI"
+      ],
+      "read_in": [
+        "DLL"
+      ],
+      "default": "100",
+      "tier": "expert",
+      "hidden": false,
+      "mode_scoped": "zDodge",
+      "has_description": false,
+      "has_warning": false,
+      "min": 20,
+      "max": 500,
+      "ui_occurrences": 1,
+      "proxy_noop": false,
+      "conflicts_with": []
+    }
+  ]
+}

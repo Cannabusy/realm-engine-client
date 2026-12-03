@@ -21,6 +21,14 @@
    - **RealmDeck External Observer & O3/Queue-Skip Signals:** Optional read-only realm-call / queue-skip indicator layered onto `RealmDeck` without compromising MITM isolation.
    - **Community Script/Plugin URL Manifest:** Signed/curated local import of `@dankrealm/sdk` script packs from URL manifests with sandboxed permissions.
    - **Local-Only Credential Guarantee & Steam Verification:** Device-token / multi-account switcher (`4.3`) stays strictly encrypted on-disk (`%LOCALAPPDATA%/DankRealm`, zero external auth relays), plus Steam launcher session token verification.
-4. **Live-Capture / In-Game Verification Queue:**
+4. **Autopilot Policy & Loot/Safety Refinements (Beginner's Guide Δ₁–Δ₆):**
+   - **Default Planner Utility:** `danger-dominant until geared, then value-dominant` (progresses `Lv20 -> Snake Pit (SPD) -> needed stat dungeons -> Shatters -> Nest -> Cults/Voids -> Fungal/Crystal -> O3`, gating on class-suitability `Δ₅`).
+   - **Auto-Equip BIS (`Δ₁`):** Slot-aware upgrade swaps from drops (`INVENTORYSWAP` + item DB, `preferHP` ring rule).
+   - **Danger-Gated Looting (`Δ₂`):** Looter consults the same threat partition as JIT Pre-Eat, deferring unsafe pickups until post-phase clear.
+   - **Crowd-Density Predicates (`Δ₃`) & Portal Identity Check (`Δ₄`):** Use `UPDATE` player density as a safety/endgame-run signal; verify `object_type -> expected dungeon` inside `walkAndEnter` and `auto-recon`.
+   - **Feed-Power Metadata (`Δ₆`):** Record item feed-power in `stash_cache.json` for future pet-goal optionality.
+5. **Plugin & Config Audit (Stages 0–6):**
+   - Machine-generated census ([config_census.json](file:///C:/Users/canna/Desktop/Workspace/dank-realm/docs/audit/config_census.json)), automated findings ([AUDIT_REPORT.md](file:///C:/Users/canna/Desktop/Workspace/dank-realm/docs/audit/AUDIT_REPORT.md)), and CI config linter (`tools/lint_config.mjs`).
+6. **Live-Capture / In-Game Verification Queue:**
    - **Show Full Map (`NoFog`)** (`MiniMapManager::MarkDiscovered` / `DPEKMAGGJCD`).
    - **Lost Halls Real-Pot Tracker**, **Vault Chest Auto-Organizer**, **`INVDROP` Auto-Drop Junk**, and **Dungeon Modifier / Daily Mission / Exaltation / Enchantment** live hooks.
