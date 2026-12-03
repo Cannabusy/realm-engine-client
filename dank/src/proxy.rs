@@ -1000,7 +1000,11 @@ fn process_server_events(
                                 if threats.received_at.elapsed().as_millis() <= 250 {
                                     let horizon = s.proxy_plugin_config.auto_nexus_pred_time_ms as f32;
                                     let incoming_dmg = compute_predicted_damage(&player, threats, horizon);
-                                    crate::packet_parser::PREDICTED_INCOMING_DMG.store(incoming_dmg, std::sync::atomic::Ordering::Relaxed);
+                                    let dodge_active = s.last_sent_features.get("autoDodgeMode").and_then(|v| v.as_i64()).unwrap_or(0) > 0;
+                                    let immobilized = (player.effects & 0x0000_2000) != 0 || (player.effects2 & 0x0000_0008) != 0;
+                                    let jit_horizon: f32 = if !dodge_active || immobilized { 160.0 } else { 95.0 };
+                                    let committed_dmg = compute_predicted_damage(&player, threats, jit_horizon.min(horizon));
+                                    crate::packet_parser::PREDICTED_INCOMING_DMG.store(committed_dmg, std::sync::atomic::Ordering::Relaxed);
                                     predicted_hp -= incoming_dmg as f32;
                                     if incoming_dmg > 0 {
                                         crate::dlog!(

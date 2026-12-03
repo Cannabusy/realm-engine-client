@@ -206,7 +206,7 @@ export const PLUGIN_DEFINITIONS: PluginDef[] = [
     description: "Automatically consumes HP/MP potions from inventory, backpack, and all 3 quickslots.",
     settings: [
       { key: "_ui_autoEatHpEnabled", label: "Auto drink HP potions", hint: "Drinks an HP potion when HP falls below the threshold.", type: "boolean", default: true },
-      { key: "_ui_autoEatPreEat", label: "Pre-eat incoming burst", hint: "Uses predicted projectile burst damage so Auto-Eat drinks before lethal hits land.", type: "boolean", default: true, visibleWhen: { key: "_ui_autoEatHpEnabled", value: true } },
+      { key: "_ui_autoEatPreEat", label: "Conditional JIT eat", hint: "Drinks just-in-time on unavoidable/imminent burst damage with overheal & dodge-partition guards.", type: "boolean", default: true, visibleWhen: { key: "_ui_autoEatHpEnabled", value: true } },
       { key: "_ui_autoEatHpPct", label: "HP threshold (%)", hint: "HP percentage below which an HP potion is consumed.", type: "range", default: 60, min: 5, max: 95, step: 5 },
       { key: "_ui_autoEatMpEnabled", label: "Auto drink MP potions", hint: "Drinks an MP potion when MP falls below the threshold.", type: "boolean", default: false },
       { key: "_ui_autoEatMpPct", label: "MP threshold (%)", hint: "MP percentage below which an MP potion is consumed.", type: "range", default: 25, min: 5, max: 95, step: 5 },

@@ -2150,18 +2150,21 @@ impl ProxySession {
             }
         }
 
-        let pred_dmg = if self.plugin_config.auto_eat_pre_eat {
+        let committed_dmg = if self.plugin_config.auto_eat_pre_eat {
             PREDICTED_INCOMING_DMG.load(std::sync::atomic::Ordering::Relaxed).max(0)
         } else {
             0
         };
-        let effective_hp = (self.player.hp - pred_dmg).max(0);
-        let hp_pct = (effective_hp * 100) / self.player.max_hp;
+        let reactive_hp = (self.player.hp * 100) <= (self.player.max_hp * self.plugin_config.auto_eat_hp_pct);
+        let post_impact_hp = (self.player.hp - committed_dmg).max(0);
+        let jit_deficit = committed_dmg > 0
+            && (post_impact_hp * 100) <= (self.player.max_hp * self.plugin_config.auto_eat_hp_pct)
+            && (self.player.hp <= committed_dmg || (self.player.max_hp - self.player.hp) >= 60);
         let mp_pct = (self.player.mp * 100) / self.player.max_mp;
 
         let need_hp = self.plugin_config.auto_eat_enabled
             && self.plugin_config.auto_eat_hp_enabled
-            && hp_pct <= self.plugin_config.auto_eat_hp_pct;
+            && (reactive_hp || jit_deficit);
         let need_mp = (self.plugin_config.auto_eat_enabled
             && self.plugin_config.auto_eat_mp_enabled
             && mp_pct <= self.plugin_config.auto_eat_mp_pct)
