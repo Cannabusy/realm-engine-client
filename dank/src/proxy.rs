@@ -28,6 +28,39 @@ static AUTO_RECONNECT_ARMED_UNTIL: Mutex<Option<std::time::Instant>> = Mutex::ne
 static UI_CHAT_QUEUE: Mutex<Vec<String>> = Mutex::new(Vec::new());
 static UI_CHAT_NOTIFY: std::sync::LazyLock<tokio::sync::Notify> = std::sync::LazyLock::new(tokio::sync::Notify::new);
 
+static ACTIVE_FOLLOW_NAME: Mutex<Option<String>> = Mutex::new(None);
+static PACKETS_THIS_SEC: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+static PACKETS_PER_SEC: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+static LAST_PPS_ROLL: Mutex<Option<std::time::Instant>> = Mutex::new(None);
+
+pub fn packets_per_sec() -> u32 {
+    PACKETS_PER_SEC.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+pub fn last_server_cmd() -> Option<String> {
+    LAST_REAL_SERVER
+        .lock()
+        .unwrap()
+        .as_ref()
+        .map(|(ip, _)| format!("/goto {ip}"))
+}
+
+pub fn record_packet_tick() {
+    use std::sync::atomic::Ordering;
+    let count = PACKETS_THIS_SEC.fetch_add(1, Ordering::Relaxed) + 1;
+    let mut last = LAST_PPS_ROLL.lock().unwrap();
+    let now = std::time::Instant::now();
+    match *last {
+        None => *last = Some(now),
+        Some(t) if now.duration_since(t).as_secs_f32() >= 1.0 => {
+            PACKETS_PER_SEC.store(count, Ordering::Relaxed);
+            PACKETS_THIS_SEC.store(0, Ordering::Relaxed);
+            *last = Some(now);
+        }
+        _ => {}
+    }
+}
+
 pub fn queue_chat_command(cmd: String) {
     UI_CHAT_QUEUE.lock().unwrap().push(cmd);
     UI_CHAT_NOTIFY.notify_one();
@@ -519,9 +552,14 @@ async fn handle_client_chat_cmd(
                     let pkt = send_local(session, "Usage: /con <server> (e.g. USEast, USW3, EUW) or /goto <ip>");
                     return client_write.write_all(&pkt).await.is_ok();
                 }
-                "/tp" => {
+                "/tp" | "/tp!" => {
+                    let force_tp = op == "/tp!";
+                    let safe_tp = !force_tp
+                        && app
+                            .try_state::<AppState>()
+                            .is_some_and(|st| st.inner.lock().unwrap().proxy_plugin_config.safe_tp_guard);
                     let target = if arg.is_empty() {
-                        Some((session.player.object_id, session.player.name.clone()))
+                        Some((session.player.object_id, session.player.name.clone(), session.player.hp, session.player.max_hp))
                     } else {
                         let needle = arg.to_ascii_lowercase();
                         session
@@ -536,9 +574,17 @@ async fn handle_client_chat_cmd(
                                     .filter(|e| e.is_player && !e.name.is_empty())
                                     .find(|e| e.name.to_ascii_lowercase().contains(&needle))
                             })
-                            .map(|e| (e.object_id, e.name.clone()))
+                            .map(|e| (e.object_id, e.name.clone(), e.hp, e.max_hp))
                     };
-                    if let Some((oid, name)) = target {
+                    if let Some((oid, name, hp, max_hp)) = target {
+                        if safe_tp && oid != session.player.object_id && max_hp > 0 && hp * 100 / max_hp < 35 {
+                            let pct = hp * 100 / max_hp;
+                            let warn = send_local(
+                                session,
+                                &format!("Safe-TP blocked: {name} is at {pct}% HP! Use /tp! {name} to force."),
+                            );
+                            return client_write.write_all(&warn).await.is_ok();
+                        }
                         let mut guard = c2s_shared.lock().await;
                         let pkt = guard.1.build_teleport_packet(oid, &name);
                         if guard.0.write_all(&pkt).await.is_err() {
@@ -556,14 +602,22 @@ async fn handle_client_chat_cmd(
                         .and_then(|qid| session.entities.get(&qid))
                         .map(|q| (q.x, q.y));
                     if let Some((qx, qy)) = quest_pos {
+                        let by_dist = |a: &&crate::packet_parser::TrackedEntity, b: &&crate::packet_parser::TrackedEntity| {
+                            let da = (a.x - qx).powi(2) + (a.y - qy).powi(2);
+                            let db = (b.x - qx).powi(2) + (b.y - qy).powi(2);
+                            da.partial_cmp(&db).unwrap_or(std::cmp::Ordering::Equal)
+                        };
                         let closest = session
                             .entities
                             .values()
-                            .filter(|e| e.is_player && e.object_id != session.player.object_id && !e.name.is_empty())
-                            .min_by(|a, b| {
-                                let da = (a.x - qx).powi(2) + (a.y - qy).powi(2);
-                                let db = (b.x - qx).powi(2) + (b.y - qy).powi(2);
-                                da.partial_cmp(&db).unwrap_or(std::cmp::Ordering::Equal)
+                            .filter(|e| e.is_player && e.object_id != session.player.object_id && !e.name.is_empty() && (e.max_hp <= 0 || e.hp * 100 / e.max_hp >= 35))
+                            .min_by(by_dist)
+                            .or_else(|| {
+                                session
+                                    .entities
+                                    .values()
+                                    .filter(|e| e.is_player && e.object_id != session.player.object_id && !e.name.is_empty())
+                                    .min_by(by_dist)
                             })
                             .map(|e| (e.object_id, e.name.clone()));
                         if let Some((oid, name)) = closest {
@@ -583,6 +637,7 @@ async fn handle_client_chat_cmd(
                 }
                 "/follow" => {
                     let active = !arg.is_empty();
+                    *ACTIVE_FOLLOW_NAME.lock().unwrap() = if active { Some(arg.to_string()) } else { None };
                     if let Some(state) = app.try_state::<AppState>() {
                         let s = state.inner.lock().unwrap();
                         if s.dll_connected {
@@ -687,6 +742,7 @@ fn process_server_events(
     for event in events {
         match event {
             ParsedEvent::NewTick => {
+                record_packet_tick();
                 crate::trigger_dll_injection_on_newtick(app);
                 if let Some(state) = app.try_state::<AppState>() {
                     let mut s = state.inner.lock().unwrap();
@@ -714,9 +770,46 @@ fn process_server_events(
                 }
             }
             ParsedEvent::PlayerUpdate(player) => {
+                static LAST_STASH_SAVE: Mutex<Option<std::time::Instant>> = Mutex::new(None);
+                {
+                    let mut last = LAST_STASH_SAVE.lock().unwrap();
+                    let due = last.is_none_or(|t| t.elapsed().as_secs() >= 4);
+                    if due {
+                        *last = Some(std::time::Instant::now());
+                        let p_clone = player.clone();
+                        std::thread::spawn(move || crate::record_stash_snapshot(&p_clone));
+                    }
+                }
                 if let Some(state) = app.try_state::<AppState>() {
                     let mut s = state.inner.lock().unwrap();
                     s.proxy_player = Some(player.clone());
+                    if s.proxy_plugin_config.crowd_follow_fallback && s.dll_connected {
+                        let mut follow_guard = ACTIVE_FOLLOW_NAME.lock().unwrap();
+                        if let Some(ref cur_name) = *follow_guard {
+                            let needle = cur_name.to_ascii_lowercase();
+                            let still_here = session.entities.values().any(|e| {
+                                e.is_player && e.name.to_ascii_lowercase() == needle
+                            });
+                            if !still_here {
+                                if let Some(next_p) = session
+                                    .entities
+                                    .values()
+                                    .filter(|e| e.is_player && e.object_id != player.object_id && !e.name.is_empty())
+                                    .min_by(|a, b| {
+                                        let da = (a.x - player.x).powi(2) + (a.y - player.y).powi(2);
+                                        let db = (b.x - player.x).powi(2) + (b.y - player.y).powi(2);
+                                        da.partial_cmp(&db).unwrap_or(std::cmp::Ordering::Equal)
+                                    })
+                                {
+                                    *follow_guard = Some(next_p.name.clone());
+                                    if let Some(ref bridge) = s.bridge {
+                                        let _ = bridge.send_feature_value("followEntityName", &serde_json::json!(next_p.name));
+                                        let _ = bridge.send_feature_value("followEntityActive", &serde_json::json!(true));
+                                    }
+                                }
+                            }
+                        }
+                    }
 
                     // Push server-authoritative stats to DLL.
                     if s.dll_connected {
@@ -835,6 +928,15 @@ fn process_server_events(
             ParsedEvent::PortalList(portals) => {
                 let _ = app.emit("portals-update", &portals);
             }
+            ParsedEvent::RareBagSpawn { bag_label, is_white_or_red, items, map_name } => {
+                let _ = app.emit("rare-bag-spawn", serde_json::json!({
+                    "bagLabel": bag_label,
+                    "isWhiteOrRed": is_white_or_red,
+                    "items": items,
+                    "mapName": map_name,
+                    "ts": chrono_or_unix_ms()
+                }));
+            }
             ParsedEvent::WalkToBag(target) => {
                 if let Some(state) = app.try_state::<AppState>() {
                     let mut s = state.inner.lock().unwrap();
@@ -854,6 +956,7 @@ fn process_server_events(
                 }
             }
             ParsedEvent::MapInfo { width, height, name, display_name } => {
+                crate::auto_enter_portal(None);
                 let _ = app.emit("portals-update", &Vec::<crate::packet_parser::PortalInfo>::new());
                 let _ = app.emit("realm-heroes-left", serde_json::Value::Null);
                 if let Some(state) = app.try_state::<AppState>() {
@@ -971,6 +1074,20 @@ fn process_server_events(
                 }
             }
             ParsedEvent::Text { name, text } => {
+                let lower = text.to_ascii_lowercase();
+                if lower.contains("closed this realm")
+                    || lower.contains("my minions have failed me")
+                    || lower.contains("you are food for my minions")
+                    || lower.contains("earthquake")
+                {
+                    let kind = if lower.contains("closed this realm") { "realm_closed" } else { "oryx_shake" };
+                    let _ = app.emit("realm-alert", serde_json::json!({
+                        "kind": kind,
+                        "speaker": name,
+                        "text": text,
+                        "ts": chrono_or_unix_ms()
+                    }));
+                }
                 if !name.is_empty() && !name.starts_with('#') && !name.starts_with('*') && !name.starts_with('@') {
                     eprintln!("[proxy] Text [{name}]: {text}");
                     let lower = text.to_ascii_lowercase();

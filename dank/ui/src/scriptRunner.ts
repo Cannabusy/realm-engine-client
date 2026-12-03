@@ -35,6 +35,18 @@ export interface ScriptWorldSnapshot {
   entities: ScriptEntityInfo[];
 }
 
+export interface ScriptSafetyConfig {
+  guardHpPct: number;
+  stopOnNexus: boolean;
+  enforceSafeWalk: boolean;
+}
+
+export const DEFAULT_SCRIPT_SAFETY: ScriptSafetyConfig = {
+  guardHpPct: 35,
+  stopOnNexus: true,
+  enforceSafeWalk: true,
+};
+
 export interface ScriptRunCallbacks {
   onLog: (line: string) => void;
   onStatus: (msg: string) => void;
@@ -65,247 +77,6 @@ function wrapEntity(e: ScriptEntityInfo, px: number, py: number) {
   };
 }
 
-/**
- * Create a lightweight RealmEngine SDK shim wired directly to DankRealm's
- * Rust proxy snapshot + DLL A* pathfinder + chat/feature bridge.
- */
-export function createRealmEngineShim(
-  getSnap: () => ScriptWorldSnapshot,
-  cb: ScriptRunCallbacks,
-  signal: AbortSignal,
-) {
-  let lastMap = "";
-  let lastTpAt = 0;
-  const mapHandlers: Array<(name: string) => void> = [];
-  const navHandlers: Array<(status: any) => void> = [];
-
-  const emitMapIfChanged = (snap: ScriptWorldSnapshot) => {
-    const map = snap.player?.mapName ?? "";
-    if (map && map !== lastMap) {
-      lastMap = map;
-      for (const fn of mapHandlers) {
-        try { fn(map); } catch {}
-      }
-    }
-  };
-
-  const RealmEngine = {
-    self: {
-      getX: () => getSnap().player?.x ?? 0,
-      getY: () => getSnap().player?.y ?? 0,
-      getHP: () => getSnap().player?.hp ?? 0,
-      getMaxHP: () => getSnap().player?.maxHp ?? 0,
-      getMP: () => getSnap().player?.mp ?? 0,
-      getLevel: () => getSnap().player?.level ?? 1,
-      distanceTo: (xOrPos: number | { x: number; y: number }, y?: number) => {
-        const p = getSnap().player;
-        if (!p) return Infinity;
-        if (typeof xOrPos === "object" && xOrPos !== null) {
-          return dist2d(p.x, p.y, Number(xOrPos.x), Number(xOrPos.y));
-        }
-        return dist2d(p.x, p.y, Number(xOrPos), Number(y ?? 0));
-      },
-    },
-    world: {
-      getName: () => getSnap().player?.mapName ?? "",
-      getSize: () => ({ width: 512, height: 512 }),
-      isNexus: () => (getSnap().player?.mapName ?? "").toLowerCase() === "nexus",
-      isRealm: () => {
-        const m = (getSnap().player?.mapName ?? "").toLowerCase();
-        return m.includes("realm") || m === "oryx's castle";
-      },
-      objects: {
-        getAll: () => {
-          const s = getSnap();
-          const px = s.player?.x ?? 0, py = s.player?.y ?? 0;
-          return s.entities.map((e) => wrapEntity(e, px, py));
-        },
-        getById: (id: number) => {
-          const s = getSnap();
-          const e = s.entities.find((x) => x.objectId === id);
-          return e ? wrapEntity(e, s.player?.x ?? 0, s.player?.y ?? 0) : null;
-        },
-        getOpenPortals: () => {
-          const s = getSnap();
-          const px = s.player?.x ?? 0, py = s.player?.y ?? 0;
-          return s.entities.filter((e) => e.isPortal).map((e) => ({ ...wrapEntity(e, px, py), playerCount: 0 }));
-        },
-        getBeacons: () => {
-          const s = getSnap();
-          const px = s.player?.x ?? 0, py = s.player?.y ?? 0;
-          return s.entities
-            .filter((e) => !e.isPlayer && /beacon/i.test(e.name))
-            .map((e) => wrapEntity(e, px, py));
-        },
-        getQuestTargetId: () => getSnap().questObjectId ?? null,
-        getQuestObject: () => {
-          const s = getSnap();
-          if (s.questObjectId == null) return null;
-          const e = s.entities.find((x) => x.objectId === s.questObjectId);
-          return e ? wrapEntity(e, s.player?.x ?? 0, s.player?.y ?? 0) : null;
-        },
-        getTypeName: (typeId: number) => `0x${Number(typeId || 0).toString(16)}`,
-        isDead: (obj: any) => {
-          if (!obj) return true;
-          const e = getSnap().entities.find((x) => x.objectId === (obj.objectId ?? obj.id));
-          return !e || (e.maxHp > 0 && e.hp <= 0);
-        },
-      },
-      tiles: {
-        getAll: () => [],
-        getNearby: () => [],
-      },
-    },
-    enemies: {
-      getAll: () => {
-        const s = getSnap();
-        const px = s.player?.x ?? 0, py = s.player?.y ?? 0;
-        return s.entities
-          .filter((e) => !e.isPlayer && !e.isPortal && e.maxHp > 0)
-          .map((e) => wrapEntity(e, px, py));
-      },
-    },
-    players: {
-      getAll: () => {
-        const s = getSnap();
-        const px = s.player?.x ?? 0, py = s.player?.y ?? 0;
-        return s.entities.filter((e) => e.isPlayer).map((e) => wrapEntity(e, px, py));
-      },
-    },
-    dodge: {
-      navigateToPosition: (xOrPos: number | { x: number; y: number }, y?: number) => {
-        if (signal.aborted) return;
-        const tx = typeof xOrPos === "object" && xOrPos !== null ? Number(xOrPos.x) : Number(xOrPos);
-        const ty = typeof xOrPos === "object" && xOrPos !== null ? Number(xOrPos.y) : Number(y ?? 0);
-        if (Number.isFinite(tx) && Number.isFinite(ty)) {
-          invoke("walk_to_portal", { x: tx, y: ty }).catch(() => {});
-        }
-      },
-      clearWaypoint: () => {
-        invoke("clear_walk_target").catch(() => {});
-      },
-      onNavigationStatus: (fn: (s: any) => void) => {
-        navHandlers.push(fn);
-        return () => {
-          const idx = navHandlers.indexOf(fn);
-          if (idx >= 0) navHandlers.splice(idx, 1);
-        };
-      },
-      setMode: (mode: number | string) => {
-        const modeMap: Record<string, string> = {
-          off: "0", "re-plus": "1", replus: "1", "re-sim": "2", quadtree: "3",
-          zdodge: "4", "re++": "5", repp: "5", pjdodge: "6", unified: "7",
-        };
-        const resolved = typeof mode === "string" ? (modeMap[mode.toLowerCase()] ?? mode) : String(mode);
-        invoke("set_plugin_setting", { plugin: "auto-dodge", key: "autoDodgeMode", value: resolved }).catch(() => {});
-      },
-      setSafeWalk: (enabled: boolean) => {
-        invoke("set_plugin_setting", { plugin: "safe-walk", key: "enabled", value: !!enabled }).catch(() => {});
-      },
-      setAutopilot: (enabled: boolean) => {
-        invoke("set_plugin_setting", { plugin: "auto-dodge", key: "udodgeAutopilot", value: !!enabled }).catch(() => {});
-      },
-      lockEnemy: (_id: number) => {},
-      clearEnemyLock: () => {},
-      setLockFollow: (enabled: boolean) => {
-        invoke("set_plugin_setting", { plugin: "auto-dodge", key: "udodgeLockFollow", value: !!enabled }).catch(() => {});
-      },
-    },
-    combat: {
-      setAutoFire: (enabled: boolean) => {
-        invoke("set_plugin_setting", { plugin: "auto-aim", key: "autoFireEnabled", value: !!enabled }).catch(() => {});
-      },
-      aimAt: () => {},
-      stopAiming: () => {},
-      setKillAura: () => {},
-    },
-    walking: {
-      canTeleport: () => Date.now() - lastTpAt >= 10_000,
-      teleportCooldownRemainingMs: () => Math.max(0, 10_000 - (Date.now() - lastTpAt)),
-      teleportToPlayer: (name: string) => {
-        if (!name || signal.aborted) return false;
-        lastTpAt = Date.now();
-        invoke("send_chat_command", { command: `/tp ${name}` }).catch(() => {});
-        return true;
-      },
-      teleportToBeacon: (beacon: any) => {
-        if (!beacon || signal.aborted) return false;
-        invoke("walk_to_portal", { x: Number(beacon.x), y: Number(beacon.y) }).catch(() => {});
-        return true;
-      },
-    },
-    loot: {
-      getBags: () => {
-        const s = getSnap();
-        const px = s.player?.x ?? 0, py = s.player?.y ?? 0;
-        return s.entities
-          .filter((e) => !e.isPlayer && !e.isPortal && e.bagSlots.some((id) => id > 0))
-          .map((e) => wrapEntity(e, px, py));
-      },
-      getNearbyBags: (radius = 24) => {
-        const s = getSnap();
-        const px = s.player?.x ?? 0, py = s.player?.y ?? 0;
-        return s.entities
-          .filter((e) => !e.isPlayer && !e.isPortal && e.bagSlots.some((id) => id > 0) && dist2d(px, py, e.x, e.y) <= radius)
-          .map((e) => wrapEntity(e, px, py));
-      },
-      getEquipmentSlot: () => -1,
-      isEquipmentUpgrade: () => false,
-      isST: () => false,
-      isUT: () => false,
-      isUsefulStatPot: () => false,
-      pickup: () => false,
-      pickupId: () => false,
-      equipFromBag: () => false,
-      useFromBag: () => false,
-    },
-    inventory: {
-      getAll: () => [],
-      swapSlots: () => false,
-      useItem: () => false,
-    },
-    chat: {
-      send: (cmd: string) => {
-        if (!signal.aborted && cmd) invoke("send_chat_command", { command: String(cmd) }).catch(() => {});
-      },
-    },
-    events: {
-      onMapChanged: (fn: (name: string) => void) => {
-        mapHandlers.push(fn);
-        return () => {
-          const idx = mapHandlers.indexOf(fn);
-          if (idx >= 0) mapHandlers.splice(idx, 1);
-        };
-      },
-    },
-    ui: {
-      status: (msg: string) => cb.onStatus(String(msg)),
-    },
-    log: {
-      info: (msg: string) => cb.onLog(String(msg)),
-      warn: (msg: string) => cb.onLog(`[WARN] ${String(msg)}`),
-      error: (msg: string) => cb.onLog(`[ERR] ${String(msg)}`),
-    },
-    // DankRealm convenience extensions
-    dank: {
-      walkTo: (x: number, y: number) => invoke("walk_to_portal", { x: Number(x), y: Number(y) }),
-      stopWalk: () => invoke("clear_walk_target"),
-      command: (cmd: string) => invoke("send_chat_command", { command: String(cmd) }),
-      follow: (name: string) => invoke("send_chat_command", { command: name ? `/follow ${name}` : "/follow" }),
-      enterPortal: (nameOrId: string | number) =>
-        invoke("send_chat_command", {
-          command: typeof nameOrId === "number" ? `/enterid ${nameOrId}` : `/enter ${nameOrId}`,
-        }),
-      setSetting: (plugin: string, key: string, value: any) =>
-        invoke("set_plugin_setting", { plugin, key, value }),
-      sleep: (ms: number) => sleepAbortable(ms, signal),
-    },
-    _emitTickHooks: emitMapIfChanged,
-  };
-
-  return RealmEngine;
-}
-
 function sleepAbortable(ms: number, signal: AbortSignal): Promise<void> {
   return new Promise((resolve) => {
     if (signal.aborted) { resolve(); return; }
@@ -321,6 +92,289 @@ function sleepAbortable(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
+/**
+ * Create the native DankRealm Script SDK (`Dank`) AND a backwards-compatible
+ * `RealmEngine` shim, both protected by rate-limits and safety guards.
+ */
+export function createDankRuntime(
+  getSnap: () => ScriptWorldSnapshot,
+  cb: ScriptRunCallbacks,
+  signal: AbortSignal,
+) {
+  let lastMap = "";
+  let lastWalkAt = 0;
+  let lastWalkTarget: { x: number; y: number } | null = null;
+  let lastTpAt = 0;
+  let lastEnterAt = 0;
+  let lastCmdAt = 0;
+  const mapHandlers: Array<(name: string) => void> = [];
+  const navHandlers: Array<(status: any) => void> = [];
+
+  const safeWalkTo = (x: number, y: number) => {
+    if (signal.aborted || !Number.isFinite(x) || !Number.isFinite(y)) return;
+    const now = Date.now();
+    if (now - lastWalkAt < 250) return;
+    if (lastWalkTarget && dist2d(lastWalkTarget.x, lastWalkTarget.y, x, y) < 0.35 && now - lastWalkAt < 1000) return;
+    lastWalkAt = now;
+    lastWalkTarget = { x, y };
+    invoke("walk_to_portal", { x, y }).catch(() => {});
+  };
+
+  const safeCommand = (cmd: string) => {
+    if (signal.aborted || !cmd) return;
+    const now = Date.now();
+    if (now - lastCmdAt < 500) return;
+    lastCmdAt = now;
+    invoke("send_chat_command", { command: cmd }).catch(() => {});
+  };
+
+  const emitMapIfChanged = (snap: ScriptWorldSnapshot) => {
+    const map = snap.player?.mapName ?? "";
+    if (map && map !== lastMap) {
+      lastMap = map;
+      lastWalkTarget = null;
+      for (const fn of mapHandlers) {
+        try { fn(map); } catch {}
+      }
+    }
+  };
+
+  const Dank = {
+    signal,
+    self: {
+      get x() { return getSnap().player?.x ?? 0; },
+      get y() { return getSnap().player?.y ?? 0; },
+      get hp() { return getSnap().player?.hp ?? 0; },
+      get maxHp() { return getSnap().player?.maxHp ?? 0; },
+      get hpPct() {
+        const p = getSnap().player;
+        return p && p.maxHp > 0 ? (p.hp / p.maxHp) * 100 : 100;
+      },
+      get mp() { return getSnap().player?.mp ?? 0; },
+      get maxMp() { return getSnap().player?.maxMp ?? 0; },
+      get level() { return getSnap().player?.level ?? 1; },
+      get map() { return getSnap().player?.mapName ?? ""; },
+      distanceTo: (xOrPos: number | { x: number; y: number }, y?: number) => {
+        const p = getSnap().player;
+        if (!p) return Infinity;
+        if (typeof xOrPos === "object" && xOrPos !== null) {
+          return dist2d(p.x, p.y, Number(xOrPos.x), Number(xOrPos.y));
+        }
+        return dist2d(p.x, p.y, Number(xOrPos), Number(y ?? 0));
+      },
+    },
+    world: {
+      map: () => getSnap().player?.mapName ?? "",
+      isNexus: () => (getSnap().player?.mapName ?? "").toLowerCase() === "nexus",
+      isVault: () => (getSnap().player?.mapName ?? "").toLowerCase() === "vault",
+      isRealm: () => {
+        const m = (getSnap().player?.mapName ?? "").toLowerCase();
+        return m.includes("realm") || m === "oryx's castle";
+      },
+      portals: () => {
+        const s = getSnap();
+        const px = s.player?.x ?? 0, py = s.player?.y ?? 0;
+        return s.entities.filter((e) => e.isPortal).map((e) => ({ ...wrapEntity(e, px, py), playerCount: 0 }));
+      },
+      beacons: () => {
+        const s = getSnap();
+        const px = s.player?.x ?? 0, py = s.player?.y ?? 0;
+        return s.entities.filter((e) => !e.isPlayer && /beacon/i.test(e.name)).map((e) => wrapEntity(e, px, py));
+      },
+      enemies: () => {
+        const s = getSnap();
+        const px = s.player?.x ?? 0, py = s.player?.y ?? 0;
+        return s.entities.filter((e) => !e.isPlayer && !e.isPortal && e.maxHp > 0).map((e) => wrapEntity(e, px, py));
+      },
+      players: () => {
+        const s = getSnap();
+        const px = s.player?.x ?? 0, py = s.player?.y ?? 0;
+        return s.entities.filter((e) => e.isPlayer).map((e) => wrapEntity(e, px, py));
+      },
+      bags: () => {
+        const s = getSnap();
+        const px = s.player?.x ?? 0, py = s.player?.y ?? 0;
+        return s.entities
+          .filter((e) => !e.isPlayer && !e.isPortal && e.bagSlots.some((id) => id > 0))
+          .map((e) => wrapEntity(e, px, py));
+      },
+      quest: () => {
+        const s = getSnap();
+        if (s.questObjectId == null) return null;
+        const e = s.entities.find((x) => x.objectId === s.questObjectId);
+        return e ? wrapEntity(e, s.player?.x ?? 0, s.player?.y ?? 0) : null;
+      },
+      isDead: (idOrObj: any) => {
+        const id = typeof idOrObj === "object" && idOrObj !== null ? (idOrObj.objectId ?? idOrObj.id) : idOrObj;
+        const e = getSnap().entities.find((x) => x.objectId === id);
+        return !e || (e.maxHp > 0 && e.hp <= 0);
+      },
+    },
+    nav: {
+      walkTo: (xOrPos: number | { x: number; y: number }, y?: number) => {
+        const tx = typeof xOrPos === "object" && xOrPos !== null ? Number(xOrPos.x) : Number(xOrPos);
+        const ty = typeof xOrPos === "object" && xOrPos !== null ? Number(xOrPos.y) : Number(y ?? 0);
+        safeWalkTo(tx, ty);
+      },
+      stop: () => {
+        lastWalkTarget = null;
+        invoke("clear_walk_target").catch(() => {});
+      },
+      follow: (name: string) => safeCommand(name ? `/follow ${name}` : "/follow"),
+      stopFollow: () => safeCommand("/follow"),
+      enterPortal: (nameOrId: string | number) => {
+        if (signal.aborted) return false;
+        const now = Date.now();
+        if (now - lastEnterAt < 1200) return false;
+        lastEnterAt = now;
+        invoke("send_chat_command", {
+          command: typeof nameOrId === "number" ? `/enterid ${nameOrId}` : `/enter ${nameOrId}`,
+        }).catch(() => {});
+        return true;
+      },
+      tp: (name: string) => {
+        if (!name || signal.aborted || Date.now() - lastTpAt < 10_000) return false;
+        lastTpAt = Date.now();
+        invoke("send_chat_command", { command: `/tp ${name}` }).catch(() => {});
+        return true;
+      },
+      tpQuest: () => {
+        if (signal.aborted || Date.now() - lastTpAt < 10_000) return false;
+        lastTpAt = Date.now();
+        invoke("send_chat_command", { command: "/pq" }).catch(() => {});
+        return true;
+      },
+      recon: () => safeCommand("/recon"),
+      connect: (server: string) => safeCommand(`/con ${server}`),
+      canTp: () => Date.now() - lastTpAt >= 10_000,
+    },
+    config: {
+      setPlugin: (plugin: string, key: string, value: any) =>
+        invoke("set_plugin_setting", { plugin, key, value }).catch(() => {}),
+      setDodgeMode: (mode: number | string) => {
+        const modeMap: Record<string, string> = {
+          off: "0", "re-plus": "1", replus: "1", "re-sim": "2", quadtree: "3",
+          zdodge: "4", "re++": "5", repp: "5", pjdodge: "6", unified: "7",
+        };
+        const resolved = typeof mode === "string" ? (modeMap[mode.toLowerCase()] ?? mode) : String(mode);
+        invoke("set_plugin_setting", { plugin: "auto-dodge", key: "autoDodgeMode", value: resolved }).catch(() => {});
+      },
+      setSafeWalk: (enabled: boolean) =>
+        invoke("set_plugin_setting", { plugin: "safe-walk", key: "enabled", value: !!enabled }).catch(() => {}),
+      setAutoFire: (enabled: boolean) =>
+        invoke("set_plugin_setting", { plugin: "auto-aim", key: "autoFireEnabled", value: !!enabled }).catch(() => {}),
+    },
+    ui: {
+      status: (msg: string) => cb.onStatus(String(msg)),
+      log: (msg: string) => cb.onLog(String(msg)),
+      warn: (msg: string) => cb.onLog(`[WARN] ${String(msg)}`),
+      error: (msg: string) => cb.onLog(`[ERR] ${String(msg)}`),
+    },
+    sleep: (ms: number) => sleepAbortable(ms, signal),
+    onMapChanged: (fn: (name: string) => void) => {
+      mapHandlers.push(fn);
+      return () => {
+        const idx = mapHandlers.indexOf(fn);
+        if (idx >= 0) mapHandlers.splice(idx, 1);
+      };
+    },
+  };
+
+  // Backwards-compatible @realmengine/sdk adapter backed by Dank
+  const RealmEngine = {
+    self: {
+      getX: () => Dank.self.x,
+      getY: () => Dank.self.y,
+      getHP: () => Dank.self.hp,
+      getMaxHP: () => Dank.self.maxHp,
+      getMP: () => Dank.self.mp,
+      getLevel: () => Dank.self.level,
+      distanceTo: Dank.self.distanceTo,
+    },
+    world: {
+      getName: Dank.world.map,
+      getSize: () => ({ width: 512, height: 512 }),
+      isNexus: Dank.world.isNexus,
+      isRealm: Dank.world.isRealm,
+      objects: {
+        getAll: () => {
+          const s = getSnap();
+          const px = s.player?.x ?? 0, py = s.player?.y ?? 0;
+          return s.entities.map((e) => wrapEntity(e, px, py));
+        },
+        getById: (id: number) => {
+          const s = getSnap();
+          const e = s.entities.find((x) => x.objectId === id);
+          return e ? wrapEntity(e, s.player?.x ?? 0, s.player?.y ?? 0) : null;
+        },
+        getOpenPortals: Dank.world.portals,
+        getBeacons: Dank.world.beacons,
+        getQuestTargetId: () => getSnap().questObjectId ?? null,
+        getQuestObject: Dank.world.quest,
+        getTypeName: (typeId: number) => `0x${Number(typeId || 0).toString(16)}`,
+        isDead: Dank.world.isDead,
+      },
+      tiles: { getAll: () => [], getNearby: () => [] },
+    },
+    enemies: { getAll: Dank.world.enemies },
+    players: { getAll: Dank.world.players },
+    dodge: {
+      navigateToPosition: Dank.nav.walkTo,
+      clearWaypoint: Dank.nav.stop,
+      onNavigationStatus: (fn: (s: any) => void) => {
+        navHandlers.push(fn);
+        return () => {
+          const idx = navHandlers.indexOf(fn);
+          if (idx >= 0) navHandlers.splice(idx, 1);
+        };
+      },
+      setMode: Dank.config.setDodgeMode,
+      setSafeWalk: Dank.config.setSafeWalk,
+      setAutopilot: (on: boolean) => Dank.config.setPlugin("auto-dodge", "udodgeAutopilot", !!on),
+      lockEnemy: () => {},
+      clearEnemyLock: () => {},
+      setLockFollow: (on: boolean) => Dank.config.setPlugin("auto-dodge", "udodgeLockFollow", !!on),
+    },
+    combat: {
+      setAutoFire: Dank.config.setAutoFire,
+      aimAt: () => {},
+      stopAiming: () => {},
+      setKillAura: () => {},
+    },
+    walking: {
+      canTeleport: Dank.nav.canTp,
+      teleportCooldownRemainingMs: () => Math.max(0, 10_000 - (Date.now() - lastTpAt)),
+      teleportToPlayer: Dank.nav.tp,
+      teleportToBeacon: (b: any) => {
+        if (!b) return false;
+        Dank.nav.walkTo(Number(b.x), Number(b.y));
+        return true;
+      },
+    },
+    loot: {
+      getBags: Dank.world.bags,
+      getNearbyBags: (r = 24) => Dank.world.bags().filter((b) => b.distance <= r),
+      getEquipmentSlot: () => -1,
+      isEquipmentUpgrade: () => false,
+      isST: () => false,
+      isUT: () => false,
+      isUsefulStatPot: () => false,
+      pickup: () => false,
+      pickupId: () => false,
+      equipFromBag: () => false,
+      useFromBag: () => false,
+    },
+    inventory: { getAll: () => [], swapSlots: () => false, useItem: () => false },
+    chat: { send: safeCommand },
+    events: { onMapChanged: Dank.onMapChanged },
+    ui: { status: Dank.ui.status },
+    log: { info: Dank.ui.log, warn: Dank.ui.warn, error: Dank.ui.error },
+    dank: Dank,
+  };
+
+  return { Dank, RealmEngine, _emitTickHooks: emitMapIfChanged };
+}
+
 function resolveRelPath(baseRel: string, relImport: string): string {
   const baseParts = baseRel.replace(/\\/g, "/").split("/");
   baseParts.pop();
@@ -332,49 +386,47 @@ function resolveRelPath(baseRel: string, relImport: string): string {
   return baseParts.join("/");
 }
 
-/**
- * Recursively bundle relative ES module imports in a `.mjs` / `.js` script
- * into executable CommonJS-like module factories in browser scope.
- */
 async function loadModuleTree(
   relPath: string,
   scriptsDir: string | null,
+  Dank: any,
   RealmEngine: any,
   cache: Map<string, any>,
+  overrideSource?: string,
 ): Promise<any> {
   const norm = relPath.replace(/\\/g, "/");
-  if (cache.has(norm)) return cache.get(norm);
+  if (!overrideSource && cache.has(norm)) return cache.get(norm);
 
-  const source = await invoke<string>("read_local_script", { name: norm, dir: scriptsDir });
+  const source = overrideSource ?? (await invoke<string>("read_local_script", { name: norm, dir: scriptsDir }));
   const importDecls: Array<{ binding: string; spec: string }> = [];
 
   let transformed = source
-    .replace(/import\s+\{([^}]+)\}\s+from\s+['"]@realmengine\/sdk['"];?/g, "const {$1} = __SDK__;")
+    .replace(/import\s+\{([^}]+)\}\s+from\s+['"]@dankrealm\/sdk['"];?/g, "const {$1} = __DANK_SDK__;")
+    .replace(/import\s+\{([^}]+)\}\s+from\s+['"]@realmengine\/sdk['"];?/g, "const {$1} = __RE_SDK__;")
     .replace(/import\s+([A-Za-z_$][\w$]*)\s+from\s+['"](\.[^'"]+)['"];?/g, (_m, binding, spec) => {
       importDecls.push({ binding, spec });
       return `const ${binding} = __IMPORTS__[${JSON.stringify(spec)}];`;
     })
-    .replace(/export\s+default\s+class\s+([A-Za-z_$][\w$]*)/g, "class $1")
-    .replace(/export\s+default\s+function\s+([A-Za-z_$][\w$]*)/g, "function $1")
+    .replace(/export\s+default\s+(?:async\s+)?class\s+([A-Za-z_$][\w$]*)/g, "class $1")
+    .replace(/export\s+default\s+(async\s+)?function\s+([A-Za-z_$][\w$]*)/g, "$1function $2")
     .replace(/export\s+default\s+/g, "__EXPORTS__.default = ");
 
-  // If `export default class Foo` was rewritten, bind `__EXPORTS__.default = Foo`
-  const defaultClassMatch = source.match(/export\s+default\s+(?:class|function)\s+([A-Za-z_$][\w$]*)/);
-  if (defaultClassMatch) {
-    transformed += `\n__EXPORTS__.default = ${defaultClassMatch[1]};`;
+  const defaultNamedMatch = source.match(/export\s+default\s+(?:async\s+)?(?:class|function)\s+([A-Za-z_$][\w$]*)/);
+  if (defaultNamedMatch) {
+    transformed += `\n__EXPORTS__.default = ${defaultNamedMatch[1]};`;
   }
   transformed = transformed.replace(/export\s+(const|let|var|function|class)\s+([A-Za-z_$][\w$]*)/g, "$1 $2; __EXPORTS__.$2 = $2;");
 
   const importsObj: Record<string, any> = {};
   for (const dep of importDecls) {
     const depPath = resolveRelPath(norm, dep.spec);
-    const depExports = await loadModuleTree(depPath, scriptsDir, RealmEngine, cache);
+    const depExports = await loadModuleTree(depPath, scriptsDir, Dank, RealmEngine, cache);
     importsObj[dep.spec] = depExports.default ?? depExports;
   }
 
   const exportsObj: Record<string, any> = {};
-  const fn = new Function("__SDK__", "__IMPORTS__", "__EXPORTS__", transformed);
-  fn({ RealmEngine }, importsObj, exportsObj);
+  const fn = new Function("__DANK_SDK__", "__RE_SDK__", "__IMPORTS__", "__EXPORTS__", transformed);
+  fn({ Dank }, { RealmEngine }, importsObj, exportsObj);
   cache.set(norm, exportsObj);
   return exportsObj;
 }
@@ -384,9 +436,34 @@ export async function runDankScript(
   scriptsDir: string | null,
   signal: AbortSignal,
   cb: ScriptRunCallbacks,
+  safety: ScriptSafetyConfig = DEFAULT_SCRIPT_SAFETY,
+  inlineContent?: string,
 ): Promise<void> {
   await invoke("set_script_active", { active: true }).catch(() => {});
+  if (safety.enforceSafeWalk) {
+    invoke("set_plugin_setting", { plugin: "safe-walk", key: "enabled", value: true }).catch(() => {});
+  }
+
   let snap: ScriptWorldSnapshot = { dllConnected: false, player: null, questObjectId: null, entities: [] };
+  let wasOutsideNexus = false;
+
+  const checkSafetyGuards = (): string | null => {
+    const p = snap.player;
+    if (!p) return null;
+    const isNexus = p.mapName.toLowerCase() === "nexus";
+    if (!isNexus && p.mapName) wasOutsideNexus = true;
+    if (safety.stopOnNexus && wasOutsideNexus && isNexus) {
+      return `Safety Guard: Returned to Nexus — halting script.`;
+    }
+    if (safety.guardHpPct > 0 && p.maxHp > 0 && !isNexus) {
+      const pct = (p.hp / p.maxHp) * 100;
+      if (pct < safety.guardHpPct) {
+        return `Safety Guard: HP ${pct.toFixed(0)}% < ${safety.guardHpPct}% — halting script.`;
+      }
+    }
+    return null;
+  };
+
   const refreshSnap = async () => {
     try {
       snap = await invoke<ScriptWorldSnapshot>("get_script_snapshot");
@@ -394,18 +471,22 @@ export async function runDankScript(
     return snap;
   };
 
-  const RealmEngine = createRealmEngineShim(() => snap, cb, signal);
+  const { Dank, RealmEngine, _emitTickHooks } = createDankRuntime(() => snap, cb, signal);
 
   try {
     await refreshSnap();
     const isJs = /\.(mjs|js)$/i.test(entryPath);
 
     if (!isJs) {
-      const txt = await invoke<string>("read_local_script", { name: entryPath, dir: scriptsDir });
+      const txt = inlineContent ?? (await invoke<string>("read_local_script", { name: entryPath, dir: scriptsDir }));
       const rawLines = txt.split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith("//") && !l.startsWith("#"));
       cb.onLog(`Running ${entryPath} (${rawLines.length} commands)`);
       for (const line of rawLines) {
         if (signal.aborted) break;
+        await refreshSnap();
+        const guardMsg = checkSafetyGuards();
+        if (guardMsg) { cb.onLog(guardMsg); cb.onStatus(guardMsg); break; }
+
         const lower = line.toLowerCase();
         if (line.startsWith("/")) {
           cb.onLog(`> ${line}`);
@@ -424,6 +505,8 @@ export async function runDankScript(
           cb.onLog(`Waiting for arrival near (${x}, ${y})...`);
           while (!signal.aborted && Date.now() < deadline) {
             await refreshSnap();
+            const g = checkSafetyGuards();
+            if (g) { cb.onLog(g); cb.onStatus(g); return; }
             if (snap.player && dist2d(snap.player.x, snap.player.y, x, y) <= 1.2) {
               cb.onLog(`Arrived at (${x}, ${y})`);
               break;
@@ -431,11 +514,9 @@ export async function runDankScript(
             await sleepAbortable(150, signal);
           }
         } else if (lower.startsWith("wait ")) {
-          const ms = Number(line.split(/\s+/)[1]) || 500;
-          await sleepAbortable(ms, signal);
+          await sleepAbortable(Number(line.split(/\s+/)[1]) || 500, signal);
         } else if (lower.startsWith("follow ")) {
-          const name = line.slice(7).trim();
-          await invoke("send_chat_command", { command: `/follow ${name}` }).catch(() => {});
+          await invoke("send_chat_command", { command: `/follow ${line.slice(7).trim()}` }).catch(() => {});
         } else if (lower === "stopfollow" || lower === "stop") {
           await invoke("clear_walk_target").catch(() => {});
           await invoke("send_chat_command", { command: "/follow" }).catch(() => {});
@@ -446,9 +527,8 @@ export async function runDankScript(
       return;
     }
 
-    // JS / .mjs @realmengine/sdk module execution
     const cache = new Map<string, any>();
-    const mod = await loadModuleTree(entryPath, scriptsDir, RealmEngine, cache);
+    const mod = await loadModuleTree(entryPath, scriptsDir, Dank, RealmEngine, cache, inlineContent);
     const Entry = mod.default;
 
     if (typeof Entry === "function" && Entry.prototype && (typeof Entry.prototype.onLoop === "function" || typeof Entry.prototype.onTick === "function")) {
@@ -456,14 +536,16 @@ export async function runDankScript(
       const tickFn = typeof instance.onLoop === "function" ? instance.onLoop.bind(instance) : instance.onTick.bind(instance);
       cb.onLog(`Started ${entryPath}`);
       if (typeof instance.onStart === "function") {
-        await instance.onStart();
+        await instance.onStart(Dank);
       }
       while (!signal.aborted) {
         await refreshSnap();
-        RealmEngine._emitTickHooks(snap);
+        const guardMsg = checkSafetyGuards();
+        if (guardMsg) { cb.onLog(guardMsg); cb.onStatus(guardMsg); break; }
+        _emitTickHooks(snap);
         let nextDelay = 100;
         try {
-          const res = await tickFn(snap);
+          const res = await tickFn(Dank, snap);
           if (res === false) break;
           if (typeof res === "number" && res > 0) nextDelay = Math.max(50, res);
         } catch (err: any) {
@@ -473,13 +555,13 @@ export async function runDankScript(
         await sleepAbortable(nextDelay, signal);
       }
       if (typeof instance.onStop === "function") {
-        try { await instance.onStop(); } catch {}
+        try { await instance.onStop(Dank); } catch {}
       }
     } else if (typeof Entry === "function") {
       cb.onLog(`Running ${entryPath}()`);
-      await Entry(RealmEngine, signal);
+      await Entry(Dank, signal);
     } else {
-      cb.onLog(`Loaded ${entryPath} (no default class or function exported)`);
+      cb.onLog(`Loaded ${entryPath} (export a default function(Dank) or class with onLoop(Dank))`);
     }
   } catch (err: any) {
     cb.onLog(`[ERR] ${err?.message ?? err}`);

@@ -1,0 +1,9 @@
+{
+  "id": "mule-transfer",
+  "name": "Mule Item-Transfer Helper",
+  "version": "1.0.0",
+  "developer": "DankRealm",
+  "description": "Connects to target server, teleports/walks to your mule character in Nexus or Bazaar, and holds proximity for fast item/pot handoffs.",
+  "entry": "index.mjs",
+  "files": ["index.mjs"]
+}

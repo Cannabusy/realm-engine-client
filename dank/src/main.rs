@@ -314,6 +314,159 @@ fn set_script_active(active: bool, state: State<'_, AppState>) {
     }
 }
 
+#[derive(Serialize, serde::Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct StashAccountEntry {
+    pub name: String,
+    pub class_name: String,
+    pub level: i32,
+    pub fame: i32,
+    pub stars: i32,
+    pub map_name: String,
+    pub hp: i32,
+    pub max_hp: i32,
+    pub mp: i32,
+    pub max_mp: i32,
+    pub atk: i32,
+    pub def: i32,
+    pub spd: i32,
+    pub dex: i32,
+    pub vit: i32,
+    pub wis: i32,
+    pub equipment: Vec<(i32, String)>,
+    pub inventory: Vec<(i32, String)>,
+    pub backpack: Vec<(i32, String)>,
+    pub updated_at_ms: u64,
+}
+
+static STASH_CACHE_WRITE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn stash_cache_path() -> Option<PathBuf> {
+    logger::dankrealm_dir().map(|d| d.join("stash_cache.json"))
+}
+
+pub fn record_stash_snapshot(player: &packet_parser::PlayerState) {
+    if player.name.trim().is_empty() || player.object_id <= 0 {
+        return;
+    }
+    let Some(path) = stash_cache_path() else { return };
+    let _guard = STASH_CACHE_WRITE_LOCK.lock().unwrap();
+    let mut map: std::collections::BTreeMap<String, StashAccountEntry> = std::fs::read_to_string(&path)
+        .ok()
+        .and_then(|raw| serde_json::from_str(&raw).ok())
+        .unwrap_or_default();
+
+    let to_named = |ids: &[i32]| -> Vec<(i32, String)> {
+        ids.iter()
+            .map(|&id| {
+                if id > 0 {
+                    (id, packet_parser::item_name_by_id(id))
+                } else {
+                    (-1, String::new())
+                }
+            })
+            .collect()
+    };
+
+    let now_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0);
+
+    map.insert(
+        player.name.clone(),
+        StashAccountEntry {
+            name: player.name.clone(),
+            class_name: player.class_name.clone(),
+            level: player.level,
+            fame: player.fame,
+            stars: player.stars,
+            map_name: player.map_name.clone(),
+            hp: player.hp,
+            max_hp: player.max_hp,
+            mp: player.mp,
+            max_mp: player.max_mp,
+            atk: player.atk,
+            def: player.def,
+            spd: player.spd,
+            dex: player.dex,
+            vit: player.vit,
+            wis: player.wis,
+            equipment: to_named(&player.equipment),
+            inventory: to_named(&player.inventory),
+            backpack: if player.has_backpack { to_named(&player.backpack) } else { Vec::new() },
+            updated_at_ms: now_ms,
+        },
+    );
+    if let Ok(json) = serde_json::to_string_pretty(&map) {
+        let _ = std::fs::write(&path, json);
+    }
+}
+
+#[tauri::command]
+fn get_stash_cache() -> Vec<StashAccountEntry> {
+    let Some(path) = stash_cache_path() else { return Vec::new() };
+    let map: std::collections::BTreeMap<String, StashAccountEntry> = std::fs::read_to_string(&path)
+        .ok()
+        .and_then(|raw| serde_json::from_str(&raw).ok())
+        .unwrap_or_default();
+    map.into_values().collect()
+}
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct DebugHealthInfo {
+    pub packets_per_sec: u32,
+    pub dll_connected: bool,
+    pub unresolved_classes: Vec<String>,
+    pub reconnect_cmd: Option<String>,
+}
+
+#[tauri::command]
+fn get_debug_health(state: State<'_, AppState>) -> DebugHealthInfo {
+    let s = state.inner.lock().unwrap();
+    DebugHealthInfo {
+        packets_per_sec: proxy::packets_per_sec(),
+        dll_connected: s.dll_connected,
+        unresolved_classes: s.unresolved_classes.clone(),
+        reconnect_cmd: proxy::last_server_cmd(),
+    }
+}
+
+#[tauri::command]
+fn trigger_escape_now(state: State<'_, AppState>) {
+    let s = state.inner.lock().unwrap();
+    s.escape_notify.notify_one();
+}
+
+static AUTO_ENTER_PORTAL_ID: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(-1);
+
+#[tauri::command]
+fn auto_enter_portal(object_id: Option<i32>) {
+    use std::sync::atomic::Ordering;
+    match object_id {
+        Some(oid) if oid > 0 => {
+            let prev = AUTO_ENTER_PORTAL_ID.swap(oid, Ordering::Relaxed);
+            if prev <= 0 {
+                std::thread::spawn(|| {
+                    for _ in 0..60 {
+                        let cur = AUTO_ENTER_PORTAL_ID.load(Ordering::Relaxed);
+                        if cur <= 0 {
+                            break;
+                        }
+                        proxy::queue_chat_command(format!("/enterid {cur}"));
+                        std::thread::sleep(std::time::Duration::from_millis(350));
+                    }
+                    AUTO_ENTER_PORTAL_ID.store(-1, Ordering::Relaxed);
+                });
+            }
+        }
+        _ => {
+            AUTO_ENTER_PORTAL_ID.store(-1, Ordering::Relaxed);
+        }
+    }
+}
+
 #[tauri::command]
 fn get_script_snapshot(state: State<'_, AppState>) -> ScriptWorldSnapshot {
     let s = state.inner.lock().unwrap();
@@ -559,6 +712,9 @@ pub fn apply_proxy_plugin_kv(s: &mut Inner, key: &str, value: &serde_json::Value
         "_ui_lootHpPots"        => config.loot_hp_pots = value.as_bool().unwrap_or(true),
         "_ui_lootMpPots"        => config.loot_mp_pots = value.as_bool().unwrap_or(false),
         "_ui_lootStatPots"      => config.loot_stat_pots = value.as_bool().unwrap_or(true),
+        "_ui_onlyNeededStatPots" => config.only_needed_stat_pots = value.as_bool().unwrap_or(false),
+        "_ui_safeTpGuard"       => config.safe_tp_guard = value.as_bool().unwrap_or(true),
+        "_ui_crowdFollowFallback" => config.crowd_follow_fallback = value.as_bool().unwrap_or(false),
         "_ui_lootUts"           => config.loot_uts = value.as_bool().unwrap_or(true),
         "_ui_lootSts"           => config.loot_sts = value.as_bool().unwrap_or(true),
         "_ui_bigPortals"        => config.big_portals = value.as_bool().unwrap_or(false),
@@ -1257,6 +1413,10 @@ fn main() {
             clear_walk_target,
             set_script_active,
             get_script_snapshot,
+            get_stash_cache,
+            get_debug_health,
+            trigger_escape_now,
+            auto_enter_portal,
             send_chat_command,
             list_local_scripts,
             list_script_packages,

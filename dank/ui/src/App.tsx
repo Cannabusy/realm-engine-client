@@ -225,7 +225,61 @@ async function fetchGameBuild(): Promise<{ buildId: string; lastUpdated: string 
    ═══════════════════════════════════════════════════════════════════════════ */
 
 import { PLUGIN_DEFINITIONS, CATEGORIES, type PluginDef, type PluginSetting } from "./plugins";
-import { runDankScript } from "./scriptRunner";
+import { runDankScript, DEFAULT_SCRIPT_SAFETY, type ScriptSafetyConfig } from "./scriptRunner";
+
+const CLASS_MAX_CAPS: Record<number, [number, number, number, number, number, number, number, number]> = {
+  768: [720, 252, 55, 25, 65, 75, 40, 50], // Rogue
+  775: [700, 252, 75, 25, 55, 50, 40, 50], // Archer
+  782: [670, 385, 75, 25, 50, 75, 40, 60], // Wizard
+  784: [670, 385, 55, 25, 55, 60, 40, 75], // Priest
+  797: [770, 252, 75, 25, 50, 50, 75, 50], // Warrior
+  798: [770, 252, 50, 40, 50, 50, 75, 50], // Knight
+  799: [770, 252, 55, 30, 55, 55, 60, 75], // Paladin
+  800: [720, 305, 65, 25, 65, 75, 40, 60], // Assassin
+  801: [670, 385, 75, 25, 50, 60, 40, 75], // Necromancer
+  802: [700, 305, 65, 25, 55, 60, 40, 50], // Huntress
+  803: [670, 385, 65, 25, 60, 65, 40, 75], // Mystic
+  804: [720, 252, 65, 25, 75, 75, 40, 60], // Trickster
+  805: [670, 385, 70, 25, 60, 60, 75, 60], // Sorcerer
+  806: [720, 252, 70, 25, 60, 70, 60, 70], // Ninja
+  817: [770, 252, 75, 30, 55, 55, 60, 60], // Samurai
+  818: [670, 385, 55, 25, 55, 70, 45, 75], // Bard
+  819: [670, 385, 60, 25, 60, 75, 40, 75], // Summoner
+  820: [745, 252, 65, 25, 60, 65, 60, 50], // Kensei
+};
+
+function computePotsSummary(p?: { objectType?: number; maxHp?: number; maxMp?: number; atk?: number; def?: number; spd?: number; dex?: number; vit?: number; wis?: number }) {
+  const caps = p?.objectType ? CLASS_MAX_CAPS[p.objectType] : undefined;
+  if (!caps || !p) return null;
+  const labels = ["LIFE", "MANA", "ATK", "DEF", "SPD", "DEX", "VIT", "WIS"] as const;
+  const cur = [p.maxHp ?? 0, p.maxMp ?? 0, p.atk ?? 0, p.def ?? 0, p.spd ?? 0, p.dex ?? 0, p.vit ?? 0, p.wis ?? 0];
+  const pots = labels.map((label, i) => {
+    const diff = Math.max(0, caps[i] - cur[i]);
+    const count = i < 2 ? Math.ceil(diff / 5) : diff;
+    return { label, count };
+  });
+  const maxed = pots.filter((x) => x.count === 0).length;
+  return { maxed, remaining: pots.filter((x) => x.count > 0) };
+}
+
+function playSoftChime(freq = 740) {
+  try {
+    const Ctx = window.AudioContext || (window as any).webkitAudioContext;
+    if (!Ctx) return;
+    const ctx = new Ctx();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = "sine";
+    osc.frequency.value = freq;
+    gain.gain.setValueAtTime(0.06, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.22);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + 0.24);
+    setTimeout(() => { ctx.close().catch(() => {}); }, 300);
+  } catch {}
+}
 
 /* ═══════════════════════════════════════════════════════════════════════════
    SVG ICONS
@@ -581,6 +635,7 @@ function HomeTab({
   player, updater, accounts, gameData, portals,
   callouts, autoTpEnabled, setAutoTpEnabled, autoTpFilter, setAutoTpFilter,
   selectedScript, scriptRunning, onRunScript, onStopScript, onOpenScripts,
+  whiteBagCount, soulboundDmg, realmAlert, lootNotifs,
 }: {
   player?: PlayerData;
   updater: GameUpdaterState;
@@ -597,11 +652,39 @@ function HomeTab({
   onRunScript: () => void;
   onStopScript: () => void;
   onOpenScripts: () => void;
+  whiteBagCount: number;
+  soulboundDmg: { boss: string; dmg: number } | null;
+  realmAlert: { kind: string; text: string; ts: number } | null;
+  lootNotifs: { bagLabel: string; items: string[]; mapName: string; ts: number }[];
 }) {
   const [accountSearch, setAccountSearch] = useState("");
   const [accountSort, setAccountSort] = useState("newest");
   const [portalSearch, setPortalSearch] = useState("");
   const [cmdInput, setCmdInput] = useState("");
+  const [retryPortalId, setRetryPortalId] = useState<number | null>(null);
+  const portalSeenRef = useRef<Map<number, number>>(new Map());
+  const [, setClockTick] = useState(0);
+
+  useEffect(() => {
+    const seen = portalSeenRef.current;
+    const now = Date.now();
+    const activeIds = new Set(portals.map((p) => p.objectId));
+    for (const p of portals) {
+      if (!seen.has(p.objectId)) seen.set(p.objectId, now);
+    }
+    for (const id of Array.from(seen.keys())) {
+      if (!activeIds.has(id)) seen.delete(id);
+    }
+    if (retryPortalId && !activeIds.has(retryPortalId)) setRetryPortalId(null);
+  }, [portals, retryPortalId]);
+
+  useEffect(() => {
+    if (portals.length === 0) return;
+    const t = setInterval(() => setClockTick((x) => x + 1), 1000);
+    return () => clearInterval(t);
+  }, [portals.length]);
+
+  const potsSummary = useMemo(() => computePotsSummary(player), [player]);
 
   const COMMAND_HINTS = [
     "/loc", "/recon", "/pq", "/tp ", "/enter ", "/con USEast", "/con USWest3", "/con EUWest",
@@ -675,6 +758,18 @@ function HomeTab({
                 ))}
               </div>
             )}
+            {player?.alive && potsSummary && (
+              <div style={{ marginTop: 6, padding: "5px 8px", borderRadius: 6, background: "rgba(116,255,33,0.06)", border: "1px solid rgba(116,255,33,0.16)", fontSize: 11, display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center" }}>
+                <strong style={{ color: "var(--kush)" }}>{potsSummary.maxed}/8 MAX</strong>
+                {potsSummary.remaining.length === 0 ? (
+                  <span style={{ color: "#4ade80" }}>Character fully 8/8!</span>
+                ) : (
+                  potsSummary.remaining.map((r) => (
+                    <span key={r.label} style={{ color: "#cbd5e1" }}>{r.label}:{r.count}</span>
+                  ))
+                )}
+              </div>
+            )}
             <div className="equip-label">Equipment</div>
             <div className="equip-grid">
               {[0, 1, 2, 3].map((i) => (
@@ -701,11 +796,21 @@ function HomeTab({
               <button className="btn-ghost-dank btn-sm" onClick={onOpenScripts}>Browse</button>
             </div>
             <div className="stats-grid">
-              <div className="stat-cell"><span className="stat-label">TIME ONLINE</span><span className="stat-value">0s</span></div>
-              <div className="stat-cell"><span className="stat-label">WHITE BAGS</span><span className="stat-value">0</span></div>
+              <div className="stat-cell"><span className="stat-label">BOSS DMG</span><span className="stat-value" style={{ color: (soulboundDmg?.dmg ?? 0) >= 1000 ? "#4ade80" : undefined }}>{soulboundDmg ? `${soulboundDmg.dmg}${(soulboundDmg.dmg >= 1000) ? " SB" : ""}` : "0"}</span></div>
+              <div className="stat-cell"><span className="stat-label">WHITE BAGS</span><span className="stat-value">{whiteBagCount}</span></div>
               <div className="stat-cell"><span className="stat-label">FAME GAINED</span><span className="stat-value">0</span></div>
               <div className="stat-cell"><span className="stat-label">AVG FPM</span><span className="stat-value">0</span></div>
             </div>
+            {realmAlert && (
+              <div style={{ marginTop: 8, padding: "6px 9px", borderRadius: 6, background: "rgba(250,204,21,0.12)", border: "1px solid rgba(250,204,21,0.35)", fontSize: 11.5, color: "#fde047" }}>
+                <strong>{realmAlert.kind === "realm_closed" ? "REALM CLOSED" : "ORYX SHAKE"}:</strong> {realmAlert.text}
+              </div>
+            )}
+            {lootNotifs.length > 0 && (
+              <div style={{ marginTop: 6, fontSize: 11, color: "#cbd5e1" }}>
+                Last drop: <strong style={{ color: "#4ade80" }}>{lootNotifs[0].bagLabel}</strong> {lootNotifs[0].items.join(", ") || lootNotifs[0].mapName}
+              </div>
+            )}
           </div>
         </div>
 
@@ -759,20 +864,30 @@ function HomeTab({
           <div className="card">
             <div className="card-hdr">
               <span className="card-label">DUNGEON CALLOUTS ({callouts.length})</span>
-              <label style={{ display: "flex", alignItems: "center", gap: 4, fontSize: 11, color: "#9aa5b5", cursor: "pointer" }}>
-                <input type="checkbox" checked={autoTpEnabled} onChange={(e) => setAutoTpEnabled(e.target.checked)} />
-                Auto-TP
-              </label>
+              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <button className="btn-ghost-dank btn-xs" onClick={() => invoke("send_chat_command", { command: "/pq" }).catch(() => {})} title="Teleport to healthiest player closest to quest">/pq</button>
+                <label style={{ display: "flex", alignItems: "center", gap: 4, fontSize: 11, color: "#9aa5b5", cursor: "pointer" }}>
+                  <input type="checkbox" checked={autoTpEnabled} onChange={(e) => setAutoTpEnabled(e.target.checked)} />
+                  Auto-TP
+                </label>
+              </div>
             </div>
             {autoTpEnabled && (
-              <input
-                type="text"
-                className="search-input"
-                placeholder="Auto-TP keywords (comma-separated)…"
-                value={autoTpFilter}
-                onChange={(e) => setAutoTpFilter(e.target.value)}
-                style={{ marginBottom: 6 }}
-              />
+              <>
+                <div style={{ display: "flex", gap: 4, marginBottom: 6, flexWrap: "wrap" }}>
+                  <button className="btn-ghost-dank btn-xs" onClick={() => setAutoTpFilter("snake,sprite,udl,abyss,sewers,pup")}>Early/Mid</button>
+                  <button className="btn-ghost-dank btn-xs" onClick={() => setAutoTpFilter("shatters,o3,cult,void,fungal,nest")}>Late/Exalt</button>
+                  <button className="btn-ghost-dank btn-xs" onClick={() => setAutoTpFilter("o1,o2,realm,event,oryx")}>Missions</button>
+                </div>
+                <input
+                  type="text"
+                  className="search-input"
+                  placeholder="Auto-TP keywords (comma-separated)…"
+                  value={autoTpFilter}
+                  onChange={(e) => setAutoTpFilter(e.target.value)}
+                  style={{ marginBottom: 6 }}
+                />
+              </>
             )}
             <div className="accounts-roster dank-scroll" style={{ maxHeight: 130 }}>
               {callouts.length === 0 ? (
@@ -820,25 +935,48 @@ function HomeTab({
                 {portals
                   .filter((p) => !portalSearch || p.name.toLowerCase().includes(portalSearch.toLowerCase()))
                   .slice(0, 30)
-                  .map((p) => (
-                    <div key={p.objectId} className="account-row" style={{ gap: 8 }}>
-                      <span className="account-label" title={`(${p.x.toFixed(1)}, ${p.y.toFixed(1)})`}>{p.name}</span>
-                      <span className="account-method" style={{ marginLeft: "auto" }}>{Math.round(p.distance)}t</span>
-                      <button
-                        className="btn-ghost-dank btn-xs"
-                        onClick={() => invoke("walk_to_portal", { x: p.x, y: p.y }).catch(() => {})}
-                      >
-                        Walk
-                      </button>
-                      <button
-                        className="btn-kush btn-xs"
-                        onClick={() => invoke("send_chat_command", { command: `/enterid ${p.objectId}` }).catch(() => {})}
-                        title="Send USEPORTAL (47) to enter portal"
-                      >
-                        Enter
-                      </button>
-                    </div>
-                  ))}
+                  .map((p) => {
+                    const seenAt = portalSeenRef.current.get(p.objectId) ?? Date.now();
+                    const ageSec = Math.floor((Date.now() - seenAt) / 1000);
+                    const ttl = /shatters/i.test(p.name) ? 70 : /wine cellar|oryx/i.test(p.name) ? 120 : 30;
+                    const rem = Math.max(0, ttl - ageSec);
+                    const isKeyPop = /shatters|oryx|sanctuary|cult|void|fungal|nest|kogbold|moonlight|tomb|ocean/i.test(p.name);
+                    const isRetrying = retryPortalId === p.objectId;
+                    return (
+                      <div key={p.objectId} className="account-row" style={{ gap: 6, borderColor: isKeyPop ? "rgba(116,255,33,0.3)" : undefined }}>
+                        <span className="account-label" style={{ color: isKeyPop ? "var(--kush)" : undefined }} title={`(${p.x.toFixed(1)}, ${p.y.toFixed(1)})`}>{p.name}</span>
+                        <span className="account-method" style={{ marginLeft: "auto" }}>{Math.round(p.distance)}t · {rem}s</span>
+                        <button
+                          className="btn-ghost-dank btn-xs"
+                          onClick={() => invoke("walk_to_portal", { x: p.x, y: p.y }).catch(() => {})}
+                        >
+                          Walk
+                        </button>
+                        <button
+                          className={isRetrying ? "btn-ghost-dank btn-xs btn-stop" : "btn-ghost-dank btn-xs"}
+                          onClick={() => {
+                            if (isRetrying) {
+                              setRetryPortalId(null);
+                              invoke("auto_enter_portal", { objectId: null }).catch(() => {});
+                            } else {
+                              setRetryPortalId(p.objectId);
+                              invoke("auto_enter_portal", { objectId: p.objectId }).catch(() => {});
+                            }
+                          }}
+                          title="Retry entering busy/full portal every 350ms"
+                        >
+                          {isRetrying ? "Stop" : "Retry"}
+                        </button>
+                        <button
+                          className="btn-kush btn-xs"
+                          onClick={() => invoke("send_chat_command", { command: `/enterid ${p.objectId}` }).catch(() => {})}
+                          title="Send USEPORTAL (47) to enter portal"
+                        >
+                          Enter
+                        </button>
+                      </div>
+                    );
+                  })}
               </div>
             </div>
           )}
@@ -1104,6 +1242,15 @@ function PluginsTab({
 
   const [showAdvanced, setShowAdvanced] = useState(false);
   const active = plugins.find((p) => p.id === selected);
+  const [debugHealth, setDebugHealth] = useState<{ packetsPerSec: number; dllConnected: boolean; unresolvedClasses: string[]; reconnectCmd: string | null } | null>(null);
+
+  useEffect(() => {
+    if (active?.category !== "Debug") return;
+    const poll = () => invoke<any>("get_debug_health").then(setDebugHealth).catch(() => {});
+    poll();
+    const t = setInterval(poll, 1500);
+    return () => clearInterval(t);
+  }, [active?.category]);
 
   // Filter settings by autoDodgeMode, class-gated Auto-Ability profile, and visibleWhen
   const { basicSettings, advancedSettings } = useMemo(() => {
@@ -1285,6 +1432,40 @@ function PluginsTab({
                         {renderSettingsGroup(advancedSettings)}
                       </div>
                     )}
+                  </div>
+                )}
+              </div>
+            )}
+            {active.category === "Debug" && debugHealth && (
+              <div style={{ marginTop: 12, padding: 10, borderRadius: 8, background: "rgba(0,0,0,0.28)", border: "1px solid var(--line)", display: "flex", flexDirection: "column", gap: 6 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                  <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: "0.06em", color: "var(--kush)" }}>LIVE PACKET & OFFSET HEALTH</span>
+                  <div style={{ display: "flex", gap: 6 }}>
+                    {debugHealth.reconnectCmd && (
+                      <button
+                        className="btn-ghost-dank btn-xs"
+                        onClick={() => navigator.clipboard?.writeText(debugHealth.reconnectCmd!)}
+                      >
+                        Copy {debugHealth.reconnectCmd}
+                      </button>
+                    )}
+                    <button
+                      className="btn-ghost-dank btn-xs btn-stop"
+                      onClick={() => invoke("trigger_escape_now").catch(() => {})}
+                      title="Send immediate proxy PKT_ESCAPE"
+                    >
+                      Panic Nexus
+                    </button>
+                  </div>
+                </div>
+                <div style={{ display: "flex", gap: 14, fontSize: 12, color: "#cbd5e1" }}>
+                  <span>Packets/s: <strong>{debugHealth.packetsPerSec}</strong></span>
+                  <span>DLL Bridge: <strong style={{ color: debugHealth.dllConnected ? "#4ade80" : "#f87171" }}>{debugHealth.dllConnected ? "Connected" : "Offline"}</strong></span>
+                  <span>Unresolved IL2CPP: <strong style={{ color: debugHealth.unresolvedClasses.length ? "#facc15" : "#4ade80" }}>{debugHealth.unresolvedClasses.length}</strong></span>
+                </div>
+                {debugHealth.unresolvedClasses.length > 0 && (
+                  <div style={{ fontSize: 11, color: "#facc15", fontFamily: "monospace" }}>
+                    {debugHealth.unresolvedClasses.join(", ")}
                   </div>
                 )}
               </div>
@@ -1557,6 +1738,15 @@ function AccountsTab() {
   const [showAdd, setShowAdd] = useState(false);
   const [showImportAccounts, setShowImportAccounts] = useState(false);
   const [importAccountsRaw, setImportAccountsRaw] = useState("");
+  const [stashEntries, setStashEntries] = useState<Array<{
+    name: string; className: string; level: number; fame: number; stars: number; mapName: string;
+    equipment: [number, string][]; inventory: [number, string][]; backpack: [number, string][]; updatedAtMs: number;
+  }>>([]);
+  const [stashSearch, setStashSearch] = useState("");
+
+  useEffect(() => {
+    invoke<any[]>("get_stash_cache").then((res) => setStashEntries(res ?? [])).catch(() => {});
+  }, []);
   const [newAcc, setNewAcc] = useState<{
     group: string;
     name: string;
@@ -1726,6 +1916,56 @@ function AccountsTab() {
         <button className="btn-ghost-dank btn-sm" disabled={page >= totalPages} onClick={() => setPage((p) => Math.min(totalPages, p + 1))}>&gt;</button>
       </div>
 
+      <div className="card" style={{ marginTop: 12 }}>
+        <div className="card-hdr">
+          <span className="card-label">PASSIVE ACCOUNT & STASH CACHE ({stashEntries.length})</span>
+          <div style={{ display: "flex", gap: 6 }}>
+            <input
+              type="search"
+              className="search-input"
+              style={{ width: 180, marginBottom: 0 }}
+              placeholder="Search cached items / IGN…"
+              value={stashSearch}
+              onChange={(e) => setStashSearch(e.target.value)}
+            />
+            <button className="btn-ghost-dank btn-xs" onClick={() => invoke<any[]>("get_stash_cache").then((r) => setStashEntries(r ?? [])).catch(() => {})}>
+              Refresh
+            </button>
+          </div>
+        </div>
+        {stashEntries.length === 0 ? (
+          <div className="empty-text" style={{ fontSize: 12 }}>
+            Log into any character and visit Nexus or Vault — gear, inventory, backpack, stats, and fame auto-cache here without credentials.
+          </div>
+        ) : (
+          <div className="accounts-roster dank-scroll" style={{ maxHeight: 190, display: "flex", flexDirection: "column", gap: 6 }}>
+            {stashEntries
+              .filter((st) => {
+                if (!stashSearch.trim()) return true;
+                const q = stashSearch.toLowerCase();
+                return st.name.toLowerCase().includes(q)
+                  || st.equipment.some(([, n]) => n.toLowerCase().includes(q))
+                  || st.inventory.some(([, n]) => n.toLowerCase().includes(q))
+                  || st.backpack.some(([, n]) => n.toLowerCase().includes(q));
+              })
+              .map((st) => {
+                const items = [...st.equipment, ...st.inventory, ...st.backpack].filter(([id, n]) => id > 0 && n);
+                return (
+                  <div key={st.name} style={{ padding: "7px 10px", borderRadius: 6, background: "rgba(0,0,0,0.24)", border: "1px solid rgba(255,255,255,0.08)" }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12 }}>
+                      <span><strong style={{ color: "var(--kush)" }}>{st.name}</strong> · {st.className || "Hero"} Lv{st.level} · {st.fame} Fame</span>
+                      <span style={{ color: "var(--mute)", fontSize: 11 }}>{st.mapName} · {new Date(st.updatedAtMs).toLocaleTimeString()}</span>
+                    </div>
+                    <div style={{ fontSize: 11, color: "#cbd5e1", marginTop: 4 }}>
+                      {items.length > 0 ? items.map(([, n]) => n).join(" · ") : "Empty slots"}
+                    </div>
+                  </div>
+                );
+              })}
+          </div>
+        )}
+      </div>
+
       {showAdd && (
         <div
           style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.65)", zIndex: 9999, display: "flex", alignItems: "center", justifyContent: "center" }}
@@ -1804,7 +2044,8 @@ function AccountsTab() {
    ═══════════════════════════════════════════════════════════════════════════ */
 
 function ScriptsTab({
-  scriptsDir, setScriptsDir, selectedScript, setSelectedScript, scriptRunning, scriptStatus, scriptLogs, onRunScript, onStopScript,
+  scriptsDir, setScriptsDir, selectedScript, setSelectedScript, scriptRunning, scriptStatus, scriptLogs,
+  scriptSafety, setScriptSafety, onRunScript, onStopScript,
 }: {
   scriptsDir: string;
   setScriptsDir: (d: string) => void;
@@ -1813,7 +2054,9 @@ function ScriptsTab({
   scriptRunning: boolean;
   scriptStatus: string;
   scriptLogs: string[];
-  onRunScript: (pkg?: ScriptPackageInfo) => void;
+  scriptSafety: ScriptSafetyConfig;
+  setScriptSafety: (s: ScriptSafetyConfig) => void;
+  onRunScript: (pkg?: ScriptPackageInfo, inlineEntry?: string, inlineCode?: string) => void;
   onStopScript: () => void;
 }) {
   const [packages, setPackages] = useState<ScriptPackageInfo[]>([]);
@@ -1850,6 +2093,31 @@ function ScriptsTab({
     invoke("save_local_script", { name: activeFile.trim(), content, dir })
       .then(() => { setStatusMsg(`Saved ${activeFile}`); refresh(); })
       .catch(() => setStatusMsg("Failed to save script"));
+  };
+
+  const createNewScript = () => {
+    const slug = `custom-script-${Date.now().toString().slice(-4)}`;
+    const dir = scriptsDir.trim() || null;
+    const manifest = JSON.stringify({
+      id: slug,
+      name: slug,
+      version: "1.0.0",
+      developer: "User",
+      entry: "index.mjs",
+      files: ["index.mjs"],
+    }, null, 2);
+    const starter = `import { Dank } from '@dankrealm/sdk';\n\nexport default async function (dank) {\n  dank.ui.log('Running ${slug}...');\n  dank.ui.status('Active in ' + (dank.self.map || 'Nexus'));\n  while (!dank.signal.aborted) {\n    await dank.sleep(500);\n  }\n}\n`;
+    Promise.all([
+      invoke("save_local_script", { name: `${slug}/realmengine.script.json`, content: manifest, dir }),
+      invoke("save_local_script", { name: `${slug}/index.mjs`, content: starter, dir }),
+    ])
+      .then(() => {
+        setActiveFile(`${slug}/index.mjs`);
+        setContent(starter);
+        setStatusMsg(`Created ${slug}`);
+        refresh();
+      })
+      .catch(() => setStatusMsg("Failed to create script package"));
   };
 
   return (
@@ -1930,13 +2198,37 @@ function ScriptsTab({
             )}
           </div>
           <div style={{ display: "flex", gap: 6 }}>
+            <button className="btn-ghost-dank btn-sm" onClick={createNewScript}>+ New</button>
             <button className="btn-ghost-dank btn-sm" onClick={saveScript}>Save</button>
             {scriptRunning ? (
               <button className="btn-ghost-dank btn-sm btn-stop" onClick={onStopScript}>Stop</button>
             ) : (
-              <button className="btn-kush btn-sm" onClick={() => onRunScript(selectedScript ?? undefined)}>Run</button>
+              <button className="btn-kush btn-sm" onClick={() => onRunScript(selectedScript ?? undefined, activeFile, content)}>Run</button>
             )}
           </div>
+        </div>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 12, alignItems: "center", fontSize: 11.5, color: "#9aa5b5", padding: "5px 8px", borderRadius: 6, background: "rgba(0,0,0,0.22)", border: "1px solid var(--line)" }}>
+          <strong style={{ color: "var(--kush)" }}>SAFETY GUARDS:</strong>
+          <label style={{ display: "flex", alignItems: "center", gap: 5 }}>
+            Low-HP Stop %
+            <input
+              type="number"
+              min={0}
+              max={95}
+              value={scriptSafety.guardHpPct}
+              onChange={(e) => setScriptSafety({ ...scriptSafety, guardHpPct: Number(e.target.value) || 0 })}
+              className="setting-text"
+              style={{ width: 48, fontSize: 11, padding: "2px 5px" }}
+            />
+          </label>
+          <label style={{ display: "flex", alignItems: "center", gap: 4, cursor: "pointer" }}>
+            <input type="checkbox" checked={scriptSafety.stopOnNexus} onChange={(e) => setScriptSafety({ ...scriptSafety, stopOnNexus: e.target.checked })} />
+            Stop on Nexus Escape
+          </label>
+          <label style={{ display: "flex", alignItems: "center", gap: 4, cursor: "pointer" }}>
+            <input type="checkbox" checked={scriptSafety.enforceSafeWalk} onChange={(e) => setScriptSafety({ ...scriptSafety, enforceSafeWalk: e.target.checked })} />
+            Enforce SafeWalk
+          </label>
         </div>
         <textarea
           className="dank-scroll"
@@ -2387,6 +2679,11 @@ export default function App() {
   const scriptAbortRef = useRef<AbortController | null>(null);
   const [scriptStatus, setScriptStatus] = useState("");
   const [scriptLogs, setScriptLogs] = useState<string[]>([]);
+  const [scriptSafety, setScriptSafety] = useState<ScriptSafetyConfig>(DEFAULT_SCRIPT_SAFETY);
+  const [whiteBagCount, setWhiteBagCount] = useState(0);
+  const [soulboundDmg, setSoulboundDmg] = useState<{ boss: string; dmg: number } | null>(null);
+  const [realmAlert, setRealmAlert] = useState<{ kind: string; text: string; ts: number } | null>(null);
+  const [lootNotifs, setLootNotifs] = useState<{ bagLabel: string; items: string[]; mapName: string; ts: number }[]>([]);
 
   const handleStopSelectedScript = useCallback(() => {
     scriptAbortRef.current?.abort();
@@ -2397,17 +2694,18 @@ export default function App() {
     invoke("set_script_active", { active: false }).catch(() => {});
   }, []);
 
-  const handleRunSelectedScript = useCallback(async (pkg?: ScriptPackageInfo) => {
+  const handleRunSelectedScript = useCallback(async (pkg?: ScriptPackageInfo, inlineEntry?: string, inlineCode?: string) => {
     const target = pkg ?? selectedScript;
-    if (!target) return;
+    const entry = target?.entry ?? inlineEntry ?? "starter.txt";
+    const label = target?.name ?? entry;
     scriptAbortRef.current?.abort();
     const ctrl = new AbortController();
     scriptAbortRef.current = ctrl;
-    setSelectedScript(target);
+    if (target) setSelectedScript(target);
     setScriptRunning(true);
-    setScriptStatus(`Running ${target.name}...`);
+    setScriptStatus(`Running ${label}...`);
     setScriptLogs([]);
-    await runDankScript(target.entry, scriptsDir.trim() || null, ctrl.signal, {
+    await runDankScript(entry, scriptsDir.trim() || null, ctrl.signal, {
       onLog: (line) => setScriptLogs((prev) => [...prev.slice(-39), line]),
       onStatus: (msg) => setScriptStatus(msg),
       onDone: () => {
@@ -2416,11 +2714,12 @@ export default function App() {
           setScriptRunning(false);
         }
       },
-    });
-  }, [selectedScript, scriptsDir]);
+    }, scriptSafety, target ? undefined : inlineCode);
+  }, [selectedScript, scriptsDir, scriptSafety]);
   const [callouts, setCallouts] = useState<{ caller: string; text: string; ts: number }[]>([]);
   const [autoTpEnabled, setAutoTpEnabled] = useState(false);
   const [autoTpFilter, setAutoTpFilter] = useState("shatters,o3,cult,void,fungal,nest");
+  const lastAutoTpRef = useRef<Record<string, number>>({});
 
   useEffect(() => {
     const unlisten = listen<{ caller: string; text: string; ts: number }>("chat-callout", (ev) => {
@@ -2429,12 +2728,44 @@ export default function App() {
         const filters = autoTpFilter.split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
         const lower = ev.payload.text.toLowerCase();
         if (filters.length === 0 || filters.some((f) => lower.includes(f))) {
-          invoke("send_chat_command", { command: `/tp ${ev.payload.caller}` }).catch(() => {});
+          const now = Date.now();
+          const last = lastAutoTpRef.current[ev.payload.caller] ?? 0;
+          if (now - last >= 10_000) {
+            lastAutoTpRef.current[ev.payload.caller] = now;
+            invoke("send_chat_command", { command: `/tp ${ev.payload.caller}` }).catch(() => {});
+          }
         }
       }
     });
     return () => { unlisten.then((fn) => fn()); };
   }, [autoTpEnabled, autoTpFilter]);
+
+  useEffect(() => {
+    const u1 = listen<{ kind: string; text: string; ts: number }>("realm-alert", (ev) => {
+      setRealmAlert(ev.payload);
+      playSoftChime(880);
+    });
+    const u2 = listen<{ bagLabel: string; isWhiteOrRed: boolean; items: string[]; mapName: string; ts: number }>("rare-bag-spawn", (ev) => {
+      setLootNotifs((prev) => [ev.payload, ...prev].slice(0, 20));
+      if (ev.payload.isWhiteOrRed) {
+        setWhiteBagCount((c) => c + 1);
+        playSoftChime(1046);
+      }
+    });
+    const u3 = listen<{ targetName: string; damage: number; isBoss: boolean }>("damage-sniffer-outgoing", (ev) => {
+      if (ev.payload.damage > 0 && ev.payload.isBoss) {
+        setSoulboundDmg((prev) => {
+          const same = prev && prev.boss === ev.payload.targetName;
+          return { boss: ev.payload.targetName, dmg: (same ? prev.dmg : 0) + ev.payload.damage };
+        });
+      }
+    });
+    return () => {
+      u1.then((fn) => fn());
+      u2.then((fn) => fn());
+      u3.then((fn) => fn());
+    };
+  }, []);
   const [updater, setUpdater] = useState<GameUpdaterState>(DEFAULT_UPDATER);
   const [accounts] = useState<AccountInfo[]>([]);
   const [gameData, setGameData] = useState<GameData | null>(null);
@@ -2760,6 +3091,10 @@ export default function App() {
                 onRunScript={() => handleRunSelectedScript()}
                 onStopScript={handleStopSelectedScript}
                 onOpenScripts={() => setTab("scripts")}
+                whiteBagCount={whiteBagCount}
+                soulboundDmg={soulboundDmg}
+                realmAlert={realmAlert}
+                lootNotifs={lootNotifs}
               />
             )}
             {tab === "plugins" && (
@@ -2783,6 +3118,8 @@ export default function App() {
                 scriptRunning={scriptRunning}
                 scriptStatus={scriptStatus}
                 scriptLogs={scriptLogs}
+                scriptSafety={scriptSafety}
+                setScriptSafety={setScriptSafety}
                 onRunScript={handleRunSelectedScript}
                 onStopScript={handleStopSelectedScript}
               />

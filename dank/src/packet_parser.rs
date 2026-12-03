@@ -370,6 +370,7 @@ pub struct ProxyPluginConfig {
     pub overfill_hp_pots: bool,
     pub overfill_mp_pots: bool,
     pub loot_stat_pots: bool,
+    pub only_needed_stat_pots: bool,
     pub loot_uts: bool,
     pub loot_sts: bool,
     pub loot_marks: bool,
@@ -428,6 +429,9 @@ pub struct ProxyPluginConfig {
     // Anti-AFK
     pub anti_afk_enabled: bool,
     pub anti_afk_interval_sec: i32,
+    // Safety / QoL
+    pub safe_tp_guard: bool,
+    pub crowd_follow_fallback: bool,
 }
 
 impl Default for ProxyPluginConfig {
@@ -479,6 +483,7 @@ impl Default for ProxyPluginConfig {
             overfill_hp_pots: false,
             overfill_mp_pots: false,
             loot_stat_pots: true,
+            only_needed_stat_pots: false,
             loot_uts: true,
             loot_sts: true,
             loot_marks: false,
@@ -533,6 +538,8 @@ impl Default for ProxyPluginConfig {
             log_hits: false,
             anti_afk_enabled: false,
             anti_afk_interval_sec: 240,
+            safe_tp_guard: true,
+            crowd_follow_fallback: false,
         }
     }
 }
@@ -878,6 +885,13 @@ pub enum ParsedEvent {
     PortalList(Vec<PortalInfo>),
     /// Filtered loot-bag pathfinding target (Some((x, y)) to walk, None to clear).
     WalkToBag(Option<(f32, f32)>),
+    /// Rare bag (Blue/Gold/Orange/Red/White) spawned in UPDATE.
+    RareBagSpawn {
+        bag_label: String,
+        is_white_or_red: bool,
+        items: Vec<String>,
+        map_name: String,
+    },
     /// Entered a new map.
     MapInfo {
         width: i32,
@@ -1926,6 +1940,30 @@ impl ProxySession {
                         }
                     }
                 }
+                if should_scale_bag(ent.object_type, 2) {
+                    let is_white_or_red = matches!(ent.object_type, 0x50c | 0x510 | 0x6ac | 0x6c0);
+                    let bag_label = match ent.object_type {
+                        0x50c | 0x510 => "White Bag",
+                        0x6ac | 0x6c0 => "Red Bag",
+                        0x50f | 0x6bf => "Orange Bag (ST)",
+                        0x50e | 0x6bc => "Gold Bag",
+                        _ => "Blue Bag",
+                    }
+                    .to_string();
+                    let items: Vec<String> = ent
+                        .bag_slots
+                        .iter()
+                        .copied()
+                        .filter(|&id| id > 0)
+                        .map(item_name_by_id)
+                        .collect();
+                    events.push(ParsedEvent::RareBagSpawn {
+                        bag_label,
+                        is_white_or_red,
+                        items,
+                        map_name: self.player.map_name.clone(),
+                    });
+                }
                 self.entities.insert(obj_id, ent);
             }
         }
@@ -2499,7 +2537,7 @@ impl ProxySession {
                 if self.swapped_bag_slots.get(&(ent.object_id, slot as i32)) == Some(&item_id) {
                     continue;
                 }
-                if !should_loot_item(item_id, &self.plugin_config) {
+                if !should_loot_item(item_id, &self.plugin_config, Some(&self.player)) {
                     continue;
                 }
                 if let Some((dest_slot, dest_item)) = self.find_loot_dest(item_id) {
@@ -3326,7 +3364,48 @@ fn item_matches_list(item_id: i32, name_opt: Option<&str>, list: &[String]) -> b
     false
 }
 
-fn should_loot_item(item_id: i32, cfg: &ProxyPluginConfig) -> bool {
+/// Returns `[max_hp, max_mp, atk, def, spd, dex, vit, wis]` base caps for all 18 classes.
+fn class_max_stats(object_type: u16) -> Option<[i32; 8]> {
+    Some(match object_type {
+        768 => [720, 252, 55, 25, 65, 75, 40, 50], // Rogue
+        775 => [700, 252, 75, 25, 55, 50, 40, 50], // Archer
+        782 => [670, 385, 75, 25, 50, 75, 40, 60], // Wizard
+        784 => [670, 385, 55, 25, 55, 60, 40, 75], // Priest
+        797 => [770, 252, 75, 25, 50, 50, 75, 50], // Warrior
+        798 => [770, 252, 50, 40, 50, 50, 75, 50], // Knight
+        799 => [770, 252, 55, 30, 55, 55, 60, 75], // Paladin
+        800 => [720, 305, 65, 25, 65, 75, 40, 60], // Assassin
+        801 => [670, 385, 75, 25, 50, 60, 40, 75], // Necromancer
+        802 => [700, 305, 65, 25, 55, 60, 40, 50], // Huntress
+        803 => [670, 385, 65, 25, 60, 65, 40, 75], // Mystic
+        804 => [720, 252, 65, 25, 75, 75, 40, 60], // Trickster
+        805 => [670, 385, 70, 25, 60, 60, 75, 60], // Sorcerer
+        806 => [720, 252, 70, 25, 60, 70, 60, 70], // Ninja
+        817 => [770, 252, 75, 30, 55, 55, 60, 60], // Samurai
+        818 => [670, 385, 55, 25, 55, 70, 45, 75], // Bard
+        819 => [670, 385, 60, 25, 60, 75, 40, 75], // Summoner
+        820 => [745, 252, 65, 25, 60, 65, 60, 50], // Kensei
+        _ => return None,
+    })
+}
+
+fn stat_pot_is_needed(item_name: &str, player: &PlayerState) -> bool {
+    let Some(caps) = class_max_stats(player.object_type) else {
+        return true;
+    };
+    let lower = item_name.to_ascii_lowercase();
+    if lower.contains("life") { return player.max_hp < caps[0]; }
+    if lower.contains("mana") { return player.max_mp < caps[1]; }
+    if lower.contains("attack") { return player.atk < caps[2]; }
+    if lower.contains("defense") { return player.def < caps[3]; }
+    if lower.contains("speed") { return player.spd < caps[4]; }
+    if lower.contains("dexterity") { return player.dex < caps[5]; }
+    if lower.contains("vitality") { return player.vit < caps[6]; }
+    if lower.contains("wisdom") { return player.wis < caps[7]; }
+    true
+}
+
+fn should_loot_item(item_id: i32, cfg: &ProxyPluginConfig, player: Option<&PlayerState>) -> bool {
     let catalog_entry = item_catalog().get(&item_id);
     let item_name = catalog_entry.map(|(n, _)| n.as_str());
     if item_matches_list(item_id, item_name, &cfg.loot_blacklist) {
@@ -3353,7 +3432,15 @@ fn should_loot_item(item_id: i32, cfg: &ProxyPluginConfig) -> bool {
         | 5094
         | 2793 | 2794 | 5471 | 5472 | 9070 | 9071
     ) {
-        return cfg.loot_stat_pots;
+        if !cfg.loot_stat_pots {
+            return false;
+        }
+        if cfg.only_needed_stat_pots {
+            if let (Some(name), Some(p)) = (item_name, player) {
+                return stat_pot_is_needed(name, p);
+            }
+        }
+        return true;
     }
     if let Some((name, bag_type)) = item_catalog().get(&item_id) {
         if cfg.loot_marks && name.contains("Mark of ") {

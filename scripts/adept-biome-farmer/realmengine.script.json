@@ -1,0 +1,9 @@
+{
+  "id": "adept-biome-farmer",
+  "name": "Adept Biome Farmer & Beacon Retreat",
+  "version": "1.0.0",
+  "developer": "DankRealm",
+  "description": "Farms realm quests/biome mobs with Unified Dodge + SafeWalk and automatically retreats to the nearest healing Beacon when HP drops below 60%.",
+  "entry": "index.mjs",
+  "files": ["index.mjs"]
+}

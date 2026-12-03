@@ -254,6 +254,7 @@ export const PLUGIN_DEFINITIONS: PluginDef[] = [
       { key: "_ui_lootUts", label: "Loot UTs", type: "boolean", default: true, section: "Loot Filters & Options" },
       { key: "_ui_lootSts", label: "Loot STs", type: "boolean", default: true, section: "Loot Filters & Options" },
       { key: "_ui_lootStatPots", label: "Loot Stat Potions", type: "boolean", default: true, section: "Loot Filters & Options" },
+      { key: "_ui_onlyNeededStatPots", label: "Only loot needed stat pots", hint: "Skips stat potions for stats already maxed on your active character.", type: "boolean", default: false, visibleWhen: { key: "_ui_lootStatPots", value: true }, section: "Loot Filters & Options" },
       { key: "_ui_lootEggs", label: "Loot Eggs", type: "boolean", default: false, section: "Loot Filters & Options" },
       { key: "_ui_stackConsumables", label: "Stack Consumables into Quick Slots", type: "boolean", default: true, section: "Loot Filters & Options" },
       { key: "_ui_lootWishlist", label: "Wishlist (comma-separated names or IDs)", type: "text", default: "", section: "Loot Filters & Options" },
@@ -294,6 +295,8 @@ export const PLUGIN_DEFINITIONS: PluginDef[] = [
     description: "Follow a named player using the DLL A* navigator (or /follow <name> in chat).",
     settings: [
       { key: "followEntityName", label: "Player name", hint: "Exact or partial player name to follow. Leave blank or use /follow in chat to stop.", type: "text", default: "" },
+      { key: "_ui_crowdFollowFallback", label: "Crowd fallback if target leaves", hint: "Automatically switches Auto-Follow to the nearest player if your target nexuses or dies.", type: "boolean", default: false },
+      { key: "_ui_safeTpGuard", label: "Safe-TP guard (<35% HP warn)", hint: "Blocks /tp <name> if the target player is below 35% HP (use /tp! <name> to force).", type: "boolean", default: true },
     ],
   },
   // ═══════════════ VISUAL ═══════════════
