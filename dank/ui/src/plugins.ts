@@ -427,6 +427,8 @@ export const PLUGIN_DEFINITIONS: PluginDef[] = [
       { key: "_ui_localPlayerSize", label: "Local player size", hint: "Reduces visual clutter and boosts FPS by adjusting local player size.", type: "range", default: 100, min: 20, max: 150, step: 5 },
       { key: "_ui_petVisibility", label: "Pet visibility", hint: "Reduces visual clutter and boosts FPS by adjusting pet visibility.", type: "select", default: "0", options: ["Show All Pets", "Hide Ally Pets", "Hide All Pets"] },
       { key: "_ui_stripParticles", label: "Strip particles", hint: "Reduces visual clutter and boosts FPS by adjusting strip particles.", type: "boolean", default: true },
+      { key: "_ui_stripTeleportFx", label: "Block teleport / nexus FX", hint: "Suppresses teleport, Nexus return, and common cosmetic particle/notification FX.", type: "boolean", default: true },
+      { key: "_ui_muteOtherSounds", label: "Mute non-critical SFX", hint: "Blocks PLAYSOUND packets (teleport, ability, and ally sound effects) when Anti-Lag is enabled.", type: "boolean", default: false },
       { key: "_ui_keepTelegraphEffects", label: "Keep AoE / boss telegraphs", hint: "Preserves dangerous boss AoE telegraphs even while stripping particles.", type: "boolean", default: true },
       { key: "_ui_stripExpPopups", label: "Hide +EXP popups", hint: "Reduces visual clutter and boosts FPS by adjusting hide +exp popups.", type: "boolean", default: false },
       { key: "_ui_stripProjectileVisuals", label: "Strip ally projectiles", hint: "Reduces visual clutter and boosts FPS by adjusting strip ally projectiles.", type: "boolean", default: true },

@@ -377,6 +377,44 @@ fn fetch_char_list_xml(email: &str, password: &str) -> Result<String, String> {
     if email.trim().is_empty() || password.is_empty() {
         return Err("Account email and password are required for /char/list sync".into());
     }
+    // Step 1: /account/verify to obtain Unity accessToken (Exalt /char/list requires accessToken).
+    let client_token = format!("{:016x}{:016x}", 0x64616e6b7265616cu64, email.len() as u64);
+    let verify_out = std::process::Command::new("curl.exe")
+        .args([
+            "-sS",
+            "--max-time",
+            "15",
+            "-X",
+            "POST",
+            "https://www.realmofthemadgod.com/account/verify",
+            "--data-urlencode",
+            &format!("guid={email}"),
+            "--data-urlencode",
+            &format!("password={password}"),
+            "-d",
+            &format!("clientToken={client_token}"),
+            "-d",
+            "game_net=Unity",
+            "-d",
+            "play_platform=Unity",
+            "-d",
+            "game_net_user_id=",
+        ])
+        .output()
+        .map_err(|e| format!("Failed to invoke curl.exe: {e}"))?;
+    if !verify_out.status.success() {
+        return Err(String::from_utf8_lossy(&verify_out.stderr).trim().to_string());
+    }
+    let verify_xml = String::from_utf8_lossy(&verify_out.stdout).to_string();
+    if verify_xml.contains("<Error>") {
+        let msg = extract_tag_text(&verify_xml, "Error").unwrap_or("Account verify failed");
+        return Err(msg.to_string());
+    }
+    let access_token = extract_tag_text(&verify_xml, "AccessToken")
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| "Missing AccessToken in /account/verify response".to_string())?;
+
+    // Step 2: /char/list using the obtained accessToken.
     let out = std::process::Command::new("curl.exe")
         .args([
             "-sS",
@@ -386,9 +424,7 @@ fn fetch_char_list_xml(email: &str, password: &str) -> Result<String, String> {
             "POST",
             "https://www.realmofthemadgod.com/char/list",
             "--data-urlencode",
-            &format!("guid={email}"),
-            "--data-urlencode",
-            &format!("password={password}"),
+            &format!("accessToken={access_token}"),
             "-d",
             "game_net=Unity",
             "-d",

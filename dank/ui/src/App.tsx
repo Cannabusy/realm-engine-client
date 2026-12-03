@@ -26,6 +26,15 @@ interface PlayerData {
   dex?: number;
   vit?: number;
   wis?: number;
+  maxHpBoost?: number;
+  maxMpBoost?: number;
+  atkBoost?: number;
+  defBoost?: number;
+  spdBoost?: number;
+  dexBoost?: number;
+  vitBoost?: number;
+  wisBoost?: number;
+  skin?: number;
   fame?: number;
   stars?: number;
   guild?: string;
@@ -77,6 +86,14 @@ interface ProxyPlayer {
   dex: number;
   vit: number;
   wis: number;
+  maxHpBoost?: number;
+  maxMpBoost?: number;
+  atkBoost?: number;
+  defBoost?: number;
+  spdBoost?: number;
+  dexBoost?: number;
+  vitBoost?: number;
+  wisBoost?: number;
   fame: number;
   stars: number;
   guild: string;
@@ -276,11 +293,24 @@ const CLASS_MAX_CAPS: Record<number, [number, number, number, number, number, nu
   820: [745, 252, 65, 25, 60, 65, 60, 50], // Kensei
 };
 
-function computePotsSummary(p?: { objectType?: number; maxHp?: number; maxMp?: number; atk?: number; def?: number; spd?: number; dex?: number; vit?: number; wis?: number }) {
+function computePotsSummary(p?: {
+  objectType?: number;
+  maxHp?: number; maxMp?: number; atk?: number; def?: number; spd?: number; dex?: number; vit?: number; wis?: number;
+  maxHpBoost?: number; maxMpBoost?: number; atkBoost?: number; defBoost?: number; spdBoost?: number; dexBoost?: number; vitBoost?: number; wisBoost?: number;
+}) {
   const caps = p?.objectType ? CLASS_MAX_CAPS[p.objectType] : undefined;
   if (!caps || !p) return null;
   const labels = ["LIFE", "MANA", "ATK", "DEF", "SPD", "DEX", "VIT", "WIS"] as const;
-  const cur = [p.maxHp ?? 0, p.maxMp ?? 0, p.atk ?? 0, p.def ?? 0, p.spd ?? 0, p.dex ?? 0, p.vit ?? 0, p.wis ?? 0];
+  const cur = [
+    (p.maxHp ?? 0) - (p.maxHpBoost ?? 0),
+    (p.maxMp ?? 0) - (p.maxMpBoost ?? 0),
+    (p.atk ?? 0) - (p.atkBoost ?? 0),
+    (p.def ?? 0) - (p.defBoost ?? 0),
+    (p.spd ?? 0) - (p.spdBoost ?? 0),
+    (p.dex ?? 0) - (p.dexBoost ?? 0),
+    (p.vit ?? 0) - (p.vitBoost ?? 0),
+    (p.wis ?? 0) - (p.wisBoost ?? 0),
+  ];
   const pots = labels.map((label, i) => {
     const diff = Math.max(0, caps[i] - cur[i]);
     const count = i < 2 ? Math.ceil(diff / 5) : diff;
@@ -391,12 +421,15 @@ function TitleBar({
   onOpenPalette: () => void;
 }) {
   const win = getCurrentWindow();
-  const phaseLabel = mapName ? mapName.toUpperCase() : "IDLE";
+  const phaseLabel = mapName ? formatMapName(mapName).toUpperCase() : "IDLE";
   return (
     <header className="titlebar">
-      <div className="titlebar-drag" data-tauri-drag-region>
+      <div className="titlebar-drag" data-tauri-drag-region style={{ position: "relative" }}>
         <span className="titlebar-leaf-corner" title="DankRealm">{Icons.leaf}</span>
-        <div className="titlebar-left" style={{ display: "flex", alignItems: "center", gap: 10 }}>
+        <div
+          className="titlebar-left"
+          style={{ position: "absolute", left: "50%", transform: "translateX(-50%)", display: "flex", alignItems: "center", gap: 10 }}
+        >
           <h1 className="titlebar-title">DANK REALM</h1>
           <span
             style={{
@@ -747,7 +780,7 @@ export function HomeTab({
   selectedScript, scriptRunning, onRunScript, onStopScript, onOpenScripts,
   whiteBagCount, soulboundDmg, realmAlert, lootNotifs,
   bossPhaseAlert, realmTimeline, tinkererPots, autoCallPortals, setAutoCallPortals,
-  plugins, favorites, onTogglePlugin, defaultServer, onChangeDefaultServer, serverPingRollup,
+  plugins, favorites, onTogglePlugin, defaultServer, onChangeDefaultServer, serverPingRollup, onClearCallouts,
 }: {
   player?: PlayerData;
   updater: GameUpdaterState;
@@ -781,6 +814,7 @@ export function HomeTab({
   defaultServer: string;
   onChangeDefaultServer: (idx: string) => void;
   serverPingRollup?: { p50: number; p95: number; jitter: number; count: number } | null;
+  onClearCallouts?: () => void;
 }) {
   const showCharacter = plugins.find((p) => p.id === "character-tracker")?.enabled ?? true;
   const showAccounts = plugins.find((p) => p.id === "account-manager")?.enabled ?? true;
@@ -876,11 +910,11 @@ export function HomeTab({
           <div className="card">
             <div className="card-label">CHARACTER</div>
             <div className="char-top">
-              <div className="char-portrait">
-                {player?.alive && player.objectType && gameData?.classSpriteIndex?.[String(player.objectType)] !== undefined ? (
+              <div className="char-portrait" title={player?.skin ? `${className} (Skin #${player.skin})` : className}>
+                {player?.alive && player.objectType && (gameData?.classSpriteIndex?.[String(player.skin ?? 0)] ?? gameData?.classSpriteIndex?.[String(player.objectType)]) !== undefined ? (
                   <div className="char-sprite" style={{
                     backgroundImage: "url(/players.png)",
-                    backgroundPosition: `0px -${(gameData.classSpriteIndex[String(player.objectType)] ?? 0) * 24}px`,
+                    backgroundPosition: `0px -${(gameData?.classSpriteIndex?.[String(player.skin ?? 0)] ?? gameData?.classSpriteIndex?.[String(player.objectType)] ?? 0) * 24}px`,
                   }} />
                 ) : (
                   <span>{player?.alive ? (className?.charAt(0) ?? "?") : "?"}</span>
@@ -1030,6 +1064,8 @@ export function HomeTab({
               />
               <button
                 className="btn-kush btn-xs"
+                style={{ borderRadius: 9999, padding: "5px 14px", height: "auto", flexShrink: 0 }}
+                title="Execute proxy or chat command"
                 onClick={() => {
                   if (!cmdInput.trim()) return;
                   invoke("send_chat_command", { command: cmdInput.trim() }).catch(() => {});
@@ -1049,10 +1085,10 @@ export function HomeTab({
               </div>
             )}
             <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 8 }}>
-              <button className="btn-ghost-dank btn-xs btn-stop" onClick={() => invoke("trigger_escape_now").catch(() => {})}>Panic Nexus</button>
-              <button className="btn-ghost-dank btn-xs" onClick={() => invoke("send_chat_command", { command: "/recon" }).catch(() => {})}>Recon</button>
-              <button className="btn-ghost-dank btn-xs" onClick={() => invoke("send_chat_command", { command: "/orgbp" }).catch(() => {})}>Sort BP</button>
-              <button className="btn-ghost-dank btn-xs" onClick={() => invoke("set_plugin_setting", { plugin: "camera-controls", key: "cameraAngleValue", value: 0 }).catch(() => {})}>Cam 0°</button>
+              <button className="btn-ghost-dank btn-xs btn-stop" title="Immediately send ESCAPE packet to Nexus" onClick={() => invoke("trigger_escape_now").catch(() => {})}>Panic Nexus</button>
+              <button className="btn-ghost-dank btn-xs" title="Reconnect to last dungeon / realm" onClick={() => invoke("send_chat_command", { command: "/recon" }).catch(() => {})}>Recon</button>
+              <button className="btn-ghost-dank btn-xs" title="Organize backpack & inventory potions" onClick={() => invoke("send_chat_command", { command: "/orgbp" }).catch(() => {})}>Sort BP</button>
+              <button className="btn-ghost-dank btn-xs" title="Reset camera rotation to 0°" onClick={() => invoke("set_plugin_setting", { plugin: "camera-controls", key: "cameraAngleValue", value: 0 }).catch(() => {})}>Cam 0°</button>
             </div>
             {serverPingRollup && serverPingRollup.count > 0 && (
               <div style={{ marginTop: 8, paddingTop: 6, borderTop: "1px solid var(--line)", display: "flex", justifyContent: "space-between", fontSize: 11, color: "var(--mute)" }}>
@@ -1108,6 +1144,9 @@ export function HomeTab({
             <div className="card-hdr">
               <span className="card-label">DUNGEON CALLOUTS ({callouts.length})</span>
               <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                {callouts.length > 0 && onClearCallouts && (
+                  <button className="btn-ghost-dank btn-xs" onClick={onClearCallouts} title="Clear cached callouts">Clear</button>
+                )}
                 <button className="btn-ghost-dank btn-xs" onClick={() => invoke("send_chat_command", { command: "/pq" }).catch(() => {})} title="Teleport to healthiest player closest to quest">/pq</button>
                 <label style={{ display: "flex", alignItems: "center", gap: 4, fontSize: 11, color: "#9aa5b5", cursor: "pointer" }}>
                   <input type="checkbox" checked={autoTpEnabled} onChange={(e) => setAutoTpEnabled(e.target.checked)} />
@@ -2146,6 +2185,7 @@ export function AccountsTab({ gameData }: { gameData: GameData | null }) {
 
   useEffect(() => {
     refreshStash();
+    const stashPoll = setInterval(refreshStash, 3000);
     invoke<any[]>("get_daily_login_history").then((h) => setDailyHistory(h ?? [])).catch(() => {});
     invoke<any[]>("list_managed_accounts")
       .then((dpapiList) => {
@@ -2169,6 +2209,7 @@ export function AccountsTab({ gameData }: { gameData: GameData | null }) {
       .finally(() => {
         accountsLoadedRef.current = true;
       });
+    return () => clearInterval(stashPoll);
   }, [refreshStash]);
 
   const [newAcc, setNewAcc] = useState<{
@@ -4489,7 +4530,8 @@ export default function App() {
 
   useEffect(() => {
     const unlisten = listen<{ caller: string; text: string; ts: number }>("chat-callout", (ev) => {
-      setCallouts((prev) => [ev.payload, ...prev].slice(0, 25));
+      const cutoff = Date.now() - 120_000;
+      setCallouts((prev) => [ev.payload, ...prev.filter((c) => c.ts >= cutoff)].slice(0, 25));
       if (autoTpEnabled) {
         const filters = autoTpFilter.split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
         const lower = ev.payload.text.toLowerCase();
@@ -4831,6 +4873,15 @@ export default function App() {
             dex: pp.dex,
             vit: pp.vit,
             wis: pp.wis,
+            maxHpBoost: pp.maxHpBoost,
+            maxMpBoost: pp.maxMpBoost,
+            atkBoost: pp.atkBoost,
+            defBoost: pp.defBoost,
+            spdBoost: pp.spdBoost,
+            dexBoost: pp.dexBoost,
+            vitBoost: pp.vitBoost,
+            wisBoost: pp.wisBoost,
+            skin: pp.skin,
             fame: pp.fame,
             stars: pp.stars,
             guild: pp.guild,
@@ -5039,6 +5090,7 @@ export default function App() {
                   jitter: serverPings[defaultServerKey].jitter,
                   count: serverPings[defaultServerKey].samples.length,
                 } : null}
+                onClearCallouts={() => setCallouts([])}
               />
             )}
             {tab === "plugins" && (

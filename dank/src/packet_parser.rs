@@ -330,6 +330,8 @@ pub struct ProxyPluginConfig {
     // Anti-Lag
     pub anti_lag_enabled: bool,
     pub strip_particles: bool,
+    pub strip_teleport_fx: bool,
+    pub mute_other_sounds: bool,
     pub keep_telegraph_effects: bool,
     pub strip_exp_popups: bool,
     pub strip_projectile_visuals: bool,
@@ -452,6 +454,8 @@ impl Default for ProxyPluginConfig {
             displayed_guild: String::new(),
             anti_lag_enabled: false,
             strip_particles: true,
+            strip_teleport_fx: true,
+            mute_other_sounds: false,
             keep_telegraph_effects: true,
             strip_exp_popups: false,
             strip_projectile_visuals: true,
@@ -590,6 +594,14 @@ const STAT_DEXTERITY: u8 = 28;
 const STAT_STARS: u8 = 30;
 const STAT_NAME: u8 = 31;
 const STAT_CURRENT_FAME: u8 = 39;
+const STAT_MAX_HP_BOOST: u8 = 46;
+const STAT_MAX_MP_BOOST: u8 = 47;
+const STAT_ATTACK_BOOST: u8 = 48;
+const STAT_DEFENSE_BOOST: u8 = 49;
+const STAT_SPEED_BOOST: u8 = 50;
+const STAT_VITALITY_BOOST: u8 = 51;
+const STAT_WISDOM_BOOST: u8 = 52;
+const STAT_DEXTERITY_BOOST: u8 = 53;
 const STAT_GUILD_NAME: u8 = 62;
 const STAT_HAS_BACKPACK: u8 = 75;
 const STAT_SKIN: u8 = 76;
@@ -606,6 +618,7 @@ const PKT_TELEPORT: u8 = 1;
 const PKT_PLAYERTEXT: u8 = 9;
 const PKT_NEWTICK: u8 = 10;
 const PKT_SHOWEFFECT: u8 = 11;
+const PKT_PLAYSOUND: u8 = 12;
 const PKT_USEITEM: u8 = 13;
 const PKT_GOTO: u8 = 18;
 const PKT_PLAYERSHOOT: u8 = 30;
@@ -731,6 +744,14 @@ pub struct PlayerState {
     pub dex: i32,
     pub vit: i32,
     pub wis: i32,
+    pub max_hp_boost: i32,
+    pub max_mp_boost: i32,
+    pub atk_boost: i32,
+    pub def_boost: i32,
+    pub spd_boost: i32,
+    pub dex_boost: i32,
+    pub vit_boost: i32,
+    pub wis_boost: i32,
     pub fame: i32,
     pub stars: i32,
     pub guild: String,
@@ -774,6 +795,14 @@ impl Default for PlayerState {
             dex: 0,
             vit: 0,
             wis: 0,
+            max_hp_boost: 0,
+            max_mp_boost: 0,
+            atk_boost: 0,
+            def_boost: 0,
+            spd_boost: 0,
+            dex_boost: 0,
+            vit_boost: 0,
+            wis_boost: 0,
             fame: 0,
             stars: 0,
             guild: String::new(),
@@ -816,6 +845,14 @@ impl PlayerState {
             STAT_VITALITY => self.vit = int_val,
             STAT_WISDOM => self.wis = int_val,
             STAT_DEXTERITY => self.dex = int_val,
+            STAT_MAX_HP_BOOST => self.max_hp_boost = int_val,
+            STAT_MAX_MP_BOOST => self.max_mp_boost = int_val,
+            STAT_ATTACK_BOOST => self.atk_boost = int_val,
+            STAT_DEFENSE_BOOST => self.def_boost = int_val,
+            STAT_SPEED_BOOST => self.spd_boost = int_val,
+            STAT_VITALITY_BOOST => self.vit_boost = int_val,
+            STAT_WISDOM_BOOST => self.wis_boost = int_val,
+            STAT_DEXTERITY_BOOST => self.dex_boost = int_val,
             STAT_STARS => self.stars = int_val,
             STAT_EFFECTS => self.effects = int_val as u32,
             STAT_EFFECTS2 => self.effects2 = int_val as u32,
@@ -1339,15 +1376,28 @@ impl ProxySession {
     }
 
     fn should_suppress_server_packet(&self, pkt_id: u8, body: &[u8]) -> bool {
-        if pkt_id == PKT_SHOWEFFECT && self.plugin_config.anti_lag_enabled && self.plugin_config.strip_particles {
+        if pkt_id == PKT_SHOWEFFECT && self.plugin_config.anti_lag_enabled {
             let effect_type = body.first().copied().unwrap_or(0);
-            if self.plugin_config.keep_telegraph_effects && matches!(effect_type, 4 | 5 | 23 | 39) {
-                return false;
+            if self.plugin_config.strip_teleport_fx && matches!(effect_type, 1 | 3 | 7 | 15 | 19 | 20) {
+                return true;
             }
+            if self.plugin_config.strip_particles {
+                if self.plugin_config.keep_telegraph_effects && matches!(effect_type, 4 | 5 | 23 | 39) {
+                    return false;
+                }
+                return true;
+            }
+        }
+        if pkt_id == PKT_PLAYSOUND && self.plugin_config.anti_lag_enabled && self.plugin_config.mute_other_sounds {
             return true;
         }
-        if pkt_id == PKT_NOTIFICATION && self.plugin_config.anti_lag_enabled && self.plugin_config.strip_exp_popups {
-            if body.windows(13).any(|w| w == b"s.plus_symbol") || body.windows(3).any(|w| w == b"exp") {
+        if pkt_id == PKT_NOTIFICATION && self.plugin_config.anti_lag_enabled {
+            if self.plugin_config.strip_teleport_fx && body.windows(11).any(|w| w == b"s.no_effect") {
+                return true;
+            }
+            if self.plugin_config.strip_exp_popups
+                && (body.windows(13).any(|w| w == b"s.plus_symbol") || body.windows(3).any(|w| w == b"exp"))
+            {
                 return true;
             }
         }

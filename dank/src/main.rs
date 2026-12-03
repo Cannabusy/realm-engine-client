@@ -1088,6 +1088,8 @@ pub fn apply_proxy_plugin_kv(s: &mut Inner, key: &str, value: &serde_json::Value
         // Anti-Lag
         "_ui_antiLagEnabled"    => config.anti_lag_enabled = value.as_bool().unwrap_or(false),
         "_ui_stripParticles"    => config.strip_particles = value.as_bool().unwrap_or(true),
+        "_ui_stripTeleportFx"   => config.strip_teleport_fx = value.as_bool().unwrap_or(true),
+        "_ui_muteOtherSounds"   => config.mute_other_sounds = value.as_bool().unwrap_or(false),
         "_ui_keepTelegraphEffects" => config.keep_telegraph_effects = value.as_bool().unwrap_or(true),
         "_ui_stripExpPopups"    => config.strip_exp_popups = value.as_bool().unwrap_or(false),
         "_ui_stripProjectileVisuals" => config.strip_projectile_visuals = value.as_bool().unwrap_or(true),
