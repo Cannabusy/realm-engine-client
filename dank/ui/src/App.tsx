@@ -642,13 +642,8 @@ interface ScriptPackageInfo {
   files: string[];
 }
 
-function PortalCountdown({ seenAt, name }: { seenAt: number; name: string }) {
-  const [, setTick] = useState(0);
-  useEffect(() => {
-    const t = setInterval(() => setTick((x) => x + 1), 1000);
-    return () => clearInterval(t);
-  }, []);
-  const ageSec = Math.floor((Date.now() - seenAt) / 1000);
+function PortalCountdown({ seenAt, name, nowMs }: { seenAt: number; name: string; nowMs: number }) {
+  const ageSec = Math.floor((nowMs - seenAt) / 1000);
   const ttl = /shatters/i.test(name) ? 70 : /wine cellar|oryx/i.test(name) ? 120 : 30;
   return <>{Math.max(0, ttl - ageSec)}s</>;
 }
@@ -692,6 +687,14 @@ function HomeTab({
   const [cmdInput, setCmdInput] = useState("");
   const [retryPortalId, setRetryPortalId] = useState<number | null>(null);
   const portalSeenRef = useRef<Map<number, number>>(new Map());
+  const [portalNowMs, setPortalNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    if (portals.length === 0) return;
+    setPortalNowMs(Date.now());
+    const t = setInterval(() => setPortalNowMs(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [portals.length > 0]);
 
   useEffect(() => {
     const seen = portalSeenRef.current;
@@ -1004,7 +1007,7 @@ function HomeTab({
                     return (
                       <div key={p.objectId} className="account-row" style={{ gap: 6, borderColor: isKeyPop ? "rgba(116,255,33,0.3)" : undefined }}>
                         <span className="account-label" style={{ color: isKeyPop ? "var(--kush)" : undefined }} title={`(${p.x.toFixed(1)}, ${p.y.toFixed(1)})`}>{p.name}</span>
-                        <span className="account-method" style={{ marginLeft: "auto" }}>{Math.round(p.distance)}t · <PortalCountdown seenAt={seenAt} name={p.name} /></span>
+                        <span className="account-method" style={{ marginLeft: "auto" }}>{Math.round(p.distance)}t · <PortalCountdown seenAt={seenAt} name={p.name} nowMs={portalNowMs} /></span>
                         <button
                           className="btn-ghost-dank btn-xs"
                           onClick={() => invoke("walk_to_portal", { x: p.x, y: p.y }).catch(() => {})}
@@ -1517,9 +1520,27 @@ function PluginsTab({
                 >
                   {capturingTarget?.target === `plugin:${active.id}` ? "Press key… (Esc)" : (keybinds[`plugin:${active.id}`] ?? "Set")}
                 </button>
+                {active.settings.length > 0 && (
+                  <button
+                    className="btn-ghost-dank btn-sm"
+                    onClick={() => {
+                      for (const s of active.settings) {
+                        if (s.default !== undefined) onSetValue(active.id, s.key, s.default);
+                      }
+                    }}
+                    title="Reset this plugin's settings to defaults"
+                  >
+                    Reset
+                  </button>
+                )}
               </div>
             </div>
             {active.description && <p className="plugin-desc">{active.description}</p>}
+            {["hitless", "noclip", "socket", "spoofing", "speed-hack"].includes(active.id) && (
+              <div style={{ fontSize: 11.5, color: "#fca5a5", marginBottom: 8, padding: "5px 9px", borderRadius: 6, background: "rgba(239,68,68,0.1)", border: "1px solid rgba(239,68,68,0.28)" }}>
+                <strong>Caution:</strong> High-risk/expert plugin — misconfiguration can cause disconnects, rubberbanding, or account risk.
+              </div>
+            )}
             {active.id === "auto-ability" && String(values["auto-ability._ui_abilityClassPreset"] ?? "0") === "0" && (
               <div style={{ fontSize: 11.5, color: "#9aa5b5", marginBottom: 8, padding: "5px 9px", borderRadius: 6, background: "rgba(95,212,255,0.08)", border: "1px solid rgba(95,212,255,0.18)" }}>
                 Active Class Profile: <strong style={{ color: "#5fd4ff" }}>{player?.className && player.className !== "Unknown" ? player.className : "Default (Targeted DPS)"}</strong>

@@ -643,7 +643,9 @@ pub fn mirror_dll_feature_to_proxy(s: &mut Inner, key: &str, value: &serde_json:
     } else if key == "followEntityActive" {
         s.proxy_plugin_config.follow_entity_active = value.as_bool().unwrap_or(false);
     } else if key == "followEntityName" {
-        s.proxy_plugin_config.follow_entity_name = value.as_str().unwrap_or("").trim().to_string();
+        let name = value.as_str().unwrap_or("").trim().to_string();
+        s.proxy_plugin_config.follow_entity_name = name.clone();
+        proxy::set_follow_target(if name.is_empty() { None } else { Some(name) });
     } else if key == "autoNexusEnabled" {
         s.proxy_plugin_config.auto_nexus_enabled = value.as_bool().unwrap_or(false);
     } else if key == "autoNexusProjPredict" {
@@ -837,7 +839,25 @@ pub fn apply_proxy_plugin_kv(s: &mut Inner, key: &str, value: &serde_json::Value
         "_ui_crowdFollowFallback" => config.crowd_follow_fallback = value.as_bool().unwrap_or(false),
         "_ui_bootsOnGroundGuard" => config.boots_on_ground_guard = value.as_bool().unwrap_or(false),
         "_ui_bossPhaseAlerts"   => config.boss_phase_alerts = value.as_bool().unwrap_or(true),
-        "_ui_holdSlowWalkEnabled" | "_ui_holdSlowWalkMult" | "_ui_defaultServer" | "_ui_blockIpLeak" | "_ui_autoCallPortals" | "_ui_autoTpFilter" => {}
+        "_ui_holdSlowWalkEnabled" | "_ui_holdSlowWalkMult" | "_ui_autoCallPortals" | "_ui_autoTpFilter" => {}
+        "_ui_blockIpLeak" => {
+            packet_parser::BLOCK_IP_LEAK.store(value.as_bool().unwrap_or(true), std::sync::atomic::Ordering::Relaxed);
+        }
+        "_ui_defaultServer" => {
+            const SERVERS: &[&str] = &["USEast", "USEast2", "USWest", "USWest3", "USMidWest", "EUWest", "EUWest2", "EUEast", "EUNorth", "Asia", "Australia"];
+            let chosen = if let Some(s) = value.as_str() {
+                if let Ok(idx) = s.parse::<usize>() {
+                    SERVERS.get(idx).copied().unwrap_or(s)
+                } else {
+                    s
+                }
+            } else if let Some(idx) = value.as_i64() {
+                SERVERS.get(idx.max(0) as usize).copied().unwrap_or("USEast")
+            } else {
+                "USEast"
+            };
+            proxy::set_default_server(chosen);
+        }
         "_ui_tradeGuardEnabled" => {
             packet_parser::TRADE_GUARD_ENABLED.store(value.as_bool().unwrap_or(true), std::sync::atomic::Ordering::Relaxed);
         }
@@ -860,7 +880,6 @@ pub fn apply_proxy_plugin_kv(s: &mut Inner, key: &str, value: &serde_json::Value
         "_ui_lootBlacklist"     => config.loot_blacklist = parse_csv_patterns(value.as_str().unwrap_or("")),
         "_ui_walkToBagLoot"     => config.walk_to_bag_loot = value.as_bool().unwrap_or(false),
         "_ui_walkToBagMaxDist"  => config.walk_to_bag_max_dist = value.as_f64().unwrap_or(12.0) as f32,
-        "_ui_showQuests" | "_ui_disableWhenAfk" => {}
         "_ui_overfillHpPots"    => config.overfill_hp_pots = value.as_bool().unwrap_or(false),
         "_ui_overfillMpPots"    => config.overfill_mp_pots = value.as_bool().unwrap_or(false),
         _ => {

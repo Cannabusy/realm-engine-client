@@ -40,6 +40,14 @@ for (const lineStr of proxyBlock.split(/\r?\n/)) {
     proxyHandlers.set(k, { isNoOp, rhs });
   }
 }
+const mirrorStart = mainRs.indexOf("pub fn mirror_dll_feature_to_proxy");
+const mirrorEnd = mainRs.indexOf("\n#[tauri::command]", mirrorStart);
+const mirrorBlock = mirrorStart >= 0 ? mainRs.slice(mirrorStart, mirrorEnd > 0 ? mirrorEnd : undefined) : "";
+for (const m of mirrorBlock.matchAll(/key\s*==\s*"([^"]+)"/g)) {
+  if (!proxyHandlers.has(m[1])) {
+    proxyHandlers.set(m[1], { isNoOp: false, rhs: "mirror_dll_feature_to_proxy" });
+  }
+}
 
 // 3. Parse UI PLUGIN_DEFINITIONS from dank/ui/src/plugins.ts
 const pluginsTs = read("dank/ui/src/plugins.ts");

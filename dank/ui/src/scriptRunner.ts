@@ -552,6 +552,9 @@ export async function runDankScript(
   inlineContent?: string,
 ): Promise<void> {
   await invoke("set_script_active", { active: true }).catch(() => {});
+  cb.onLog(
+    `[guards] lowHpStop=${safety.guardHpPct}% stopOnNexus=${safety.stopOnNexus} enforceSafeWalk=${safety.enforceSafeWalk}`
+  );
   if (safety.enforceSafeWalk) {
     invoke("set_plugin_setting", { plugin: "safe-walk", key: "enabled", value: true }).catch(() => {});
   }

@@ -29,6 +29,16 @@ static UI_CHAT_QUEUE: Mutex<Vec<String>> = Mutex::new(Vec::new());
 static UI_CHAT_NOTIFY: std::sync::LazyLock<tokio::sync::Notify> = std::sync::LazyLock::new(tokio::sync::Notify::new);
 
 static ACTIVE_FOLLOW_NAME: Mutex<Option<String>> = Mutex::new(None);
+static UI_DEFAULT_SERVER: Mutex<String> = Mutex::new(String::new());
+
+pub fn set_follow_target(name: Option<String>) {
+    let clean = name.map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+    *ACTIVE_FOLLOW_NAME.lock().unwrap() = clean;
+}
+
+pub fn set_default_server(server: &str) {
+    *UI_DEFAULT_SERVER.lock().unwrap() = server.trim().to_string();
+}
 static PACKETS_THIS_SEC: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 static PACKETS_PER_SEC: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 static LAST_PPS_ROLL: Mutex<Option<std::time::Instant>> = Mutex::new(None);
@@ -670,8 +680,14 @@ async fn handle_client_chat_cmd(
                     return client_write.write_all(&pkt).await.is_ok();
                 }
                 "/con" | "/goto" => {
+                    let con_arg = if op == "/con" && arg.trim().is_empty() {
+                        let def = UI_DEFAULT_SERVER.lock().unwrap().clone();
+                        if def.is_empty() { "USEast".to_string() } else { def }
+                    } else {
+                        arg.to_string()
+                    };
                     let target_opt = if op == "/con" {
-                        resolve_server_ip(arg).map(|(n, ip)| (n.to_string(), ip.to_string()))
+                        resolve_server_ip(&con_arg).map(|(n, ip)| (n.to_string(), ip.to_string()))
                     } else if is_valid_ip(arg) {
                         Some((arg.to_string(), arg.to_string()))
                     } else {

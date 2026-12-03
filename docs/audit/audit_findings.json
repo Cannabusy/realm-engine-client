@@ -1,10 +1,10 @@
 {
-  "generatedAt": "2026-12-03T10:21:29.027Z",
+  "generatedAt": "2026-12-03T10:25:25.715Z",
   "summary": {
-    "proxyNoOpsCount": 10,
-    "uiUnwiredCount": 5,
+    "proxyNoOpsCount": 6,
+    "uiUnwiredCount": 0,
     "dllUnexposedCount": 72,
-    "missingHintsCount": 176,
+    "missingHintsCount": 0,
     "pluginParityIssuesCount": 0,
     "unsafeDefaultsCount": 0
   },
@@ -18,20 +18,8 @@
       "pluginId": "dungeon-tp"
     },
     {
-      "id": "_ui_blockIpLeak",
-      "pluginId": "connect-tools"
-    },
-    {
       "id": "_ui_capFps60",
       "pluginId": "auto-dodge"
-    },
-    {
-      "id": "_ui_defaultServer",
-      "pluginId": "connect-tools"
-    },
-    {
-      "id": "_ui_disableWhenAfk",
-      "pluginId": "auto-loot"
     },
     {
       "id": "_ui_dpsWindow",
@@ -44,34 +32,9 @@
     {
       "id": "_ui_holdSlowWalkMult",
       "pluginId": "speed-hack"
-    },
-    {
-      "id": "_ui_showQuests",
-      "pluginId": "auto-loot"
     }
   ],
-  "uiUnwired": [
-    {
-      "id": "followEntityName",
-      "pluginId": "follow"
-    },
-    {
-      "id": "xdodgeFutureHorizon",
-      "pluginId": "auto-dodge"
-    },
-    {
-      "id": "xdodgeFutureSample",
-      "pluginId": "auto-dodge"
-    },
-    {
-      "id": "xdodgeFutureStride",
-      "pluginId": "auto-dodge"
-    },
-    {
-      "id": "xdodgeStayPenalty",
-      "pluginId": "auto-dodge"
-    }
-  ],
+  "uiUnwired": [],
   "dllUnexposedSample": [
     "aoeDangerOverlay",
     "autoAbilityEnabled",
@@ -146,68 +109,7 @@
     "zdodgeCandidateOverlay",
     "zdodgeProjectileRadiusFallback"
   ],
-  "missingHintsCountByPlugin": [
-    [
-      "auto-dodge",
-      79
-    ],
-    [
-      "auto-loot",
-      21
-    ],
-    [
-      "anti-debuffs",
-      20
-    ],
-    [
-      "auto-ability",
-      19
-    ],
-    [
-      "spoofing",
-      14
-    ],
-    [
-      "anti-lag",
-      6
-    ],
-    [
-      "camera-controls",
-      6
-    ],
-    [
-      "chat-filter",
-      3
-    ],
-    [
-      "socket",
-      2
-    ],
-    [
-      "anti-afk",
-      1
-    ],
-    [
-      "big-loot-bags",
-      1
-    ],
-    [
-      "glow",
-      1
-    ],
-    [
-      "portal-tools",
-      1
-    ],
-    [
-      "collider",
-      1
-    ],
-    [
-      "fps-setter",
-      1
-    ]
-  ],
+  "missingHintsCountByPlugin": [],
   "pluginParityIssues": [],
   "unsafeDefaults": [],
   "mergeList": [

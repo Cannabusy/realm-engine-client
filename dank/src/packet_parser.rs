@@ -636,6 +636,7 @@ const PKT_TRADESTART: u8 = 86;
 
 pub static LAST_TRADE_CHANGE_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 pub static TRADE_GUARD_ENABLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+pub static BLOCK_IP_LEAK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 pub static TRADE_GUARD_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1500);
 pub static PREDICTED_INCOMING_DMG: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
 static SEEN_UNKNOWN_S2C: [std::sync::atomic::AtomicBool; 256] = [const { std::sync::atomic::AtomicBool::new(false) }; 256];
@@ -3138,7 +3139,10 @@ impl ClientPacketSession {
                 let mut r = PacketReader::new(body);
                 let text = r.read_string();
                 let trimmed = text.trim();
-                if !trimmed.starts_with('/') && contains_ipv4(trimmed) {
+                if BLOCK_IP_LEAK.load(std::sync::atomic::Ordering::Relaxed)
+                    && !trimmed.starts_with('/')
+                    && contains_ipv4(trimmed)
+                {
                     events.push(ParsedEvent::BlockedIpLeak);
                     continue;
                 }
