@@ -47,7 +47,8 @@ Configured directly in `ScriptsTab`:
 - `setAutoFire(enabled)`
 - `Dank.tactical.autoScaleDodge()` — dynamically scales `udodgeHitScale` and `udodgeEnemyStandoff` based on `survivalBudget()`
 
-### `Dank.ui` & Lifecycle
+### `Dank.ui`, `Dank.events` & Lifecycle
 - `Dank.ui.status(msg)`, `Dank.ui.log(msg)`, `Dank.ui.warn(msg)`, `Dank.ui.error(msg)`
-- `Dank.sleep(ms)` (abort-aware), `Dank.signal` (`AbortSignal`), `Dank.onMapChanged(cb)`
+- `Dank.events.onMapChanged(cb)`, `onBagDropped(cb)`, `onPortalSpawned(cb)`, `onQuestChanged(cb)` (all return an unsubscribe function)
+- `Dank.sleep(ms)` (abort-aware), `Dank.signal` (`AbortSignal`)
 - Export either `export default async function(dank) { ... }` or `export default class { onStart(dank) {} onLoop(dank) { return 150; } onStop(dank) {} }`.

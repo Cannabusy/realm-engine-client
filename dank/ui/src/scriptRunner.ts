@@ -109,7 +109,13 @@ export function createDankRuntime(
   let lastEnterAt = 0;
   let lastCmdAt = 0;
   const mapHandlers: Array<(name: string) => void> = [];
+  const bagHandlers: Array<(bag: any) => void> = [];
+  const portalHandlers: Array<(portal: any) => void> = [];
+  const questHandlers: Array<(quest: any) => void> = [];
   const navHandlers: Array<(status: any) => void> = [];
+  const seenBags = new Set<number>();
+  const seenPortals = new Set<number>();
+  let lastQuestId: number | null = null;
 
   const safeWalkTo = (x: number, y: number) => {
     if (signal.aborted || !Number.isFinite(x) || !Number.isFinite(y)) return;
@@ -134,9 +140,37 @@ export function createDankRuntime(
     if (map && map !== lastMap) {
       lastMap = map;
       lastWalkTarget = null;
+      seenBags.clear();
+      seenPortals.clear();
+      lastQuestId = null;
       for (const fn of mapHandlers) {
         try { fn(map); } catch {}
       }
+    }
+    const px = snap.player?.x ?? 0, py = snap.player?.y ?? 0;
+    if (bagHandlers.length > 0) {
+      for (const e of snap.entities) {
+        if (!e.isPlayer && !e.isPortal && e.bagSlots.some((id) => id > 0) && !seenBags.has(e.objectId)) {
+          seenBags.add(e.objectId);
+          const wrapped = wrapEntity(e, px, py);
+          for (const fn of bagHandlers) { try { fn(wrapped); } catch {} }
+        }
+      }
+    }
+    if (portalHandlers.length > 0) {
+      for (const e of snap.entities) {
+        if (e.isPortal && !seenPortals.has(e.objectId)) {
+          seenPortals.add(e.objectId);
+          const wrapped = wrapEntity(e, px, py);
+          for (const fn of portalHandlers) { try { fn(wrapped); } catch {} }
+        }
+      }
+    }
+    if (questHandlers.length > 0 && snap.questObjectId !== lastQuestId) {
+      lastQuestId = snap.questObjectId;
+      const q = snap.questObjectId != null ? snap.entities.find((x) => x.objectId === snap.questObjectId) : null;
+      const wrapped = q ? wrapEntity(q, px, py) : null;
+      for (const fn of questHandlers) { try { fn(wrapped); } catch {} }
     }
   };
 
@@ -340,6 +374,21 @@ export function createDankRuntime(
         const idx = mapHandlers.indexOf(fn);
         if (idx >= 0) mapHandlers.splice(idx, 1);
       };
+    },
+    events: {
+      onMapChanged: (fn: (name: string) => void) => Dank.onMapChanged(fn),
+      onBagDropped: (fn: (bag: any) => void) => {
+        bagHandlers.push(fn);
+        return () => { const i = bagHandlers.indexOf(fn); if (i >= 0) bagHandlers.splice(i, 1); };
+      },
+      onPortalSpawned: (fn: (portal: any) => void) => {
+        portalHandlers.push(fn);
+        return () => { const i = portalHandlers.indexOf(fn); if (i >= 0) portalHandlers.splice(i, 1); };
+      },
+      onQuestChanged: (fn: (quest: any) => void) => {
+        questHandlers.push(fn);
+        return () => { const i = questHandlers.indexOf(fn); if (i >= 0) questHandlers.splice(i, 1); };
+      },
     },
   };
 

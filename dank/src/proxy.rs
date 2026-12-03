@@ -33,6 +33,24 @@ static PACKETS_THIS_SEC: std::sync::atomic::AtomicU32 = std::sync::atomic::Atomi
 static PACKETS_PER_SEC: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 static LAST_PPS_ROLL: Mutex<Option<std::time::Instant>> = Mutex::new(None);
 
+static LAST_STASH_OR_THREAT: Mutex<std::collections::VecDeque<String>> = Mutex::new(std::collections::VecDeque::new());
+
+fn push_recent_threat(entry: String) {
+    let mut q = LAST_STASH_OR_THREAT.lock().unwrap();
+    if q.len() >= 12 {
+        q.pop_front();
+    }
+    q.push_back(entry);
+}
+
+fn dump_recent_threats(tag: &str, hp: i32, max_hp: i32, x: f32, y: f32, map: &str) {
+    let lines: Vec<String> = LAST_STASH_OR_THREAT.lock().unwrap().iter().cloned().collect();
+    crate::dlog!("[{tag}] map={map} pos=({x:.1},{y:.1}) hp={hp}/{max_hp} recent_events={}", lines.len());
+    for l in lines {
+        crate::dlog!("[{tag}]   {l}");
+    }
+}
+
 pub fn packets_per_sec() -> u32 {
     PACKETS_PER_SEC.load(std::sync::atomic::Ordering::Relaxed)
 }
@@ -621,24 +639,20 @@ async fn handle_client_chat_cmd(
                         .and_then(|qid| session.entities.get(&qid))
                         .map(|q| (q.x, q.y));
                     if let Some((qx, qy)) = quest_pos {
-                        let by_dist = |a: &&crate::packet_parser::TrackedEntity, b: &&crate::packet_parser::TrackedEntity| {
-                            let da = (a.x - qx).powi(2) + (a.y - qy).powi(2);
-                            let db = (b.x - qx).powi(2) + (b.y - qy).powi(2);
-                            da.partial_cmp(&db).unwrap_or(std::cmp::Ordering::Equal)
-                        };
-                        let closest = session
-                            .entities
-                            .values()
-                            .filter(|e| e.is_player && e.object_id != session.player.object_id && !e.name.is_empty() && (e.max_hp <= 0 || e.hp * 100 / e.max_hp >= 35))
-                            .min_by(by_dist)
-                            .or_else(|| {
-                                session
-                                    .entities
-                                    .values()
-                                    .filter(|e| e.is_player && e.object_id != session.player.object_id && !e.name.is_empty())
-                                    .min_by(by_dist)
-                            })
-                            .map(|e| (e.object_id, e.name.clone()));
+                        let mut best_target: Option<(f32, i32, String)> = None;
+                        for e in session.entities.values() {
+                            if !e.is_player || e.object_id == session.player.object_id || e.name.is_empty() {
+                                continue;
+                            }
+                            let dist = ((e.x - qx).powi(2) + (e.y - qy).powi(2)).sqrt();
+                            let hp_frac = if e.max_hp > 0 { (e.hp as f32 / e.max_hp as f32).clamp(0.0, 1.0) } else { 0.85 };
+                            let safe_bonus = if hp_frac >= 0.35 { 1.0 } else { 0.1 };
+                            let score = (hp_frac * safe_bonus) / (1.0 + dist);
+                            if best_target.as_ref().is_none_or(|(bs, ..)| score > *bs) {
+                                best_target = Some((score, e.object_id, e.name.clone()));
+                            }
+                        }
+                        let closest = best_target.map(|(_, oid, n)| (oid, n));
                         if let Some((oid, name)) = closest {
                             let mut guard = c2s_shared.lock().await;
                             let pkt = guard.1.build_teleport_packet(oid, &name);
@@ -986,6 +1000,7 @@ fn process_server_events(
                                 if threats.received_at.elapsed().as_millis() <= 250 {
                                     let horizon = s.proxy_plugin_config.auto_nexus_pred_time_ms as f32;
                                     let incoming_dmg = compute_predicted_damage(&player, threats, horizon);
+                                    crate::packet_parser::PREDICTED_INCOMING_DMG.store(incoming_dmg, std::sync::atomic::Ordering::Relaxed);
                                     predicted_hp -= incoming_dmg as f32;
                                     if incoming_dmg > 0 {
                                         crate::dlog!(
@@ -993,11 +1008,16 @@ fn process_server_events(
                                             player.hp, player.max_hp, incoming_dmg, predicted_hp, threshold_hp, threats.threats.len()
                                         );
                                     }
+                                } else {
+                                    crate::packet_parser::PREDICTED_INCOMING_DMG.store(0, std::sync::atomic::Ordering::Relaxed);
                                 }
+                            } else {
+                                crate::packet_parser::PREDICTED_INCOMING_DMG.store(0, std::sync::atomic::Ordering::Relaxed);
                             }
                         }
 
                         if (player.hp as f32) <= threshold_hp || predicted_hp <= threshold_hp {
+                            dump_recent_threats("ESCAPE-REPLAY", player.hp, player.max_hp, player.x, player.y, &player.map_name);
                             eprintln!(
                                 "[auto-nexus] ESCAPE triggered! hp={}/{} predicted={:.0} threshold={:.0} map={}",
                                 player.hp, player.max_hp, predicted_hp, threshold_hp, player.map_name
@@ -1107,6 +1127,7 @@ fn process_server_events(
                 }
             }
             ParsedEvent::Aoe { x, y, radius, damage, effect, duration } => {
+                push_recent_threat(format!("AOE ({x:.1},{y:.1}) r={radius:.1} dmg={damage} eff={effect}"));
                 {
                     let now = std::time::Instant::now();
                     let mut aoes = ACTIVE_AOES.lock().unwrap();
@@ -1146,6 +1167,7 @@ fn process_server_events(
                 }
             }
             ParsedEvent::Death { killed_by } => {
+                dump_recent_threats("DEATH-REPLAY", session.player.hp, session.player.max_hp, session.player.x, session.player.y, &session.player.map_name);
                 eprintln!("[proxy] Death: killed by {killed_by}");
                 if let Some(state) = app.try_state::<AppState>() {
                     let mut s = state.inner.lock().unwrap();
@@ -1222,6 +1244,7 @@ fn process_server_events(
                 send_game_keybind(&resolved);
             }
             ParsedEvent::IncomingDamage { source, damage, kill } => {
+                push_recent_threat(format!("HIT from '{source}' dmg={damage} kill={kill}"));
                 let _ = app.emit("damage-sniffer-hit", serde_json::json!({
                     "source": source,
                     "damage": damage,

@@ -2324,6 +2324,12 @@ function SettingsTab({
     try { return JSON.parse(localStorage.getItem("dank_profiles_v1") || "{}"); } catch { return {}; }
   });
   const [profileMsg, setProfileMsg] = useState("");
+  const [webhookUrl, setWebhookUrl] = useState(() => localStorage.getItem("dank_webhook_url") || "");
+
+  const updateWebhook = (v: string) => {
+    setWebhookUrl(v);
+    try { localStorage.setItem("dank_webhook_url", v); } catch {}
+  };
 
   useEffect(() => {
     if (!capturingWinKey) return;
@@ -2428,6 +2434,31 @@ function SettingsTab({
             <input type="checkbox" checked={mapAutoProfile} onChange={(e) => setMapAutoProfile(e.target.checked)} />
             Auto-enable Anti-Lag &amp; Unified Dodge in endgame dungeons
           </label>
+        </SettingRow>
+        <SettingRow label="Discord webhook URL">
+          <div style={{ display: "flex", gap: 6, width: "100%", maxWidth: 340 }}>
+            <input
+              type="text"
+              className="setting-text"
+              style={{ flex: 1, fontSize: 11 }}
+              value={webhookUrl}
+              onChange={(e) => updateWebhook(e.target.value)}
+              placeholder="https://discord.com/api/webhooks/..."
+            />
+            <button
+              className="btn-ghost-dank btn-xs"
+              disabled={!webhookUrl.trim()}
+              onClick={() => {
+                fetch(webhookUrl.trim(), {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({ content: "**DankRealm:** Webhook test OK." }),
+                }).catch(() => {});
+              }}
+            >
+              Test
+            </button>
+          </div>
         </SettingRow>
       </div>
       <div className="card" style={{ maxWidth: 640, marginTop: 12 }}>
@@ -2809,17 +2840,33 @@ export default function App() {
   const [callouts, setCallouts] = useState<{ caller: string; text: string; ts: number }[]>([]);
 
   useEffect(() => {
+    const sendWebhook = (msg: string) => {
+      try {
+        const url = (localStorage.getItem("dank_webhook_url") || "").trim();
+        if (!url) return;
+        fetch(url, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ content: msg }),
+        }).catch(() => {});
+      } catch {}
+    };
     const u1 = listen<{ kind: string; text: string; ts: number }>("realm-alert", (ev) => {
       setRealmAlert(ev.payload);
       setRealmTimeline((prev) => [{ text: ev.payload.text, ts: ev.payload.ts }, ...prev].slice(0, 10));
       playSoftChime(880);
+      sendWebhook(`**DankRealm [${ev.payload.kind}]:** ${ev.payload.text}`);
     });
     const u2 = listen<{ bagLabel: string; isWhiteOrRed: boolean; items: string[]; mapName: string; ts: number }>("rare-bag-spawn", (ev) => {
       setLootNotifs((prev) => [ev.payload, ...prev].slice(0, 20));
       if (ev.payload.isWhiteOrRed) {
         setWhiteBagCount((c) => c + 1);
         playSoftChime(1046);
+        sendWebhook(`**DankRealm Drop:** ${ev.payload.bagLabel} in ${ev.payload.mapName} — ${ev.payload.items.join(", ") || "Unknown"}`);
       }
+    });
+    const u6 = listen<{ killedBy: string }>("player-death", (ev) => {
+      sendWebhook(`**DankRealm DEATH:** Killed by ${ev.payload.killedBy}`);
     });
     const u3 = listen<{ targetName: string; damage: number; isBoss: boolean; damaging?: boolean; berserk?: boolean }>("damage-sniffer-outgoing", (ev) => {
       if (ev.payload.damage > 0 && ev.payload.isBoss) {
@@ -2851,6 +2898,7 @@ export default function App() {
       u3.then((fn) => fn());
       u4.then((fn) => fn());
       u5.then((fn) => fn());
+      u6.then((fn) => fn());
     };
   }, []);
   const [updater, setUpdater] = useState<GameUpdaterState>(DEFAULT_UPDATER);

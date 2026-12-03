@@ -418,6 +418,7 @@ pub struct ProxyPluginConfig {
     pub auto_eat_from_quickslots: bool,
     pub auto_eat_safe_zone_pause: bool,
     pub auto_eat_thirsty_safe: bool,
+    pub auto_eat_pre_eat: bool,
     pub qs_keys: [String; 3],
     // Diagnostics
     pub packet_logger_enabled: bool,
@@ -531,6 +532,7 @@ impl Default for ProxyPluginConfig {
             auto_eat_from_quickslots: true,
             auto_eat_safe_zone_pause: true,
             auto_eat_thirsty_safe: false,
+            auto_eat_pre_eat: true,
             qs_keys: ["F".to_string(), "V".to_string(), "C".to_string()],
             packet_logger_enabled: false,
             log_server: true,
@@ -635,6 +637,7 @@ const PKT_TRADESTART: u8 = 86;
 pub static LAST_TRADE_CHANGE_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 pub static TRADE_GUARD_ENABLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 pub static TRADE_GUARD_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1500);
+pub static PREDICTED_INCOMING_DMG: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
 static SEEN_UNKNOWN_S2C: [std::sync::atomic::AtomicBool; 256] = [const { std::sync::atomic::AtomicBool::new(false) }; 256];
 static SEEN_UNKNOWN_C2S: [std::sync::atomic::AtomicBool; 256] = [const { std::sync::atomic::AtomicBool::new(false) }; 256];
 
@@ -2147,7 +2150,13 @@ impl ProxySession {
             }
         }
 
-        let hp_pct = (self.player.hp * 100) / self.player.max_hp;
+        let pred_dmg = if self.plugin_config.auto_eat_pre_eat {
+            PREDICTED_INCOMING_DMG.load(std::sync::atomic::Ordering::Relaxed).max(0)
+        } else {
+            0
+        };
+        let effective_hp = (self.player.hp - pred_dmg).max(0);
+        let hp_pct = (effective_hp * 100) / self.player.max_hp;
         let mp_pct = (self.player.mp * 100) / self.player.max_mp;
 
         let need_hp = self.plugin_config.auto_eat_enabled
@@ -2272,6 +2281,12 @@ impl ProxySession {
             if now.duration_since(last).as_millis() < cd_ms {
                 return;
             }
+        }
+        let pred_dmg = PREDICTED_INCOMING_DMG.load(std::sync::atomic::Ordering::Relaxed).max(0);
+        let danger_reserve = if pred_dmg > 0 { 15 } else { 0 };
+        let mp_left_pct = (self.player.mp * 100) / self.player.max_mp;
+        if mp_left_pct < (self.plugin_config.auto_ability_mp_pct + danger_reserve).min(95) {
+            return;
         }
         if let Some(&min_mp) = self.ability_learned_min_mp.get(&item_id) {
             if self.player.mp < min_mp {

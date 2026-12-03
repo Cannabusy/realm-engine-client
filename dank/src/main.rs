@@ -738,6 +738,7 @@ pub fn apply_proxy_plugin_kv(s: &mut Inner, key: &str, value: &serde_json::Value
         "_ui_qs3Key"            => config.qs_keys[2] = value.as_str().unwrap_or("C").to_string(),
         "_ui_autoEatSafeZonePause" => config.auto_eat_safe_zone_pause = value.as_bool().unwrap_or(true),
         "_ui_autoEatThirstySafe" => config.auto_eat_thirsty_safe = value.as_bool().unwrap_or(false),
+        "_ui_autoEatPreEat"      => config.auto_eat_pre_eat = value.as_bool().unwrap_or(true),
         // Killaura outbound origin rewrite
         "_ui_rewriteOutbound"    => config.killaura_rewrite_outbound = value.as_bool().unwrap_or(false),
         "_ui_spoofPlayerPosition"=> config.killaura_spoof_player_pos = value.as_bool().unwrap_or(true),
