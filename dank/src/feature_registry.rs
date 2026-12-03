@@ -89,6 +89,9 @@ pub fn canonical_registry() -> Vec<FeatureSchemaEntry> {
         FeatureSchemaEntry { id: "damage-sniffer", name: "DPS Meter", category: "Debug", layer: Proxy, tier: Expert, default_enabled: false, description: "Boss-split DPS, Soulbound progress, and HP% alerts." },
         FeatureSchemaEntry { id: "packet-logger", name: "Packet Log", category: "Debug", layer: Proxy, tier: Expert, default_enabled: false, description: "Log packets and unknown packet IDs for R&D." },
         FeatureSchemaEntry { id: "ping-watcher", name: "Ping Watcher", category: "Debug", layer: Proxy, tier: Expert, default_enabled: true, description: "Live packet rate, connection phase, and IL2CPP health." },
+        FeatureSchemaEntry { id: "character-tracker", name: "Character Tracker", category: "Utility", layer: Proxy, tier: Standard, default_enabled: true, description: "Show live character stats, gear, and inventory on Home." },
+        FeatureSchemaEntry { id: "account-manager", name: "Account Manager", category: "Utility", layer: Proxy, tier: Standard, default_enabled: true, description: "Passive multi-character & vault stash cache viewer." },
+        FeatureSchemaEntry { id: "auto-scripts", name: "Auto Scripts", category: "Utility", layer: Hybrid, tier: Standard, default_enabled: true, description: "Show automation script card and runner on Home." },
     ]
 }
 
@@ -121,7 +124,7 @@ mod tests {
     #[test]
     fn canonical_registry_has_unique_ids() {
         let reg = canonical_registry();
-        assert_eq!(reg.len(), 35);
+        assert_eq!(reg.len(), 38);
         let ids: HashSet<_> = reg.iter().map(|e| e.id).collect();
         assert_eq!(ids.len(), reg.len());
     }

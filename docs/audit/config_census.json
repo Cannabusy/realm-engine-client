@@ -1,9 +1,9 @@
 {
-  "generatedAt": "2026-12-03T12:06:20.167Z",
+  "generatedAt": "2026-12-03T12:38:45.403Z",
   "counts": {
     "totalTunables": 327,
-    "uiPlugins": 35,
-    "registryEntries": 35,
+    "uiPlugins": 38,
+    "registryEntries": 38,
     "uiSettings": 235,
     "dllKeys": 193,
     "proxyKeys": 140,
@@ -143,6 +143,33 @@
       "implType": "proxy",
       "defaultEnabled": true,
       "description": "Safe /tp, /tp!, and /pq teleportation with HP & fame-bonus guards.",
+      "tier": "standard"
+    },
+    {
+      "id": "character-tracker",
+      "name": "Character Tracker",
+      "category": "Utility",
+      "implType": "proxy",
+      "defaultEnabled": true,
+      "description": "Show live character stats, gear, and inventory on Home.",
+      "tier": "standard"
+    },
+    {
+      "id": "account-manager",
+      "name": "Account Manager",
+      "category": "Utility",
+      "implType": "proxy",
+      "defaultEnabled": true,
+      "description": "Passive multi-character & vault stash cache viewer.",
+      "tier": "standard"
+    },
+    {
+      "id": "auto-scripts",
+      "name": "Auto Scripts",
+      "category": "Utility",
+      "implType": "hybrid",
+      "defaultEnabled": true,
+      "description": "Show automation script card and runner on Home.",
       "tier": "standard"
     },
     {
@@ -641,6 +668,33 @@
       "tier": "expert",
       "defaultEnabled": true,
       "description": "Live packet rate, connection phase, and IL2CPP health."
+    },
+    {
+      "id": "character-tracker",
+      "name": "Character Tracker",
+      "category": "Utility",
+      "layer": "proxy",
+      "tier": "standard",
+      "defaultEnabled": true,
+      "description": "Show live character stats, gear, and inventory on Home."
+    },
+    {
+      "id": "account-manager",
+      "name": "Account Manager",
+      "category": "Utility",
+      "layer": "proxy",
+      "tier": "standard",
+      "defaultEnabled": true,
+      "description": "Passive multi-character & vault stash cache viewer."
+    },
+    {
+      "id": "auto-scripts",
+      "name": "Auto Scripts",
+      "category": "Utility",
+      "layer": "hybrid",
+      "tier": "standard",
+      "defaultEnabled": true,
+      "description": "Show automation script card and runner on Home."
     }
   ],
   "sdkSafetyKeys": [

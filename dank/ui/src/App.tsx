@@ -434,7 +434,17 @@ function Sidebar({ active, onSelect }: { active: TabId; onSelect: (id: TabId) =>
    TOP BAR
    ═══════════════════════════════════════════════════════════════════════════ */
 
-function TopBar({ status, onLaunch, realmHeroesLeft }: { status: AppStatus; onLaunch: () => void; realmHeroesLeft: number | null }) {
+function TopBar({
+  status,
+  onLaunch,
+  realmHeroesLeft,
+  pingStats,
+}: {
+  status: AppStatus;
+  onLaunch: () => void;
+  realmHeroesLeft: number | null;
+  pingStats: { rttMs: number; p50Us: number; pps: number } | null;
+}) {
   const [copiedLogs, setCopiedLogs] = useState(false);
   const label = status.gameRunning ? (status.dllInjected ? "Connected" : "Injecting…") : "Launch Exalt";
   const handleCopyLogs = async () => {
@@ -463,6 +473,14 @@ function TopBar({ status, onLaunch, realmHeroesLeft }: { status: AppStatus; onLa
         <button className="topbar-quick-btn" onClick={handleCopyLogs} title="Copy recent diagnostic logs to clipboard">
           {copiedLogs ? "Copied!" : "Copy Logs"}
         </button>
+        {pingStats && (
+          <span
+            style={{ fontSize: 11, padding: "4px 8px", borderRadius: 6, background: "rgba(255,255,255,0.04)", color: pingStats.rttMs > 200 ? "#facc15" : "#9aa5b5", border: "1px solid var(--line)", fontFamily: "var(--f-data)" }}
+            title="Live through-proxy RTT, proxy transform p50 (µs), and packet rate"
+          >
+            {pingStats.rttMs}ms · {pingStats.p50Us}µs · {pingStats.pps}/s
+          </span>
+        )}
         {realmHeroesLeft !== null && (
           <span style={{ fontSize: 11.5, fontWeight: 700, padding: "4px 9px", borderRadius: 6, background: "rgba(250, 204, 21, 0.14)", color: "#facc15", border: "1px solid rgba(250, 204, 21, 0.35)" }}>
             Heroes Left: {realmHeroesLeft}
@@ -692,6 +710,7 @@ function HomeTab({
   selectedScript, scriptRunning, onRunScript, onStopScript, onOpenScripts,
   whiteBagCount, soulboundDmg, realmAlert, lootNotifs,
   bossPhaseAlert, realmTimeline, tinkererPots, autoCallPortals, setAutoCallPortals,
+  plugins, favorites, onTogglePlugin, defaultServer, onChangeDefaultServer,
 }: {
   player?: PlayerData;
   updater: GameUpdaterState;
@@ -719,7 +738,16 @@ function HomeTab({
   tinkererPots: Record<string, number>;
   autoCallPortals: boolean;
   setAutoCallPortals: (v: boolean) => void;
+  plugins: PluginDef[];
+  favorites: Set<string>;
+  onTogglePlugin: (id: string) => void;
+  defaultServer: string;
+  onChangeDefaultServer: (idx: string) => void;
 }) {
+  const showCharacter = plugins.find((p) => p.id === "character-tracker")?.enabled ?? true;
+  const showAccounts = plugins.find((p) => p.id === "account-manager")?.enabled ?? true;
+  const showScripts = plugins.find((p) => p.id === "auto-scripts")?.enabled ?? true;
+  const favPlugins = plugins.filter((p) => favorites.has(p.id));
   const [accountSearch, setAccountSearch] = useState("");
   const [accountSort, setAccountSort] = useState("newest");
   const [portalSearch, setPortalSearch] = useState("");
@@ -779,7 +807,29 @@ function HomeTab({
       <div className="home-grid">
         {/* LEFT COLUMN */}
         <div className="home-left">
-          {/* Character card — handles both DLL minimal data and full proxy data */}
+          {favPlugins.length > 0 && (
+            <div className="card">
+              <div className="card-hdr">
+                <span className="card-label">FAVORITES ({favPlugins.length})</span>
+                <span style={{ fontSize: 10.5, color: "var(--mute)" }}>Quick Toggle</span>
+              </div>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                {favPlugins.map((fp) => (
+                  <button
+                    key={fp.id}
+                    className={fp.enabled ? "btn-kush btn-xs" : "btn-ghost-dank btn-xs"}
+                    onClick={() => onTogglePlugin(fp.id)}
+                    title={fp.description}
+                  >
+                    {fp.name}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Character card — gated by Character Tracker plugin */}
+          {showCharacter && (
           <div className="card">
             <div className="card-label">CHARACTER</div>
             <div className="char-top">
@@ -842,8 +892,10 @@ function HomeTab({
             </div>
             <InventoryPanel player={player} gameData={gameData} />
           </div>
+          )}
 
-          {/* Script card */}
+          {/* Script card — gated by Auto Scripts plugin */}
+          {showScripts && (
           <div className="card">
             <div className="card-hdr">
               <span className="card-label">SCRIPT</span>
@@ -894,6 +946,7 @@ function HomeTab({
               </div>
             )}
           </div>
+          )}
         </div>
 
         {/* RIGHT COLUMN */}
@@ -903,6 +956,17 @@ function HomeTab({
           <div className="card">
             <div className="card-hdr">
               <span className="card-label">PROXY COMMANDS</span>
+              <select
+                className="sort-select"
+                style={{ fontSize: 11, padding: "2px 6px" }}
+                value={defaultServer}
+                onChange={(e) => onChangeDefaultServer(e.target.value)}
+                title="Default server for /con"
+              >
+                {["USEast", "USEast2", "USWest", "USWest3", "USMidWest", "EUWest", "EUWest2", "EUEast", "EUNorth", "Asia", "Australia"].map((srv, idx) => (
+                  <option key={srv} value={String(idx)}>Default: {srv}</option>
+                ))}
+              </select>
             </div>
             <div style={{ display: "flex", gap: 6 }}>
               <input
@@ -1139,6 +1203,7 @@ function HomeTab({
             </div>
           )}
 
+          {showAccounts && (
           <div className="card card-grow">
             <div className="card-hdr">
               <span className="card-label">YOUR ACCOUNTS</span>
@@ -1160,6 +1225,7 @@ function HomeTab({
               ))}
             </div>
           </div>
+          )}
         </div>
       </div>
 
@@ -1939,7 +2005,7 @@ interface EamAccount {
   lastState: "Success" | "In use" | "Pending";
 }
 
-function AccountsTab() {
+function AccountsTab({ gameData }: { gameData: GameData | null }) {
   const [accounts, setAccounts] = useState<EamAccount[]>(() => {
     try {
       return JSON.parse(localStorage.getItem("dank_accounts_v1") || "[]");
@@ -1956,9 +2022,16 @@ function AccountsTab() {
   const [importAccountsRaw, setImportAccountsRaw] = useState("");
   const [stashEntries, setStashEntries] = useState<Array<{
     name: string; className: string; level: number; fame: number; stars: number; mapName: string;
-    equipment: [number, string][]; inventory: [number, string][]; backpack: [number, string][]; updatedAtMs: number;
+    equipment: [number, string][]; inventory: [number, string][]; backpack: [number, string][];
+    quickSlots?: [number, number, string][];
+    vaultChests?: [number, string][][];
+    freeInvSlots?: number;
+    vaultFreeSlots?: number;
+    vaultTotalSlots?: number;
+    updatedAtMs: number;
   }>>([]);
   const [stashSearch, setStashSearch] = useState("");
+  const [expandedStash, setExpandedStash] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     invoke<any[]>("get_stash_cache").then((res) => setStashEntries(res ?? [])).catch(() => {});
@@ -2154,7 +2227,34 @@ function AccountsTab() {
             Log into any character and visit Nexus or Vault — gear, inventory, backpack, stats, and fame auto-cache here without credentials.
           </div>
         ) : (
-          <div className="accounts-roster dank-scroll" style={{ maxHeight: 190, display: "flex", flexDirection: "column", gap: 6 }}>
+          <div className="accounts-roster dank-scroll" style={{ maxHeight: 340, display: "flex", flexDirection: "column", gap: 6 }}>
+            {(() => {
+              const stockMap = new Map<string, { id: number; name: string; count: number }>();
+              for (const st of stashEntries) {
+                for (const [id, n] of [...st.equipment, ...st.inventory, ...st.backpack, ...(st.vaultChests ?? []).flat()]) {
+                  if (id > 0 && n) {
+                    const prev = stockMap.get(n);
+                    if (prev) prev.count += 1;
+                    else stockMap.set(n, { id, name: n, count: 1 });
+                  }
+                }
+              }
+              const topStock = Array.from(stockMap.values()).sort((a, b) => b.count - a.count).slice(0, 12);
+              return topStock.length > 0 ? (
+                <div style={{ padding: "6px 8px", borderRadius: 6, background: "rgba(116,255,33,0.05)", border: "1px solid rgba(116,255,33,0.16)", marginBottom: 4 }}>
+                  <div style={{ fontSize: 10.5, fontWeight: 700, color: "var(--kush)", marginBottom: 4 }}>OWNED ITEM STOCK ({stockMap.size} unique)</div>
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                    {topStock.map((it) => (
+                      <div key={it.name} style={{ display: "inline-flex", alignItems: "center", gap: 4, padding: "2px 6px", borderRadius: 4, background: "rgba(0,0,0,0.28)", fontSize: 11 }} title={it.name}>
+                        <ItemSlot id={it.id} gameData={gameData} />
+                        <span>{it.name}</span>
+                        <strong style={{ color: "var(--kush)" }}>×{it.count}</strong>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ) : null;
+            })()}
             {stashEntries
               .filter((st) => {
                 if (!stashSearch.trim()) return true;
@@ -2162,19 +2262,55 @@ function AccountsTab() {
                 return st.name.toLowerCase().includes(q)
                   || st.equipment.some(([, n]) => n.toLowerCase().includes(q))
                   || st.inventory.some(([, n]) => n.toLowerCase().includes(q))
-                  || st.backpack.some(([, n]) => n.toLowerCase().includes(q));
+                  || st.backpack.some(([, n]) => n.toLowerCase().includes(q))
+                  || (st.vaultChests ?? []).some((c) => c.some(([, n]) => n.toLowerCase().includes(q)));
               })
               .map((st) => {
-                const items = [...st.equipment, ...st.inventory, ...st.backpack].filter(([id, n]) => id > 0 && n);
+                const isExp = !!expandedStash[st.name];
+                const freeInv = st.freeInvSlots ?? [...st.inventory, ...st.backpack].filter(([id]) => id <= 0).length;
+                const freeVault = st.vaultFreeSlots ?? 0;
+                const totVault = st.vaultTotalSlots ?? 0;
                 return (
                   <div key={st.name} style={{ padding: "7px 10px", borderRadius: 6, background: "rgba(0,0,0,0.24)", border: "1px solid rgba(255,255,255,0.08)" }}>
-                    <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12 }}>
-                      <span><strong style={{ color: "var(--kush)" }}>{st.name}</strong> · {st.className || "Hero"} Lv{st.level} · {st.fame} Fame</span>
-                      <span style={{ color: "var(--mute)", fontSize: 11 }}>{st.mapName} · {new Date(st.updatedAtMs).toLocaleTimeString()}</span>
+                    <div
+                      style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 12, cursor: "pointer" }}
+                      onClick={() => setExpandedStash((prev) => ({ ...prev, [st.name]: !prev[st.name] }))}
+                    >
+                      <span>
+                        <strong style={{ color: "var(--kush)" }}>{st.name}</strong> · {st.className || "Hero"} Lv{st.level} · {st.fame} Fame
+                      </span>
+                      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                        <span style={{ fontSize: 11, color: "#9aa5b5" }}>
+                          Free Inv: <strong style={{ color: "#4ade80" }}>{freeInv}</strong>
+                          {totVault > 0 ? <> · Vault Free: <strong style={{ color: "#4ade80" }}>{freeVault}/{totVault}</strong></> : " · Visit Vault"}
+                        </span>
+                        <span style={{ color: "var(--mute)", fontSize: 11 }}>{isExp ? "▲" : "▼"}</span>
+                      </div>
                     </div>
-                    <div style={{ fontSize: 11, color: "#cbd5e1", marginTop: 4 }}>
-                      {items.length > 0 ? items.map(([, n]) => n).join(" · ") : "Empty slots"}
-                    </div>
+                    {isExp && (
+                      <div style={{ marginTop: 8, display: "flex", flexDirection: "column", gap: 8 }}>
+                        <div>
+                          <div style={{ fontSize: 10.5, color: "var(--mute)", marginBottom: 3 }}>GEAR &amp; INVENTORY</div>
+                          <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
+                            {st.equipment.map(([id], idx) => <ItemSlot key={`eq-${idx}`} id={id} gameData={gameData} />)}
+                            {st.inventory.map(([id], idx) => <ItemSlot key={`inv-${idx}`} id={id} gameData={gameData} />)}
+                            {st.backpack.map(([id], idx) => <ItemSlot key={`bp-${idx}`} id={id} gameData={gameData} />)}
+                          </div>
+                        </div>
+                        {(st.vaultChests ?? []).length > 0 && (
+                          <div>
+                            <div style={{ fontSize: 10.5, color: "var(--mute)", marginBottom: 3 }}>VAULT CHESTS ({st.vaultChests!.length})</div>
+                            <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+                              {st.vaultChests!.map((chest, ci) => (
+                                <div key={ci} style={{ display: "grid", gridTemplateColumns: "repeat(4, auto)", gap: 3, padding: 4, borderRadius: 4, background: "rgba(255,255,255,0.03)", border: "1px solid var(--line)" }}>
+                                  {chest.map(([id], si) => <ItemSlot key={`vc-${ci}-${si}`} id={id} gameData={gameData} />)}
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
                   </div>
                 );
               })}
@@ -2279,7 +2415,8 @@ function ScriptsTab({
   const [activeFile, setActiveFile] = useState("starter.txt");
   const [content, setContent] = useState("// DankRealm Local Automation Script\n// One command per line: /loc, /recon, /con USEast, /tp <name>, walk <x> <y>\n/loc\n");
   const [statusMsg, setStatusMsg] = useState("");
-  const [flowMode, setFlowMode] = useState(false);
+  const [flowMode, setFlowMode] = useState(true);
+  const [deleteTarget, setDeleteTarget] = useState<ScriptPackageInfo | null>(null);
   const [flowSteps, setFlowSteps] = useState<Array<{ type: "walk" | "portal" | "follow" | "tpquest" | "wait" | "connect" | "onMapChanged" | "onHpBelow" | "onBagDropped"; arg1: string; arg2: string }>>([
     { type: "tpquest", arg1: "", arg2: "" },
     { type: "wait", arg1: "1200", arg2: "" },
@@ -2357,8 +2494,8 @@ function ScriptsTab({
   };
 
   return (
-    <div className="scripts-tab animate-fade-in" style={{ display: "grid", gridTemplateColumns: "280px 1fr", gap: 14, height: "100%" }}>
-      <div className="card" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+    <div className="scripts-tab animate-fade-in" style={{ display: "grid", gridTemplateColumns: "280px 1fr", gap: 14, height: "100%", minHeight: 0 }}>
+      <div className="card" style={{ display: "flex", flexDirection: "column", gap: 8, minHeight: 0 }}>
         <div className="card-hdr">
           <span className="card-label">SCRIPTS ({packages.length})</span>
           <button className="btn-ghost-dank btn-xs" onClick={() => refresh()}>Refresh</button>
@@ -2375,7 +2512,7 @@ function ScriptsTab({
           />
           <button className="btn-ghost-dank btn-xs" onClick={() => refresh(scriptsDir)}>Load</button>
         </div>
-        <div className="accounts-roster dank-scroll" style={{ flex: 1, display: "flex", flexDirection: "column", gap: 6 }}>
+        <div className="accounts-roster dank-scroll" style={{ flex: 1, minHeight: 0, overflowY: "auto", display: "flex", flexDirection: "column", gap: 6 }}>
           {packages.length === 0 ? (
             <div className="empty-text">No scripts found in directory.</div>
           ) : (
@@ -2397,22 +2534,32 @@ function ScriptsTab({
                     <span style={{ fontWeight: 700, fontSize: 12.5, color: "var(--frost)" }}>{pkg.name}</span>
                     <span style={{ fontSize: 10.5, color: "var(--mute)" }}>v{pkg.version}</span>
                   </div>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 4 }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 4, gap: 4 }}>
                     <span style={{ fontSize: 11, color: "#9aa5b5" }}>{pkg.developer} · {pkg.files.length} file{pkg.files.length === 1 ? "" : "s"}</span>
-                    <button
-                      className={isSel && scriptRunning ? "btn-ghost-dank btn-xs btn-stop" : "btn-kush btn-xs"}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        if (isSel && scriptRunning) {
-                          onStopScript();
-                        } else {
-                          selectPackage(pkg);
-                          onRunScript(pkg);
-                        }
-                      }}
-                    >
-                      {isSel && scriptRunning ? "Stop" : "Play"}
-                    </button>
+                    <div style={{ display: "flex", gap: 4, flexShrink: 0 }}>
+                      <button
+                        className="btn-ghost-dank btn-xs"
+                        style={{ color: "#f87171" }}
+                        onClick={(e) => { e.stopPropagation(); setDeleteTarget(pkg); }}
+                        title="Delete script"
+                      >
+                        Del
+                      </button>
+                      <button
+                        className={isSel && scriptRunning ? "btn-ghost-dank btn-xs btn-stop" : "btn-kush btn-xs"}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          if (isSel && scriptRunning) {
+                            onStopScript();
+                          } else {
+                            selectPackage(pkg);
+                            onRunScript(pkg);
+                          }
+                        }}
+                      >
+                        {isSel && scriptRunning ? "Stop" : "Play"}
+                      </button>
+                    </div>
                   </div>
                 </div>
               );
@@ -2421,19 +2568,21 @@ function ScriptsTab({
         </div>
       </div>
 
-      <div className="card" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-        <div className="card-hdr">
-          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            <span className="card-label">{selectedScript ? selectedScript.name.toUpperCase() : "NEW SCRIPT"}</span>
+      <div className="card" style={{ display: "flex", flexDirection: "column", gap: 8, minWidth: 0 }}>
+        <div className="card-hdr" style={{ gap: 8 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0, flex: 1 }}>
+            <span className="card-label" style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }} title={selectedScript?.name}>
+              {selectedScript ? selectedScript.name.toUpperCase() : "NEW SCRIPT"}
+            </span>
             {selectedScript && selectedScript.files.length > 1 ? (
-              <select className="sort-select" style={{ maxWidth: 220 }} value={activeFile} onChange={(e) => loadFile(e.target.value)}>
+              <select className="sort-select" style={{ maxWidth: 180 }} value={activeFile} onChange={(e) => loadFile(e.target.value)}>
                 {selectedScript.files.map((f) => <option key={f} value={f}>{f}</option>)}
               </select>
             ) : (
-              <input type="text" className="setting-text" style={{ width: 200 }} value={activeFile} onChange={(e) => setActiveFile(e.target.value)} placeholder="script_name.txt" />
+              <input type="text" className="setting-text" style={{ width: 170 }} value={activeFile} onChange={(e) => setActiveFile(e.target.value)} placeholder="script_name.txt" />
             )}
           </div>
-          <div style={{ display: "flex", gap: 6 }}>
+          <div style={{ display: "flex", gap: 6, flexShrink: 0 }}>
             <button className={flowMode ? "btn-kush btn-sm" : "btn-ghost-dank btn-sm"} onClick={() => setFlowMode((v) => !v)}>
               {flowMode ? "Code View" : "Flow Builder"}
             </button>
@@ -2559,6 +2708,44 @@ function ScriptsTab({
             </button>
             <div className="dank-scroll" style={{ maxHeight: 90, overflowY: "auto", background: "rgba(0,0,0,0.34)", border: "1px solid var(--line)", borderRadius: 6, padding: "6px 8px", fontFamily: "monospace", fontSize: 11, color: "#cbd5e1", lineHeight: 1.4 }}>
               {scriptLogs.map((l, i) => <div key={i}>{l}</div>)}
+            </div>
+          </div>
+        )}
+        {deleteTarget && (
+          <div
+            style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.65)", zIndex: 9999, display: "flex", alignItems: "center", justifyContent: "center" }}
+            onClick={() => setDeleteTarget(null)}
+          >
+            <div
+              style={{ background: "var(--panel)", border: "1px solid var(--line)", borderRadius: 10, padding: "18px 22px", minWidth: 340 }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div style={{ fontWeight: 700, fontSize: 14, color: "#f87171", marginBottom: 6 }}>Delete Script?</div>
+              <div style={{ fontSize: 12.5, color: "#cbd5e1", marginBottom: 14 }}>
+                Permanently delete <strong>{deleteTarget.name}</strong> from disk?
+              </div>
+              <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
+                <button className="btn-ghost-dank btn-sm" onClick={() => setDeleteTarget(null)}>Cancel</button>
+                <button
+                  className="btn-sm"
+                  style={{ background: "#dc2626", color: "#fff", border: "none", borderRadius: 6, padding: "6px 12px", fontWeight: 600, cursor: "pointer" }}
+                  onClick={() => {
+                    const target = deleteTarget;
+                    const rel = target.isPackage ? target.id : target.entry;
+                    const dir = scriptsDir.trim() || null;
+                    invoke("delete_script_package", { name: rel, dir })
+                      .then(() => {
+                        if (selectedScript?.id === target.id) setSelectedScript(null);
+                        setStatusMsg(`Deleted ${target.name}`);
+                        refresh();
+                      })
+                      .catch(() => setStatusMsg("Failed to delete script"));
+                    setDeleteTarget(null);
+                  }}
+                >
+                  Delete
+                </button>
+              </div>
             </div>
           </div>
         )}
@@ -3526,6 +3713,18 @@ export default function App() {
 
   const [launchPromptOpen, setLaunchPromptOpen] = useState(false);
   const [exitPromptOpen, setExitPromptOpen] = useState(false);
+  const [pingStats, setPingStats] = useState<{ rttMs: number; p50Us: number; pps: number } | null>(null);
+
+  useEffect(() => {
+    const pollHealth = () => {
+      invoke<{ rttMs: number; latencyP50Us: number; packetsPerSec: number }>("get_debug_health")
+        .then((h) => setPingStats({ rttMs: h.rttMs ?? 0, p50Us: h.latencyP50Us ?? 0, pps: h.packetsPerSec ?? 0 }))
+        .catch(() => {});
+    };
+    pollHealth();
+    const t = setInterval(pollHealth, 2500);
+    return () => clearInterval(t);
+  }, []);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [paletteQuery, setPaletteQuery] = useState("");
   const [paletteIdx, setPaletteIdx] = useState(0);
@@ -3602,7 +3801,7 @@ export default function App() {
       <div className="app-body">
         <Sidebar active={tab} onSelect={setTab} />
         <div className="main-col">
-          <TopBar status={status} onLaunch={handleLaunch} realmHeroesLeft={realmHeroesLeft} />
+          <TopBar status={status} onLaunch={handleLaunch} realmHeroesLeft={realmHeroesLeft} pingStats={pingStats} />
           <div className="content-area dank-scroll">
             {tab === "home" && (
               <HomeTab
@@ -3632,6 +3831,11 @@ export default function App() {
                 tinkererPots={tinkererPots}
                 autoCallPortals={autoCallPortals}
                 setAutoCallPortals={setAutoCallPortals}
+                plugins={plugins}
+                favorites={favorites}
+                onTogglePlugin={handleTogglePlugin}
+                defaultServer={String(pluginValues["connect-tools._ui_defaultServer"] ?? "0")}
+                onChangeDefaultServer={(idx) => handleSetPluginValue("connect-tools", "_ui_defaultServer", idx)}
               />
             )}
             {tab === "plugins" && (
@@ -3645,7 +3849,7 @@ export default function App() {
                 onSetValue={handleSetPluginValue}
               />
             )}
-            {tab === "accounts" && <AccountsTab />}
+            {tab === "accounts" && <AccountsTab gameData={gameData} />}
             {tab === "scripts" && (
               <ScriptsTab
                 scriptsDir={scriptsDir}

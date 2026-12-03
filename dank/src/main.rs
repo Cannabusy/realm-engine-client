@@ -398,6 +398,16 @@ pub struct StashAccountEntry {
     pub equipment: Vec<(i32, String)>,
     pub inventory: Vec<(i32, String)>,
     pub backpack: Vec<(i32, String)>,
+    #[serde(default)]
+    pub quick_slots: Vec<(i32, i32, String)>,
+    #[serde(default)]
+    pub vault_chests: Vec<Vec<(i32, String)>>,
+    #[serde(default)]
+    pub free_inv_slots: usize,
+    #[serde(default)]
+    pub vault_free_slots: usize,
+    #[serde(default)]
+    pub vault_total_slots: usize,
     pub updated_at_ms: u64,
 }
 
@@ -432,17 +442,20 @@ fn stash_cache_path() -> Option<PathBuf> {
 }
 
 pub fn record_stash_snapshot(player: &packet_parser::PlayerState) {
-    if player.name.trim().is_empty() || player.object_id <= 0 {
+    let clean_name = player.name.split(',').next().unwrap_or(&player.name).trim().to_string();
+    if clean_name.is_empty() || player.object_id <= 0 {
         return;
     }
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
-    player.name.hash(&mut h);
+    clean_name.hash(&mut h);
     player.map_name.hash(&mut h);
     player.fame.hash(&mut h);
     player.level.hash(&mut h);
     player.equipment.hash(&mut h);
     player.inventory.hash(&mut h);
+    player.quick_slots.hash(&mut h);
+    player.vault_chests.hash(&mut h);
     if player.has_backpack {
         player.backpack.hash(&mut h);
     }
@@ -456,6 +469,8 @@ pub fn record_stash_snapshot(player: &packet_parser::PlayerState) {
         .ok()
         .and_then(|raw| serde_json::from_str(&raw).ok())
         .unwrap_or_default();
+    // Migrate/remove any legacy comma-suffixed duplicate keys (e.g. "Ign,a19d,9a0e")
+    map.retain(|k, _| !k.contains(','));
 
     let to_named = |ids: &[i32]| -> Vec<(i32, String)> {
         ids.iter()
@@ -478,10 +493,29 @@ pub fn record_stash_snapshot(player: &packet_parser::PlayerState) {
     let should_flush_now = now_ms.saturating_sub(prev_write) >= 2_000
         || player.map_name.eq_ignore_ascii_case("Nexus");
 
+    let prev_vault = map.get(&clean_name).map(|e| e.vault_chests.clone()).unwrap_or_default();
+    let vault_chests: Vec<Vec<(i32, String)>> = if !player.vault_chests.is_empty() {
+        player.vault_chests.iter().map(|c| to_named(c)).collect()
+    } else {
+        prev_vault
+    };
+    let free_inv_slots = player.inventory.iter().filter(|&&id| id <= 0).count()
+        + if player.has_backpack {
+            let bp_len = (player.backpack_tier.clamp(0, 16) as usize).max(8);
+            player.backpack[..bp_len].iter().filter(|&&id| id <= 0).count()
+        } else {
+            0
+        };
+    let vault_total_slots = vault_chests.iter().map(|c| c.len()).sum::<usize>();
+    let vault_free_slots = vault_chests.iter().flat_map(|c| c.iter()).filter(|(id, _)| *id <= 0).count();
+    let quick_slots: Vec<(i32, i32, String)> = player.quick_slots.iter().map(|&(id, qty)| {
+        if id > 0 { (id, qty, packet_parser::item_name_by_id(id)) } else { (-1, 0, String::new()) }
+    }).collect();
+
     map.insert(
-        player.name.clone(),
+        clean_name.clone(),
         StashAccountEntry {
-            name: player.name.clone(),
+            name: clean_name,
             class_name: player.class_name.clone(),
             level: player.level,
             fame: player.fame,
@@ -499,7 +533,17 @@ pub fn record_stash_snapshot(player: &packet_parser::PlayerState) {
             wis: player.wis,
             equipment: to_named(&player.equipment),
             inventory: to_named(&player.inventory),
-            backpack: if player.has_backpack { to_named(&player.backpack) } else { Vec::new() },
+            backpack: if player.has_backpack {
+                let bp_len = (player.backpack_tier.clamp(0, 16) as usize).max(8);
+                to_named(&player.backpack[..bp_len])
+            } else {
+                Vec::new()
+            },
+            quick_slots,
+            vault_chests,
+            free_inv_slots,
+            vault_free_slots,
+            vault_total_slots,
             updated_at_ms: now_ms,
         },
     );
@@ -1240,6 +1284,23 @@ fn save_local_script(name: String, content: String, dir: Option<String>) -> Resu
     std::fs::write(&path, content).map_err(|e| e.to_string())
 }
 
+#[tauri::command]
+fn delete_script_package(name: String, dir: Option<String>) -> Result<(), String> {
+    let root = resolve_scripts_dir(dir)?;
+    let rel = std::path::Path::new(&name);
+    if rel.components().any(|c| matches!(c, std::path::Component::ParentDir | std::path::Component::RootDir | std::path::Component::Prefix(_))) {
+        return Err("Invalid script path".into());
+    }
+    let path = root.join(rel);
+    if path.is_dir() {
+        std::fs::remove_dir_all(&path).map_err(|e| e.to_string())
+    } else if path.exists() {
+        std::fs::remove_file(&path).map_err(|e| e.to_string())
+    } else {
+        Ok(())
+    }
+}
+
 static WINDOW_TOGGLE_VK: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
 
 fn parse_window_hotkey_vk(key: &str) -> i32 {
@@ -1678,6 +1739,7 @@ fn main() {
             list_script_packages,
             read_local_script,
             save_local_script,
+            delete_script_package,
             set_window_toggle_hotkey,
             get_logs,
         ])

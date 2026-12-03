@@ -741,6 +741,7 @@ pub struct PlayerState {
     pub has_backpack: bool,
     pub backpack_tier: i32,
     pub backpack: [i32; 16],
+    pub vault_chests: Vec<[i32; 8]>,
     pub pet_instance_id: i32,
     pub quick_slots: [(i32, i32); 3],
     pub skin: i32,
@@ -780,6 +781,7 @@ impl Default for PlayerState {
             has_backpack: false,
             backpack_tier: 0,
             backpack: [-1; 16],
+            vault_chests: Vec::new(),
             pet_instance_id: 0,
             quick_slots: [(-1, 0); 3],
             skin: 0,
@@ -2093,6 +2095,18 @@ impl ProxySession {
             self.entities.remove(&dropped_id);
         }
 
+        if self.player.map_name.eq_ignore_ascii_case("Vault") {
+            let mut chests: Vec<(i32, [i32; 8])> = self
+                .entities
+                .values()
+                .filter(|e| !e.is_player && !e.is_pet && !e.is_portal && (e.object_type == 0x0504 || e.bag_slots.iter().any(|&x| x > 0)))
+                .map(|e| (e.object_id, e.bag_slots))
+                .collect();
+            if !chests.is_empty() {
+                chests.sort_by_key(|(id, _)| *id);
+                self.player.vault_chests = chests.into_iter().map(|(_, s)| s).collect();
+            }
+        }
         if found_self {
             events.push(ParsedEvent::PlayerUpdate(self.player.clone()));
         }
@@ -2178,6 +2192,18 @@ impl ProxySession {
 
         events.push(ParsedEvent::NewTick);
 
+        if self.player.map_name.eq_ignore_ascii_case("Vault") {
+            let mut chests: Vec<(i32, [i32; 8])> = self
+                .entities
+                .values()
+                .filter(|e| !e.is_player && !e.is_pet && !e.is_portal && (e.object_type == 0x0504 || e.bag_slots.iter().any(|&x| x > 0)))
+                .map(|e| (e.object_id, e.bag_slots))
+                .collect();
+            if !chests.is_empty() {
+                chests.sort_by_key(|(id, _)| *id);
+                self.player.vault_chests = chests.into_iter().map(|(_, s)| s).collect();
+            }
+        }
         if found_self {
             events.push(ParsedEvent::PlayerUpdate(self.player.clone()));
         }

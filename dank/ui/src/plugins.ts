@@ -53,14 +53,14 @@ export const PLUGIN_DEFINITIONS: PluginDef[] = [
     description: "Automatically aims at enemies using your weapon.",
     settings: [
       { key: "autoAimMode", label: "Aim mode", hint: "Target selection rule: closest to you, highest HP, or closest to your cursor.", type: "select", default: "2", options: ["Closest to player", "Highest HP", "Closest to mouse"] },
-      { key: "autoAimPrioritizeBosses", label: "Prioritize bosses", hint: "Locks onto quest/boss targets before regular enemies.", type: "boolean", default: true },
-      { key: "autoAimIgnoreWalls", label: "Ignore walls / no-HP-bar", hint: "Skips entities without health bars such as walls and pillars.", type: "boolean", default: true },
-      { key: "autoAimIgnoreScenery", label: "Ignore walls / breakables", hint: "Skips non-shooting scenery and breakable objects.", type: "boolean", default: true },
-      { key: "autoAimIgnoreCubes", label: "Friend of the Cubes (skip Cubes)", hint: "Skips Cube enemies to preserve the Friend of the Cubes fame bonus.", type: "boolean", default: false },
-      { key: "autoAimShootInvulnerable", label: "Aim at invulnerable", hint: "Allows aiming at enemies while they are invulnerable or in stasis.", type: "boolean", default: false },
-      { key: "autoAimShootWhileStealthed", label: "Shoot while stealthed", hint: "Keeps firing even while your character is invisible/stealthed.", type: "boolean", default: true },
-      { key: "projectileNoclipEnabled", label: "Projectile noclip", hint: "Allows shots to pass through obstacles client-side.", type: "boolean", default: false },
-      { key: "autoAimShowTargetOverlay", label: "Show target indicator", hint: "Draws a reticle and line on your current Auto-Aim target.", type: "boolean", default: true },
+      { key: "autoAimPrioritizeBosses", label: "Boss priority", hint: "Locks onto quest/boss targets before regular enemies.", type: "boolean", default: true },
+      { key: "autoAimIgnoreWalls", label: "Skip walls", hint: "Skips entities without health bars such as walls and pillars.", type: "boolean", default: true },
+      { key: "autoAimIgnoreScenery", label: "Skip breakables", hint: "Skips non-shooting scenery and breakable objects.", type: "boolean", default: true },
+      { key: "autoAimIgnoreCubes", label: "Skip Cubes", hint: "Skips Cube enemies to preserve the Friend of the Cubes fame bonus.", type: "boolean", default: false },
+      { key: "autoAimShootInvulnerable", label: "Aim invuln", hint: "Allows aiming at enemies while they are invulnerable or in stasis.", type: "boolean", default: false },
+      { key: "autoAimShootWhileStealthed", label: "Shoot stealthed", hint: "Keeps firing even while your character is invisible/stealthed.", type: "boolean", default: true },
+      { key: "projectileNoclipEnabled", label: "Proj noclip", hint: "Allows shots to pass through obstacles client-side.", type: "boolean", default: false },
+      { key: "autoAimShowTargetOverlay", label: "Target reticle", hint: "Draws a reticle and line on your current Auto-Aim target.", type: "boolean", default: true },
       { key: "autoAimMouseBoundingEnabled", label: "Mouse bounding", hint: "Only targets enemies within the configured radius of your mouse cursor.", type: "boolean", default: true, advanced: true },
       { key: "autoAimMouseBoundingRange", label: "Mouse bounding range", hint: "Maximum distance (in tiles) from your cursor to acquire a target.", type: "range", default: 4, min: 0.5, max: 25, step: 0.5, advanced: true },
       { key: "autoAimRangeLeadBias", label: "Extra lead range", hint: "Extra tiles added past weapon range when predicting moving targets.", type: "range", default: 1, min: 0, max: 5, step: 0.25, advanced: true },
@@ -286,16 +286,16 @@ export const PLUGIN_DEFINITIONS: PluginDef[] = [
     id: "noclip", name: "Wall NoClip", category: "Movement", enabled: false, implType: "dll",
     description: "Walk through walls with a 16s grace window (ensure tiles are rendered first).",
     settings: [
-      { key: "playerNoclipActive", label: "Active (walk through walls)", hint: "Allows walking through solid wall colliders inside already-rendered chunks.", type: "boolean", default: true },
+      { key: "playerNoclipActive", label: "Active", hint: "Allows walking through solid wall colliders inside already-rendered chunks.", type: "boolean", default: true },
     ],
   },
   {
     id: "speed-hack", name: "Speed / Slow", category: "Movement", enabled: false, implType: "dll",
     description: "Scale movement speed (>1.0x speedhack) or hold Shift to slow-walk for tight micro-dodging.",
     settings: [
-      { key: "speedHackMult", label: "Speed multiplier", hint: "Speed multiplier (1.0x-2.0x). Use Hold Shift to slow-walk. WARNING: >1.35x risks rubberbanding or DC.", type: "range", default: 1.0, min: 1.0, max: 2.0, step: 0.05 },
-      { key: "_ui_holdSlowWalkEnabled", label: "Hold Shift to slow-walk", hint: "Temporarily applies slow-walk multiplier while holding Shift in-app or in-game.", type: "boolean", default: false },
-      { key: "_ui_holdSlowWalkMult", label: "Hold slow-walk speed", hint: "Speed multiplier applied while holding Shift.", type: "range", default: 0.6, min: 0.25, max: 1.0, step: 0.05, visibleWhen: { key: "_ui_holdSlowWalkEnabled", value: true } },
+      { key: "speedHackMult", label: "Speed mult", hint: "Speed multiplier (1.0x-2.0x). Use Hold Shift to slow-walk. WARNING: >1.35x risks rubberbanding or DC.", type: "range", default: 1.0, min: 1.0, max: 2.0, step: 0.05 },
+      { key: "_ui_holdSlowWalkEnabled", label: "Shift slow-walk", hint: "Temporarily applies slow-walk multiplier while holding Shift in-app or in-game.", type: "boolean", default: false },
+      { key: "_ui_holdSlowWalkMult", label: "Slow-walk mult", hint: "Speed multiplier applied while holding Shift.", type: "range", default: 0.6, min: 0.25, max: 1.0, step: 0.05, visibleWhen: { key: "_ui_holdSlowWalkEnabled", value: true } },
     ],
   },
   {
@@ -307,17 +307,32 @@ export const PLUGIN_DEFINITIONS: PluginDef[] = [
     id: "follow", name: "Auto Follow", category: "Movement", enabled: false, implType: "hybrid",
     description: "Follow a named player using the DLL A* navigator (or /follow <name> in chat).",
     settings: [
-      { key: "followEntityName", label: "Player name", hint: "Exact or partial player name to follow. Leave blank or use /follow in chat to stop.", type: "text", default: "" },
-      { key: "_ui_crowdFollowFallback", label: "Crowd fallback if target leaves", hint: "Automatically switches Auto-Follow to the nearest player if your target nexuses or dies.", type: "boolean", default: false },
+      { key: "followEntityName", label: "Target player", hint: "Exact or partial player name to follow. Leave blank or use /follow in chat to stop.", type: "text", default: "" },
+      { key: "_ui_crowdFollowFallback", label: "Crowd fallback", hint: "Automatically switches Auto-Follow to the nearest player if your target nexuses or dies.", type: "boolean", default: false },
     ],
   },
   {
     id: "teleport", name: "Teleport", category: "Movement", enabled: true, implType: "proxy",
     description: "Safe /tp, /tp!, and /pq teleportation with HP & fame-bonus guards.",
     settings: [
-      { key: "_ui_safeTpGuard", label: "Safe-TP guard (<35% HP warn)", hint: "Blocks /tp <name> if the target player is below 35% HP (use /tp! <name> to force).", type: "boolean", default: true },
-      { key: "_ui_bootsOnGroundGuard", label: "Boots on the Ground guard", hint: "Blocks /tp and /pq to preserve the Boots on the Ground fame bonus.", type: "boolean", default: false },
+      { key: "_ui_safeTpGuard", label: "Safe-TP guard", hint: "Blocks /tp <name> if the target player is below 35% HP (use /tp! <name> to force).", type: "boolean", default: true },
+      { key: "_ui_bootsOnGroundGuard", label: "Boots guard", hint: "Blocks /tp and /pq to preserve the Boots on the Ground fame bonus.", type: "boolean", default: false },
     ],
+  },
+  {
+    id: "character-tracker", name: "Character Tracker", category: "Utility", enabled: true, implType: "proxy",
+    description: "Show live character stats, gear, and inventory on Home.",
+    settings: [],
+  },
+  {
+    id: "account-manager", name: "Account Manager", category: "Utility", enabled: true, implType: "proxy",
+    description: "Passive multi-character & vault stash cache viewer.",
+    settings: [],
+  },
+  {
+    id: "auto-scripts", name: "Auto Scripts", category: "Utility", enabled: true, implType: "hybrid",
+    description: "Show automation script card and runner on Home.",
+    settings: [],
   },
   // ═══════════════ VISUAL ═══════════════
   {
