@@ -1972,7 +1972,12 @@ impl ProxySession {
                     events.push(ParsedEvent::PlayerUpdate(self.player.clone()));
                 }
             }
-            PKT_FAILURE => { /* TODO: handle failure messages */ }
+            PKT_FAILURE => {
+                let mut r = PacketReader::new(body);
+                let err_id = if r.remaining() >= 4 { r.read_i32() } else { -1 };
+                let err_desc = if r.remaining() >= 2 { r.read_string() } else { String::new() };
+                crate::dlog!("[parser] S→C FAILURE errorId={} desc=\"{}\"", err_id, err_desc);
+            }
             PKT_ALLYSHOOT | PKT_SHOWEFFECT | PKT_PONG | PKT_USEITEM | PKT_INVENTORYSWAP | PKT_NOTIFICATION | 69 | 114 | 120 | 165 | 169 => {}
             _ => {
                 if self.player.map_name.eq_ignore_ascii_case("Vault") && body.len() >= 18 && self.parse_vault_content(body) {
@@ -2115,6 +2120,30 @@ impl ProxySession {
                     }
                 }
                 found_self = true;
+                let extra_stats: Vec<String> = stats.iter()
+                    .filter(|(sid, _, _, _)| {
+                        !matches!(*sid,
+                            STAT_MAX_HP | STAT_HP | STAT_MAX_MP | STAT_MP | STAT_LEVEL
+                            | STAT_ATTACK | STAT_DEFENSE | STAT_SPEED | STAT_VITALITY
+                            | STAT_WISDOM | STAT_DEXTERITY | STAT_STARS | STAT_NAME
+                            | STAT_CURRENT_FAME | STAT_MAX_HP_BOOST | STAT_MAX_MP_BOOST
+                            | STAT_ATTACK_BOOST | STAT_DEFENSE_BOOST | STAT_SPEED_BOOST
+                            | STAT_VITALITY_BOOST | STAT_WISDOM_BOOST | STAT_DEXTERITY_BOOST
+                            | STAT_GUILD_NAME | STAT_HAS_BACKPACK | STAT_SKIN | STAT_TEXTURE
+                            | STAT_SIZE | STAT_PET_INSTANCE_ID | STAT_GLOWING | STAT_SUPPORTER
+                            | STAT_EFFECTS | STAT_EFFECTS2 | STAT_BACKPACK_TIER
+                        )
+                        && !(*sid >= STAT_INV0 && *sid <= STAT_INV0 + 11)
+                        && !(*sid >= STAT_BACKPACK0 && *sid <= STAT_BACKPACK0 + 15)
+                        && !(*sid >= STAT_QUICKSLOT0 && *sid <= STAT_QUICKSLOT0 + 2)
+                    })
+                    .map(|(sid, ival, sval, _)| {
+                        if sval.is_empty() { format!("{sid}={ival}") } else { format!("{sid}=\"{sval}\"") }
+                    })
+                    .collect();
+                if !extra_stats.is_empty() {
+                    crate::dlog!("[parser] self UPDATE extra stats (skin={}): {}", self.player.skin, extra_stats.join(", "));
+                }
                 crate::dlog!(
                     "[parser] self UPDATE stats: hp={}/{} (+{}) mp={}/{} (+{}) atk={} (+{}) def={} (+{}) spd={} (+{}) dex={} (+{}) vit={} (+{}) wis={} (+{})",
                     self.player.hp, self.player.max_hp, self.player.max_hp_boost,
@@ -2294,6 +2323,30 @@ impl ProxySession {
                     }
                 }
                 found_self = true;
+                let extra_stats: Vec<String> = stats.iter()
+                    .filter(|(sid, _, _, _)| {
+                        !matches!(*sid,
+                            STAT_MAX_HP | STAT_HP | STAT_MAX_MP | STAT_MP | STAT_LEVEL
+                            | STAT_ATTACK | STAT_DEFENSE | STAT_SPEED | STAT_VITALITY
+                            | STAT_WISDOM | STAT_DEXTERITY | STAT_STARS | STAT_NAME
+                            | STAT_CURRENT_FAME | STAT_MAX_HP_BOOST | STAT_MAX_MP_BOOST
+                            | STAT_ATTACK_BOOST | STAT_DEFENSE_BOOST | STAT_SPEED_BOOST
+                            | STAT_VITALITY_BOOST | STAT_WISDOM_BOOST | STAT_DEXTERITY_BOOST
+                            | STAT_GUILD_NAME | STAT_HAS_BACKPACK | STAT_SKIN | STAT_TEXTURE
+                            | STAT_SIZE | STAT_PET_INSTANCE_ID | STAT_GLOWING | STAT_SUPPORTER
+                            | STAT_EFFECTS | STAT_EFFECTS2 | STAT_BACKPACK_TIER
+                        )
+                        && !(*sid >= STAT_INV0 && *sid <= STAT_INV0 + 11)
+                        && !(*sid >= STAT_BACKPACK0 && *sid <= STAT_BACKPACK0 + 15)
+                        && !(*sid >= STAT_QUICKSLOT0 && *sid <= STAT_QUICKSLOT0 + 2)
+                    })
+                    .map(|(sid, ival, sval, _)| {
+                        if sval.is_empty() { format!("{sid}={ival}") } else { format!("{sid}=\"{sval}\"") }
+                    })
+                    .collect();
+                if !extra_stats.is_empty() {
+                    crate::dlog!("[parser] self UPDATE extra stats (skin={}): {}", self.player.skin, extra_stats.join(", "));
+                }
                 crate::dlog!(
                     "[parser] self UPDATE stats: hp={}/{} (+{}) mp={}/{} (+{}) atk={} (+{}) def={} (+{}) spd={} (+{}) dex={} (+{}) vit={} (+{}) wis={} (+{})",
                     self.player.hp, self.player.max_hp, self.player.max_hp_boost,

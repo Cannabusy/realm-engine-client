@@ -117,6 +117,67 @@ interface GameData {
   items: Record<string, [string, number, number, number]>;
   classes: Record<string, string>;
   classSpriteIndex?: Record<string, number>;
+  skins?: Record<string, [string, number, boolean, string, number]>;
+}
+
+function renderCharSprite(
+  gameData: GameData | null,
+  skinId?: number,
+  objectType?: number,
+  sizePx = 40,
+) {
+  const skinEntry =
+    (skinId ? gameData?.skins?.[String(skinId)] : undefined) ??
+    (objectType ? gameData?.skins?.[String(objectType)] : undefined);
+  if (skinEntry) {
+    const [, idx, is16, sheet] = skinEntry;
+    const tile = is16 ? 16 : 8;
+    const rowH = tile * 3;
+    const sheetW = tile * 7;
+    const scale = sizePx / tile;
+    return (
+      <div
+        style={{
+          width: sizePx,
+          height: sizePx,
+          display: "inline-flex",
+          alignItems: "center",
+          justifyContent: "center",
+          overflow: "hidden",
+          flexShrink: 0,
+        }}
+      >
+        <div
+          style={{
+            width: tile,
+            height: tile,
+            backgroundImage: `url(/skins/${sheet}.png)`,
+            backgroundPosition: `0px -${idx * rowH}px`,
+            backgroundSize: `${sheetW}px auto`,
+            imageRendering: "pixelated",
+            transform: `scale(${scale})`,
+            transformOrigin: "center",
+          }}
+        />
+      </div>
+    );
+  }
+  const idx =
+    (skinId ? gameData?.classSpriteIndex?.[String(skinId)] : undefined) ??
+    (objectType ? gameData?.classSpriteIndex?.[String(objectType)] : undefined);
+  if (idx !== undefined) {
+    return (
+      <div
+        className="char-sprite"
+        style={{
+          backgroundImage: "url(/skins/players.png)",
+          backgroundPosition: `0px -${idx * 24}px`,
+          transform: `scale(${sizePx / 8})`,
+        }}
+      />
+    );
+  }
+  return null;
 }
 
 interface AppStatus {
@@ -911,11 +972,8 @@ export function HomeTab({
             <div className="card-label">CHARACTER</div>
             <div className="char-top">
               <div className="char-portrait" title={player?.skin ? `${className} (Skin #${player.skin})` : className}>
-                {player?.alive && player.objectType && (gameData?.classSpriteIndex?.[String(player.skin ?? 0)] ?? gameData?.classSpriteIndex?.[String(player.objectType)]) !== undefined ? (
-                  <div className="char-sprite" style={{
-                    backgroundImage: "url(/players.png)",
-                    backgroundPosition: `0px -${(gameData?.classSpriteIndex?.[String(player.skin ?? 0)] ?? gameData?.classSpriteIndex?.[String(player.objectType)] ?? 0) * 24}px`,
-                  }} />
+                {player?.alive && player.objectType && renderCharSprite(gameData, player.skin, player.objectType, 40) ? (
+                  renderCharSprite(gameData, player.skin, player.objectType, 40)
                 ) : (
                   <span>{player?.alive ? (className?.charAt(0) ?? "?") : "?"}</span>
                 )}
@@ -2630,24 +2688,15 @@ export function AccountsTab({ gameData }: { gameData: GameData | null }) {
                           )}
                           {chars.map((ch) => {
                             const chFree = ch.freeInvSlots ?? [...ch.inventory, ...ch.backpack].filter(([id]) => id <= 0).length;
-                            const skinIdx = ch.skinId && gameData?.classSpriteIndex ? gameData.classSpriteIndex[String(ch.skinId)] : undefined;
+                            const chClassId = ch.className && gameData?.classes
+                              ? Number(Object.entries(gameData.classes).find(([, n]) => n === ch.className)?.[0] ?? 0) || undefined
+                              : undefined;
+                            const charSprite = renderCharSprite(gameData, ch.skinId, chClassId, 24);
                             return (
                               <div key={ch.charId} style={{ padding: "6px 8px", borderRadius: 6, background: "rgba(255,255,255,0.025)", border: "1px solid rgba(255,255,255,0.06)" }}>
                                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 11, color: "#cbd5e1", marginBottom: 5, gap: 8 }}>
                                   <span style={{ display: "inline-flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-                                    {skinIdx !== undefined && (
-                                      <span
-                                        className="char-sprite"
-                                        style={{
-                                          width: 24,
-                                          height: 24,
-                                          display: "inline-block",
-                                          backgroundImage: "url(/players.png)",
-                                          backgroundPosition: `0px -${skinIdx * 24}px`,
-                                          imageRendering: "pixelated",
-                                        }}
-                                      />
-                                    )}
+                                    {charSprite}
                                     <strong>{ch.className || "Hero"}</strong> Lv{ch.level} · {ch.fame} Fame
                                     {ch.seasonal && (
                                       <span style={{ fontSize: 9.5, padding: "1px 5px", borderRadius: 3, background: "rgba(16,185,129,0.18)", color: "#34d399", fontWeight: 700 }}>

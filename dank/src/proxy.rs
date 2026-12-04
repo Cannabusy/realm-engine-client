@@ -607,11 +607,13 @@ async fn handle_connection(client: TcpStream, app: AppHandle) -> io::Result<()> 
                         let mut guard = c2s_for_escape.lock().await;
                         for req in &loot_swaps {
                             if let Some(pkt) = guard.1.build_inventory_swap_packet(req, player_id) {
+                                crate::dlog!("[pkt-log C→S (proxy)] id=55 (INVENTORYSWAP) len={}", pkt.len());
                                 let _ = guard.0.write_all(&pkt).await;
                             }
                         }
                         for req in &ability_uses {
                             if let Some(pkt) = guard.1.build_use_item_packet(req, player_id) {
+                                crate::dlog!("[pkt-log C→S (proxy)] id=13 (USEITEM) len={}", pkt.len());
                                 let _ = guard.0.write_all(&pkt).await;
                             }
                         }
