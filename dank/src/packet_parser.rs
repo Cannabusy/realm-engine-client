@@ -862,7 +862,11 @@ impl PlayerState {
             // Note: STAT_TEXTURE (25) is the visual skin texture, NOT the class
             // object type. Class type comes from the Entity objectType in UPDATE.
             // We store it separately for cosmetics but do NOT overwrite object_type.
-            STAT_TEXTURE => { /* skin texture — not class type */ }
+            STAT_TEXTURE => {
+                if int_val > 0 {
+                    self.skin = int_val;
+                }
+            }
             STAT_HAS_BACKPACK => {
                 self.has_backpack = int_val != 0;
                 eprintln!("[parser] HasBackpack = {} (raw={})", self.has_backpack, int_val);
