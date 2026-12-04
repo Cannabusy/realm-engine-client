@@ -161,11 +161,18 @@ public:
             const float kaR = KillAura::GetEffectiveRangeTiles();
             if (kaR > r) r = kaR;
         }
-        return r;
+        return r + 0.35f;
     }
     bool Fire(float px, float py, float tx, float ty)
     {
+        // Throttle ShootWithAngle calls (~75ms) so we don't spam the client
+        // attack animation 144 times/sec while on attack cooldown.
+        static ULONGLONG s_lastPullMs = 0;
+        const ULONGLONG nowMs = GetTickCount64();
+        if (nowMs - s_lastPullMs < 75ULL)
+            return true;
         if (!ShootRuntime::CallShootWithAngle(m_local, AutoAim::ShotAngleTo(px, py, tx, ty))) return false;
+        s_lastPullMs = nowMs;
         s_scriptPulls.fetch_add(1, std::memory_order_relaxed);
         return true;
     }

@@ -693,6 +693,21 @@ namespace CameraTAB {
         s_lastRefreshMs = nowMs;
         DoRefresh();
     }
+    void  RefreshAngleOnly()
+    {
+        Il2CppObject* camMgrObj = s_cachedCamMgr;
+        if (!Mem::AddrOk(camMgrObj) || !s_getEulerAngles) return;
+        void* xfrmForAngle = nullptr;
+        Mem::TryRead(camMgrObj, RuntimeOffsets::CM_Transform, xfrmForAngle);
+        if (!Mem::AddrOk(xfrmForAngle)) return;
+        Il2CppObject* eulerObj = Resolver::Protection::SafeRuntimeInvoke(
+            s_getEulerAngles, reinterpret_cast<Il2CppObject*>(xfrmForAngle), nullptr);
+        if (!eulerObj) return;
+        void* unboxed = il2cpp_object_unbox(eulerObj);
+        if (!unboxed) return;
+        const float* v = reinterpret_cast<const float*>(unboxed);
+        if (std::isfinite(v[2])) g_angle = v[2];
+    }
     float GetAngle()         { return g_angle;    }
     float GetZoom()          { return g_zoom;     }
     void* GetCamMgrPtr()     { return reinterpret_cast<void*>(g_camMgrPtr); }

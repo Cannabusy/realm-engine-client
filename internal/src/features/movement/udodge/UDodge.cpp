@@ -1895,8 +1895,9 @@ void Tick(void* player, float px, float py, float dt)
         // in.speed must be the speed the game allows — Slowed and the square's
         // speed included (DodgeRuntime::GetTilesPerSec). Converges onto the target
         // by the tick boundary without ever exceeding the per-tick budget.
-        float reach = std::min(d, in.speed * frameMs);
+        float reach = std::min(d, in.speed * (frameMove.budgeted ? frameMs : std::min(frameMs, 50.f)));
         if (frameMove.budgeted) reach = std::min(reach, frameMove.tiles);
+        reach = std::min(reach, 0.45f);
         moveTarget = Add(in.player, Mul(dir, reach));
         // A fully consumed allowance means the game already moved the player a
         // frame's worth this update; issuing a zero-length MoveTo would only

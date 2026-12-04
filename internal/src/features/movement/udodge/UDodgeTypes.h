@@ -972,6 +972,25 @@ inline bool CanOccupyAt(const MapInput& in, Vec2 pos)
     return true;
 }
 
+// Same as CanOccupyAt, but ignores damaging ground (bit1) so a player already
+// trapped inside quicksand/lava can always step out toward safe ground.
+inline bool CanOccupyIgnoringHazard(const MapInput& in, Vec2 pos)
+{
+    if (in.env.canOccupy)
+        return in.env.canOccupy(pos.x, pos.y, false);
+    if (UsesGameRule(in))
+        return Movement::Collision::Standable(SquaresOf(in.env), pos.x, pos.y);
+    if (!in.env.occFlags || in.env.occSide <= 0 || in.env.occCellTiles <= 0.f)
+        return true;
+    const int gx = static_cast<int>(std::lround((pos.x - in.env.occCenter.x) /
+                                                in.env.occCellTiles)) + in.env.occRadius;
+    const int gy = static_cast<int>(std::lround((pos.y - in.env.occCenter.y) /
+                                                in.env.occCellTiles)) + in.env.occRadius;
+    if (gx < 0 || gy < 0 || gx >= in.env.occSide || gy >= in.env.occSide) return false;
+    const uint8_t f = in.env.occFlags[gy * in.env.occSide + gx];
+    return (f & (0x1 | 0x10)) == 0;
+}
+
 // Walls-only probe for navigation's extra wall padding. The padding exists to keep
 // the player BOX off wall corners; sampling its offsets with the full CanOccupyAt
 // also tested them against the FullOccupy half-tile rule, which already keeps the

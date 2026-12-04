@@ -3,6 +3,7 @@
 namespace CameraTAB {
     void Render();
     void ForceRefresh();    // trigger a DoRefresh() from external callers (e.g. TestTAB)
+    void RefreshAngleOnly(); // lightweight per-frame live angle read (zero lag on rotation)
 
     // Last-known camera values (updated on each DoRefresh / auto-refresh tick).
     float GetAngle();       // camera rotation in degrees (from Transform.eulerAngles.z)

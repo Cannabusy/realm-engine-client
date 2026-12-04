@@ -716,6 +716,7 @@ void Build(const DangerMap& map, float hitScale, float positionUncertainty, Vec2
             out.sub[idx] = false;
             out.trust[idx] = kUTemporalSteps;
             out.expiresMs[idx] = L.remainingLifeMs >= 0.f ? L.remainingLifeMs + kUPredErrMs : 0.f;
+            out.damage[idx] = L.damageEstimate > 0.f ? L.damageEstimate : 50.f;
             SetReach(out, idx);
             continue;
         }
@@ -736,6 +737,7 @@ void Build(const DangerMap& map, float hitScale, float positionUncertainty, Vec2
         // fast motion and the timing error that motion needs to absorb.
         out.speed[idx]  = maxSpeed;
         out.arrPad[idx] = timingPad;
+        out.damage[idx] = L.damageEstimate > 0.f ? L.damageEstimate : 50.f;
         if (out.sub[idx])
             SampleLaneTimes(L, kUTemporalStepMs * 0.5f, kUTemporalSteps, out.mid[idx]);
         // Bound the geometry lost when resampling the source trace. Even 50 ms
@@ -1077,6 +1079,100 @@ float TimeToDanger(const Ctx& c, Vec2 player, float speed, Vec2 P, float scanUnt
     // report was already reported — one step earlier in time, which is the more
     // conservative answer of the two.
     return kNoDanger;
+}
+
+float EstimateDwellDamage(const Ctx& c, Vec2 player, float speed, Vec2 P, float scanUntilMs)
+{
+    const Vec2  to = Sub(P, player);
+    const float dist = Len(to);
+    const Vec2  dir = dist > 1e-4f ? Mul(to, 1.f / dist) : Vec2{};
+    const float v = speed;
+    const float tArrive = (v > 1e-6f) ? dist / v : (dist > 1e-4f ? kHugeClearance : 0.f);
+    const float tEnd = std::min(std::max(scanUntilMs, 0.f), kHorizonMs);
+    const auto playerAt = [&](float t) -> Vec2 {
+        return (t >= tArrive) ? P : Add(player, Mul(dir, v * t));
+    };
+
+    constexpr uint16_t kOutOfReachBit = 0x8000;
+    uint16_t active[kMaxProjectiles];
+    bool     hitLane[kMaxProjectiles]{};
+    int      activeCount = 0;
+    const Ctx::Box walk = (v >= 0.f) ? PlayerBox(player, P) : EverywhereBox();
+    for (int li = 0; li < c.count; ++li) {
+        const bool outOfReach = OutOfReach(c.reach[li], walk);
+        if (outOfReach && !c.beam[li] && c.trust[li] >= kUTemporalSteps) continue;
+        active[activeCount++] = static_cast<uint16_t>(li | (outOfReach ? kOutOfReachBit : 0));
+    }
+    if (activeCount == 0) return 0.f;
+
+    float totalDmg = 0.f;
+    for (int k = 0; k < kUTemporalSteps; ++k) {
+        const float t0 = static_cast<float>(k) * kUTemporalStepMs;
+        if (t0 >= tEnd) break;
+        const float t1 = t0 + kUTemporalStepMs;
+        const float tMid = t0 + kUTemporalStepMs * 0.5f;
+        const bool  useArr = (tArrive > t0 && tArrive < t1);
+        float ts[4]; Vec2 ps[4]; bool isMid[4];
+        int   n = 0;
+        ts[n] = t0;                                         isMid[n] = false; ++n;
+        if (useArr && tArrive <  tMid) { ts[n] = tArrive;    isMid[n] = false; ++n; }
+        ts[n] = tMid;                                       isMid[n] = true;  ++n;
+        if (useArr && tArrive >= tMid) { ts[n] = tArrive;    isMid[n] = false; ++n; }
+        ts[n] = t1;                                         isMid[n] = false; ++n;
+        for (int i = 0; i < n; ++i) ps[i] = playerAt(ts[i]);
+
+        for (int ai = 0; ai < activeCount; ++ai) {
+            const int  li = active[ai] & (kOutOfReachBit - 1);
+            if (hitLane[li]) continue;
+            const bool outOfReach = (active[ai] & kOutOfReachBit) != 0;
+            const float expiry = ExpiryMs(c, li);
+            if (t0 >= expiry) continue;
+            if (c.beam[li]) {
+                const float end = std::min({t1, tEnd, expiry});
+                if (!TracedPathClear(c, li, playerAt(t0), playerAt(end), c.half[li] + c.arrPad[li], outOfReach)) {
+                    hitLane[li] = true;
+                    totalDmg += c.damage[li];
+                }
+                continue;
+            }
+            const int trust = c.trust[li];
+            if (k > trust) continue;
+            const float half = c.half[li] + c.arrPad[li];
+            if (k == trust) {
+                Vec2 pa = ps[0];
+                const float tailEnd = std::min(tEnd, expiry);
+                bool hit = false;
+                if (tArrive > t0 && tArrive < tailEnd) {
+                    if (!TracedPathClear(c, li, pa, P, half, outOfReach)) hit = true;
+                    pa = P;
+                }
+                if (!hit && !TracedPathClear(c, li, pa, playerAt(tailEnd), half, outOfReach)) hit = true;
+                if (hit) { hitLane[li] = true; totalDmg += c.damage[li]; }
+                continue;
+            }
+            if (outOfReach) continue;
+            const bool useMid = c.sub[li];
+            Vec2  pPrev = ps[0];
+            Vec2  bPrev = BulletInStep(c, li, k, 0.f);
+            float tPrev = ts[0];
+            for (int i = 1; i < n; ++i) {
+                if (isMid[i] && !useMid) continue;
+                const float curTime = std::min(ts[i], expiry);
+                const Vec2 pCur = curTime == ts[i] ? ps[i] : playerAt(curTime);
+                const Vec2 bCur = BulletInStep(c, li, k, (curTime - t0) / kUTemporalStepMs);
+                const Vec2 e = AlongPad(c, bPrev, bCur, curTime - tPrev);
+                if (MinChebOnSegment(bPrev.x - pPrev.x - e.x, bPrev.y - pPrev.y - e.y,
+                                     bCur.x  - pCur.x  + e.x, bCur.y  - pCur.y  + e.y) <= half) {
+                    hitLane[li] = true;
+                    totalDmg += c.damage[li];
+                    break;
+                }
+                pPrev = pCur; bPrev = bCur; tPrev = curTime;
+                if (curTime >= expiry) break;
+            }
+        }
+    }
+    return totalDmg;
 }
 
 // The dwell window PathClear tests: transit (always) plus dwellMs past arrival,

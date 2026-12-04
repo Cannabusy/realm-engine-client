@@ -1,6 +1,7 @@
 #include "pch-il2cpp.h"
 #include "AutoAbility.h"
 #include "features/combat/autoaim/modes/AutoAim.h"
+#include "features/control/FeatureState.h"
 #include "LocalPlayer.h"
 #include "game/actions/ItemUse.h"
 
@@ -28,7 +29,9 @@ bool IsEnabled() { return g_enabled.load(std::memory_order_relaxed); }
 void Tick()
 {
     if (!IsEnabled()) return;
+    if (FeatureState::GetInSafeZone()) return;
     if (!Game::ItemUse::Ready()) return;
+    if (LocalPlayer::IsAbilityInCooldown() || LocalPlayer::GetCooldownRemaining() > 0.05f) return;
 
     const ULONGLONG now = GetTickCount64();
     const int cd = g_cooldownMs.load(std::memory_order_relaxed);

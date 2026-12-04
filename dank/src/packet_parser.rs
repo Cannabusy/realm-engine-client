@@ -2115,6 +2115,17 @@ impl ProxySession {
                     }
                 }
                 found_self = true;
+                crate::dlog!(
+                    "[parser] self UPDATE stats: hp={}/{} (+{}) mp={}/{} (+{}) atk={} (+{}) def={} (+{}) spd={} (+{}) dex={} (+{}) vit={} (+{}) wis={} (+{})",
+                    self.player.hp, self.player.max_hp, self.player.max_hp_boost,
+                    self.player.mp, self.player.max_mp, self.player.max_mp_boost,
+                    self.player.atk, self.player.atk_boost,
+                    self.player.def, self.player.def_boost,
+                    self.player.spd, self.player.spd_boost,
+                    self.player.dex, self.player.dex_boost,
+                    self.player.vit, self.player.vit_boost,
+                    self.player.wis, self.player.wis_boost,
+                );
             } else {
                 let mut ent = TrackedEntity {
                     object_id: obj_id,
@@ -2283,6 +2294,17 @@ impl ProxySession {
                     }
                 }
                 found_self = true;
+                crate::dlog!(
+                    "[parser] self UPDATE stats: hp={}/{} (+{}) mp={}/{} (+{}) atk={} (+{}) def={} (+{}) spd={} (+{}) dex={} (+{}) vit={} (+{}) wis={} (+{})",
+                    self.player.hp, self.player.max_hp, self.player.max_hp_boost,
+                    self.player.mp, self.player.max_mp, self.player.max_mp_boost,
+                    self.player.atk, self.player.atk_boost,
+                    self.player.def, self.player.def_boost,
+                    self.player.spd, self.player.spd_boost,
+                    self.player.dex, self.player.dex_boost,
+                    self.player.vit, self.player.vit_boost,
+                    self.player.wis, self.player.wis_boost,
+                );
             } else if let Some(ent) = self.entities.get_mut(&obj_id) {
                 ent.x = x;
                 ent.y = y;
@@ -2403,13 +2425,22 @@ impl ProxySession {
         );
         let mp_pct = (self.player.mp * 100) / self.player.max_mp;
 
+        let is_sick = (self.player.effects & 0x0000_0008) != 0;
+        let is_paused = (self.player.effects & 0x0000_0040) != 0;
+        if is_paused {
+            return;
+        }
         let need_hp = self.plugin_config.auto_eat_enabled
             && self.plugin_config.auto_eat_hp_enabled
+            && !is_sick
+            && self.player.hp < self.player.max_hp
             && (reactive_hp || jit_deficit);
-        let need_mp = (self.plugin_config.auto_eat_enabled
-            && self.plugin_config.auto_eat_mp_enabled
-            && mp_pct <= self.plugin_config.auto_eat_mp_pct)
-            || (quiet_mp_trigger && mp_pct < self.plugin_config.auto_ability_mp_pct.max(25));
+        let need_mp = !is_quiet
+            && self.player.mp < self.player.max_mp
+            && ((self.plugin_config.auto_eat_enabled
+                && self.plugin_config.auto_eat_mp_enabled
+                && mp_pct <= self.plugin_config.auto_eat_mp_pct)
+                || (quiet_mp_trigger && mp_pct < self.plugin_config.auto_ability_mp_pct.max(25)));
 
         let find_slot = |want_hp: bool| -> Option<(i32, i32)> {
             let matches = |id: i32| if want_hp { is_hp_consumable(id) } else { is_mp_consumable(id) };
@@ -2902,35 +2933,8 @@ impl ProxySession {
                         }
                     }
                 }
-                if self.player.has_backpack && !self.backpack_rejected {
-                    let bp_len = (self.player.backpack_tier.clamp(0, 16) as usize).max(8);
-                    for i in 0..bp_len {
-                        let slot = 12 + i as i32;
-                        let id = self.player.backpack[i];
-                        if id <= 0 || self.swapped_bag_slots.get(&(self.player.object_id, slot)) == Some(&id) {
-                            continue;
-                        }
-                        if is_hp_consumable(id) || is_mp_consumable(id) {
-                            if let Some((qslot, qitem)) = self.find_quickslot_dest(id) {
-                                if self.try_emit_gated_loot_swap(events, LootSwapRequest {
-                                    x: px,
-                                    y: py,
-                                    bag_id: self.player.object_id,
-                                    bag_slot: slot,
-                                    bag_item: id,
-                                    dest_slot: qslot,
-                                    dest_item: qitem,
-                                    tick_id: self.last_tick_id,
-                                }) {
-                                    self.swapped_bag_slots.insert((self.player.object_id, slot), id);
-                                    self.last_loot_swap_at = Some(now);
-                                    crate::dlog!("[auto-loot] quickslot stack bp slot={} item={} -> slot={}", slot, id, qslot);
-                                    return;
-                                }
-                            }
-                        }
-                    }
-                }
+                // Note: only auto-stack from main inventory (slots 4..11); backpack->quickslot
+                // swaps are rejected by the server in-combat (INVRESULT=1 / FAILURE=0).
             }
             return;
         };

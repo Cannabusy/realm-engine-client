@@ -953,11 +953,12 @@ void TestTAB::Tick(bool menuVisible)
                 }
             }
 
-            static std::vector<WorldAoe> s_aoeDrawBuf;
-            AoeTracking::CopyActiveForDraw(s_aoeDrawBuf);
-            const uint64_t nowTick = GetTickCount64();
-            for (const WorldAoe& a : s_aoeDrawBuf) {
-                if (!a.valid || (!a.isEnemy && a.isEnemyChecked) || a.radius <= 0.f) continue;
+            if (!FeatureState::GetInSafeZone()) {
+                static std::vector<WorldAoe> s_aoeDrawBuf;
+                AoeTracking::CopyActiveForDraw(s_aoeDrawBuf);
+                const uint64_t nowTick = GetTickCount64();
+                for (const WorldAoe& a : s_aoeDrawBuf) {
+                    if (!a.valid || !a.isEnemy || a.radius <= 0.f) continue;
                 float aSX = 0.f, aSY = 0.f, eSX = 0.f, eSY = 0.f;
                 if (!W2S(a.destX, a.destY, aSX, aSY, camX, camY, angleRad, zoom, cx, cy)) continue;
                 if (!W2S(a.destX + a.radius, a.destY, eSX, eSY, camX, camY, angleRad, zoom, cx, cy)) continue;
@@ -979,6 +980,7 @@ void TestTAB::Tick(bool menuVisible)
                     std::snprintf(tLbl, sizeof(tLbl), "%.1fs", (double)((landMs - elapsed) * 0.001f));
                     dl->AddText(ImVec2(aSX - 10.f, aSY - 7.f), IM_COL32(255, 245, 170, 255), tLbl);
                 }
+            }
             }
         }
 

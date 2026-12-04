@@ -786,8 +786,7 @@ void RenderDebugPath(float camX, float camY, float angleRad, float zoom, float c
 
         const ULONGLONG now = GetTickCount64();
         for (const WorldAoe& a : s_aoes) {
-            if (!a.valid || !a.isDamaging) continue;
-            if (a.isEnemyChecked && !a.isEnemy) continue;
+            if (!a.valid || !a.isDamaging || !a.isEnemy) continue;
             if (!std::isfinite(a.destX) || !std::isfinite(a.destY)) continue;
 
             const float radius = (std::isfinite(a.radius) && a.radius > 0.f)

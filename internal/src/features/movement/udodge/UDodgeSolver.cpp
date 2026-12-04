@@ -957,8 +957,12 @@ void Solve(const MapInput& in, float moveBudgetTiles, const Goal& goal,
     const float playerToPocket = pocketFound ? Len(Sub(in.player, pocketPos)) : 0.f;
     int best2 = -1;
     float best2Time = -1.f;
+    const bool standingInHazard = in.settings.safeWalk && DamagingAt(in, in.player);
     const float standTime = Core::Temporal::TimeToDanger(ctx, in.player, in.speed,
                                                        in.player, kUDwellMs);
+    const float standDmg = Core::Temporal::EstimateDwellDamage(ctx, in.player, in.speed,
+                                                                in.player, kUDwellMs)
+                         + (standingInHazard ? 120.f : 0.f);
     // Item 2 (udodgeFallbackSidestep) tie-break reference: away from the lock
     // target, or (unlocked) the direction the threatening lanes are travelling.
     // Only computed when the switch is on — off keeps today's behaviour exactly.
@@ -973,17 +977,28 @@ void Solve(const MapInput& in, float moveBudgetTiles, const Goal& goal,
     }
     FallbackCandidate fbCands[kMaxCandidates];
     int fbOrig[kMaxCandidates];
+    float fbDmg[kMaxCandidates];
     int fbCount = 0;
     for (int i = 0; i < n; ++i) {
         // Escaping a body may require several budgets. Admit outward progress
         // only; do not cross another body or relax physical map collision.
-        if (!CanOccupyAt(in, cands[i].pos) ||
+        // If already standing on damaging ground, allow stepping across it to recover
+        // onto clean ground instead of freezing in place.
+        const bool occOk = standingInHazard
+            ? CanOccupyIgnoringHazard(in, cands[i].pos)
+            : CanOccupyAt(in, cands[i].pos);
+        if (!occOk ||
             !Core::EnemyEscapePathClear(in, in.player, cands[i].pos) ||
             !OccupancyPathClear(in, in.player, cands[i].pos) ||
             !Core::ZoneEscapePathClear(in, in.player, cands[i].pos)) continue;
+        const bool endHazard = in.settings.safeWalk && DamagingAt(in, cands[i].pos);
         const float safeTime = Core::Temporal::TimeToDanger(ctx, in.player, in.speed,
                                                           cands[i].pos, kUDwellMs);
-        float val = cands[i].clr;
+        const float candDmg = Core::Temporal::EstimateDwellDamage(ctx, in.player, in.speed,
+                                                                  cands[i].pos, kUDwellMs)
+                            + (endHazard ? 120.f : 0.f);
+        float val = cands[i].clr - candDmg * 0.05f;
+        if (endHazard) val -= 50.f;
         if (pocketFound) {
             const float prog = playerToPocket - Len(Sub(cands[i].pos, pocketPos));
             val += kSolveFallbackPocketW * prog;
@@ -995,6 +1010,7 @@ void Solve(const MapInput& in, float moveBudgetTiles, const Goal& goal,
         }
         fbCands[fbCount] = FallbackCandidate{ cands[i].dir, cands[i].moveDist, val, safeTime };
         fbOrig[fbCount] = i;
+        fbDmg[fbCount] = candDmg;
         ++fbCount;
     }
     // Avoid an earlier projectile collision before optimizing destination
@@ -1003,24 +1019,32 @@ void Solve(const MapInput& in, float moveBudgetTiles, const Goal& goal,
     // SelectFallbackCandidate for the udodgeFallbackSidestep ranking.
     const int pick = SelectFallbackCandidate(fbCands, fbCount, radialRef,
                                              in.settings.fallbackSidestep, standTime);
+    float best2Dmg = standDmg;
     if (pick >= 0) {
         best2 = fbOrig[pick];
         best2Time = fbCands[pick].safeTime;
+        best2Dmg = fbDmg[pick];
     }
 
     if (best2 >= 0) {
         const Cand& w = cands[best2];
         // Move only if it actually helps: strictly higher clearance than standing,
-        // OR it steps toward the route's gap without dropping clearance meaningfully.
+        // OR lower incoming damage, OR stepping off a hazard tile, OR toward the pocket
+        // without walking into strictly worse damage.
         const float progToward = pocketFound
             ? playerToPocket - Len(Sub(w.pos, pocketPos)) : 0.f;
         const float backProg = route.retreatValid
             ? Len(Sub(in.player, route.retreatPos)) - Len(Sub(w.pos, route.retreatPos)) : 0.f;
-        const bool helps = best2Time > standTime || w.clr > standClr + 1e-3f ||
+        const bool avoidsMoreDmg = (best2Dmg <= standDmg + 10.f) ||
+                                   (standingInHazard && !DamagingAt(in, w.pos));
+        const bool helps = avoidsMoreDmg && (
+                           best2Time > standTime || best2Dmg + 10.f < standDmg ||
+                           (standingInHazard && !DamagingAt(in, w.pos)) ||
+                           w.clr > standClr + 1e-3f ||
                            (pocketFound && progToward > 1e-3f &&
                             w.clr >= standClr - kUDurablePocketMargin) ||
                            (route.retreatValid && backProg > 1e-3f &&
-                            w.clr >= standClr - kUDurablePocketMargin);
+                            w.clr >= standClr - kUDurablePocketMargin));
         if (helps && w.moveDist > 1e-4f) {
             out.kind = SolveKind::Fallback;
             out.target = w.pos;

@@ -146,6 +146,7 @@ struct Ctx {
     float speed[kMaxProjectiles];           // tiles/ms, max over source segments
     float arrPad[kMaxProjectiles];          // comfort + capped timing pad + curve error
     float expiresMs[kMaxProjectiles];       // known expiry + timing grace; <=0 means unknown
+    float damage[kMaxProjectiles];          // estimated damage per distinct lane hit
     // TRUSTED PREFIX (the honest freeze). `trust[i]` is the last march index whose
     // sample is a real prediction; kUTemporalSteps means the lane is traced all the
     // way to the horizon (or to the shot's death) and needs no special handling —
@@ -230,6 +231,11 @@ constexpr float kNoDanger = kHugeClearance;
 // the real time-to-danger. It can under-state durability, never over-state it.
 float TimeToDanger(const Ctx& c, Vec2 player, float speed, Vec2 P,
                    float scanUntilMs = kHorizonMs);
+
+// Expected total projectile damage along the walk-then-hold path over [0, scanUntilMs],
+// counting each intersecting lane at most once. Used by Fallback to mitigate total damage.
+float EstimateDwellDamage(const Ctx& c, Vec2 player, float speed, Vec2 P,
+                          float scanUntilMs = kUDwellMs);
 
 // The dwell-window end for the same walk: transit (always checked) plus `dwellMs`
 // past arrival, clamped to the horizon. This is the window PathClear tests.

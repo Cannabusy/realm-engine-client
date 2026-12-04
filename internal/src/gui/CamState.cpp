@@ -57,6 +57,7 @@ void Tick()
     s.playerX = s.camX;
     s.playerY = s.camY;
 
+    CameraTAB::RefreshAngleOnly();
     float angleDeg = CameraTAB::GetAngle();
     float ortho    = CameraTAB::GetZoom();
     // angleDeg == 0 is the valid RotMG default (north-up, no rotation) — do NOT replace with 45

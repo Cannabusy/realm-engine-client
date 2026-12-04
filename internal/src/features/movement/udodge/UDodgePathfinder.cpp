@@ -992,14 +992,16 @@ NavSearch RunNavSearch(const PlannerSnapshot& in, int startGx, int startGy, int 
     float bestFrontierH = 1e30f;
     int   pops     = 0;
     bool  reached  = false;
+    const bool startInHazard = (in.navGrid.flags[start] & 0x2) != 0;
+    const bool effectiveHazardIsWall = hazardIsWall && !startInHazard;
     auto blocked = [&](int x, int y) {
         if (NavBlocked(in, x, y, false)) return true;
-        return hazardIsWall && (in.navGrid.flags[NavIdx(x, y)] & 0x2) != 0;
+        return effectiveHazardIsWall && (in.navGrid.flags[NavIdx(x, y)] & 0x2) != 0;
     };
     // Everything `blocked` refuses except walls and the FullOccupy rule (game rule only).
     auto softBlocked = [&](int x, int y) {
         if (x < 0 || x >= kNS || y < 0 || y >= kNS) return true;
-        if (hazardIsWall && (in.navGrid.flags[NavIdx(x, y)] & 0x2) != 0) return true;
+        if (effectiveHazardIsWall && (in.navGrid.flags[NavIdx(x, y)] & 0x2) != 0) return true;
         if (in.navGrid.flags[NavIdx(x, y)] & Standoff::kCoreBit) return true;
         const Vec2 w = NavCellWorld(in.navGrid.center, x, y);
         if (EnemyBlockedLocal(in.map, w)) return true;
